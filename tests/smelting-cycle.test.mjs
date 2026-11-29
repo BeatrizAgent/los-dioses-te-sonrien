@@ -93,3 +93,23 @@ test('recupera timeout antiguo de búsqueda sin repetir traslado ni pago',()=>{
  x.c.smeltingTick();assert.equal(tx.blocked,false);assert.equal(tx.stage,'packages');assert.equal(tx.pages,undefined);assert.equal(clicks,0);
 });
 test('no reanuda pago o traslado incierto por timeout genérico',()=>{for(const stage of ['rent','transfer','save','place']){const tx={stage,blocked:true,problem:'Operación sin confirmar; revisión necesaria.',at:Date.now()-120000};const x=setup(tx);assert.equal(x.c.smeltingTick(),false);assert.equal(tx.blocked,true);}});
+test('fundición green-blue excluye anillos y amuletos y filtra paquetes por calidad verde (0) y azul (1)',()=>{
+  const {c}=setup(null);
+  assert.equal(c.smeltItem(item('0',['item-i-green'],'6','Anillo verde')),null);
+  assert.equal(c.smeltItem(item('1',['item-i-blue'],'9','Amuleto azul')),null);
+  const auctionItem={...item('0',['item-i-green'],'3','Coraza verde'),parentElement:{parentElement:{textContent:'Subasta'}}};
+  assert.ok(c.smeltItem(auctionItem));
+
+  const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};
+  const inv={querySelectorAll:()=>[],getBoundingClientRect:()=>({width:256,height:160})};
+  const input={value:''}, filter={value:''}, quality={value:''};
+  let submitted=0;
+  const form={method:'post',getAttribute:()=>'index.php?mod=packages&submod=search',querySelector:s=>({'input[name="qry"]':input,'select[name="f"]':filter,'select[name="fq"]':quality,'input[type="submit"],button[type="submit"]':{click:()=>submitted++}}[s]||null)};
+  const doc={querySelectorAll:()=>[],querySelector:s=>({'#inventory_nav a[data-bag-number="513"]':bag,'#inv':inv,'#packages':{},'#pf':form}[s]||null)};
+  const x=setup({stage:'packages',at:Date.now()},{BUILD_CONFIG:{modules:{smelting:true},smeltingPriority:'green-blue'},mod:'packages',sub:null,document:doc});
+  x.c.smeltingTick();
+  assert.equal(submitted,1);assert.equal(input.value,'');assert.equal(quality.value,'0');assert.equal(x.state.smeltTx.qualityFilter,'0');
+  x.state.smeltPrefixIndex=1;x.state.smeltTx={stage:'packages',at:Date.now()};
+  x.c.smeltingTick();
+  assert.equal(submitted,2);assert.equal(quality.value,'1');assert.equal(x.state.smeltTx.qualityFilter,'1');
+});

@@ -419,14 +419,16 @@
   function smeltItem(el, requireSource=true) {
     if (!el || !visible(el)) return null;
     const basis=el.getAttribute('data-basis'), match=/^(\d+)-\d+$/.exec(basis || ''), type=Number(match?.[1]);
-    if (!match || ![1,2,3,4,5,6,8,9].includes(type)) return null;
+    // Tipos fundibles en Fundición: armas (1), escudos (2), armaduras (3), cascos (4), guantes (5) y zapatos (8).
+    // Se excluyen anillos (6) y amuletos (9) porque la fundición no los admite y bloquearían el arrastre.
+    if (!match || ![1,2,3,4,5,8].includes(type)) return null;
     const q=el.getAttribute('data-quality'), green=el.classList.contains('item-i-green') && (q===null||q==='0'), blue=el.classList.contains('item-i-blue') && q==='1';
     if (green===blue || (green && el.classList.contains('item-i-blue')) || (blue && el.classList.contains('item-i-green')) || ['item-i-purple','item-i-orange','item-i-red'].some(c=>el.classList.contains(c))) return null;
     let name; try { name=JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]?.[0]; } catch { return null; }
     const hash=el.getAttribute('data-hash'),width=Number(el.getAttribute('data-measurement-x')),height=Number(el.getAttribute('data-measurement-y'));
     if (typeof name!=='string' || !name.trim() || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
-    const source=(el.parentElement?.parentElement?.textContent || '').trim();
-    if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra)\b/i.test(source)) return null;
+    const source=(el.closest?.('.packageItem')?.textContent || el.parentElement?.parentElement?.textContent || '').trim();
+    if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra|Subasta|Misión|Arena|Evento)\b/i.test(source)) return null;
     return {el,hash,name:name.trim(),basis,width,height,quality:green?'green':'blue'};
   }
   function smeltNav(selector, expected, submod, message) {
@@ -516,15 +518,21 @@
         if (items.filter(e=>e.getAttribute('data-hash')===tx.hash).length===1 && ![...packages.querySelectorAll('[data-hash]')].some(e=>e.getAttribute('data-hash')===tx.hash)) {tx.stage='place';tx.at=now;save();return true;}
         if (now-tx.actionAt>20000) {smeltBlock('Traslado a baúl II sin confirmar; no repetiré.');return false;} return true;
       }
-      const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [], index=Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%Math.max(names.length,1):0, query=names[index] || '';
+      const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [];
+      const qualitySteps=priority==='green-blue' ? ['0','1'] : ['-1'];
+      const stepCount=priority==='green-blue' ? qualitySteps.length : Math.max(names.length,1);
+      const index=Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0;
+      const query=priority==='green-blue' ? '' : (names[index] || '');
+      const targetFq=priority==='green-blue' ? qualitySteps[index] : '-1';
       if (tx.stage==='packages') {
         const form=document.querySelector('#pf'), input=form?.querySelector('input[name="qry"]'),filter=form?.querySelector('select[name="f"]'),quality=form?.querySelector('select[name="fq"]'),submit=form?.querySelector('input[type="submit"],button[type="submit"]'); let u;
         try {u=new URL(form?.getAttribute('action'),location.href);} catch {}
         if(!u||u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('submod')!=='search'||String(form.method).toLowerCase()!=='post'||!input||!filter||!quality||!visible(submit)) {smeltBlock('Buscador de paquetes no verificable.');return false;}
-        input.value=query;filter.value='0';quality.value='-1';tx.stage='search';tx.query=query;tx.at=now;save();submit.click();return true;
+        input.value=query;filter.value='0';quality.value=targetFq;tx.stage='search';tx.query=query;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
       }
       if (now-tx.at<5000) return true;
-      if (params.get('f')!=='0' || params.get('fq')!=='-1' || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
+      const expectedFq=tx.qualityFilter || '-1';
+      if (params.get('f')!=='0' || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
       if (params.getAll('page').length>1 || (params.has('page') && !/^[1-9]\d*$/.test(params.get('page')))) {smeltBlock('Paginación de paquetes ambigua.');return false;}
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
       const candidates=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')].map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
