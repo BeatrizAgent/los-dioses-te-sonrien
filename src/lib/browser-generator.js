@@ -2,6 +2,7 @@ import { configToSearch } from './install-link.mjs';
 import catalog from '../data/catalog.json';
 import { fragments } from './userscript-fragments.js';
 import { buildUserscript, DEFAULT_CONFIG, eligibleDungeons, eligibleExpeditions, normalizeBuildConfig } from './build-config.mjs';
+import { ALLIANCE_NAME, canonicalAllianceMember } from '../data/alliance-members.mjs';
 
 const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair'];
 let currentObjectUrl = '';
@@ -107,6 +108,8 @@ export function initializeGenerator() {
     dungeonLossLimit.disabled = !dungeonOn;
   }
 
+  const memberInput = document.querySelector('#alliance-member');
+  memberInput?.addEventListener('input', () => { result.hidden = true; error.hidden = true; });
   level.addEventListener('input', refreshCatalog);
   level.addEventListener('change', refreshCatalog);
   regionSelect.addEventListener('change', refreshCatalog);
@@ -136,9 +139,12 @@ export function initializeGenerator() {
     event.preventDefault();
     error.hidden = true;
     try {
+      const allianceMember = canonicalAllianceMember(memberInput?.value);
+      if (!allianceMember) throw new Error(`Solo los miembros de la alianza ${ALLIANCE_NAME} pueden generar este userscript.`);
       const pvp = {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked};
       const modules = Object.fromEntries(moduleKeys.map(key => [key, key==='arenaCircus' ? pvp.arena || pvp.turma : form.querySelector(`input[name="${key}"]`).checked]));
       const input = {
+        allianceMember,
         tabernaSync: document.querySelector('#taberna-sync').checked,
         allianceChat: document.querySelector('#alliance-chat').checked,
         marketProfile: document.querySelector('#market-profile-huggin').checked ? 'huggin' : '',

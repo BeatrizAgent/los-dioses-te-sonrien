@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Los Dioses Te Sonríen - Asistente Gladiatus
 // @namespace    axelbot.evento
-// @version      0.12.86
+// @version      0.12.87
 // @description  Bot configurable para Gladiatus. Revisa los módulos elegidos antes de activarlo.
 // @match        https://*.gladiatus.gameforge.com/game/index.php*
 // @grant        none
@@ -54,50 +54,6 @@
     }
     waitingNotice.textContent = message;
   }
-  const ALLOWED_GUILD_RE = /OLD_SCHOOL[\s\S]{0,40}\[TOXIC\]|\[TOXIC\][\s\S]{0,40}OLD_SCHOOL/i;
-  let guildCheckBusy = false;
-  function guildCacheKey() {
-    return 'axelbot.evento.guild.v1.' + location.hostname.toLowerCase() + '.' + encodeURIComponent(accountName.normalize('NFKC').trim().toLocaleLowerCase('es'));
-  }
-  function cachedGuildStatus() {
-    try {
-      const x = JSON.parse(sessionStorage.getItem(guildCacheKey()));
-      if (x && typeof x.ok === 'boolean' && Number.isFinite(x.at) && Date.now() >= x.at && Date.now() - x.at < 6 * 60 * 60 * 1000) return x.ok;
-    } catch {}
-    return null;
-  }
-  function checkGuildMembership() {
-    const cached = cachedGuildStatus();
-    if (cached === true) return true;
-    if (cached === false) {
-      showWaiting('Este bot solo está habilitado para miembros de la alianza OLD_SCHOOL [TOXIC].');
-      return false;
-    }
-    if (typeof fetch !== 'function') return true;
-    if (guildCheckBusy) return false;
-    const link = document.querySelector('#mainmenu a[href*="mod=guild"][href*="sh="], #mainmenu a[href*="sh="]');
-    let sh = initialParams.get('sh') || '';
-    if (link) { try { sh = new URL(link.getAttribute('href'), location.href).searchParams.get('sh') || sh; } catch {} }
-    if (!sh || initialParams.has('login')) {
-      showWaiting('Verificando pertenencia a la alianza OLD_SCHOOL [TOXIC]…');
-      setTimeout(acquireOwner, 3000);
-      return false;
-    }
-    guildCheckBusy = true;
-    showWaiting('Verificando pertenencia a la alianza OLD_SCHOOL [TOXIC]…');
-    fetch(location.origin + '/game/index.php?mod=guild&sh=' + encodeURIComponent(sh), { credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(12000) })
-      .then(async res => {
-        if (res.type !== 'basic' || res.status !== 200) { setTimeout(acquireOwner, 4000); return; }
-        const html = await res.text();
-        const ok = ALLOWED_GUILD_RE.test(html);
-        try { sessionStorage.setItem(guildCacheKey(), JSON.stringify({ ok, at: Date.now() })); } catch {}
-        if (ok) acquireOwner();
-        else showWaiting('Este bot solo está habilitado para miembros de la alianza OLD_SCHOOL [TOXIC].');
-      })
-      .catch(() => { setTimeout(acquireOwner, 4000); })
-      .finally(() => { guildCheckBusy = false; });
-    return false;
-  }
   function acquireOwner() {
     if (!accountName) {
       const verification=[...document.querySelectorAll('iframe[src*="captcha" i], iframe[src*="turnstile" i], .g-recaptcha, .h-captcha, .cf-turnstile, #recaptcha, input[name*="captcha" i], [data-sitekey]')].some(el=>el.getClientRects().length);
@@ -113,7 +69,6 @@
       }
       showWaiting('No se pudo identificar el personaje en esta página.'); return;
     }
-    if (!checkGuildMembership()) return;
     if (!navigator.locks || !window.isSecureContext) {
       showWaiting('Bot detenido: este navegador no permite proteger los datos entre pestañas.');
       return;
