@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { buildUserscript, DEFAULT_CONFIG, normalizeBuildConfig } from '../src/lib/build-config.mjs';
+import { buildUserscript, DEFAULT_CONFIG, normalizeBuildConfig, eligibleExpeditions } from '../src/lib/build-config.mjs';
 
 const catalog = JSON.parse(await readFile(new URL('../src/data/catalog.json', import.meta.url), 'utf8'));
 const names = ['00-bootstrap.js','10-core-and-missions.js','20-healing.js','30-guild-market.js','40-popup-and-pve.js','50-combat-and-arena.js','60-panel-theme.js','60-panel.js'];
@@ -12,7 +12,7 @@ test('genera un userscript completo desde los ocho módulos y sustituye la confi
   const config = normalizeBuildConfig(DEFAULT_CONFIG, catalog);
   const result = buildUserscript(config, fragments);
   assert.match(result, /@name\s+Los Dioses Te Sonríen/);
-  assert.match(result, /@version\s+0\.12\.87/);
+  assert.match(result, /@version\s+0\.12\.88/);
   assert.match(result, /const BUILD_CONFIG = Object\.freeze\(\{"playerLevel":20/);
   assert.ok(result.trimEnd().endsWith('})();'));
   assert.ok(!result.includes('__BUILD_CONFIG__'));
@@ -49,7 +49,7 @@ test('genera expediciones y mazmorras accesibles por debajo de nivel 92', () => 
 });
 
 test('rechaza nivel, zona, objetivo y mazmorra fuera del catálogo accesible', () => {
-  assert.throws(() => normalizeBuildConfig({ ...DEFAULT_CONFIG, playerLevel: 103 }, catalog), /entre 1 y 102/);
+  assert.throws(() => normalizeBuildConfig({ ...DEFAULT_CONFIG, playerLevel: 105 }, catalog), /entre 1 y 104/);
   assert.throws(() => normalizeBuildConfig({
     playerLevel: 20,
     modules: { ...DEFAULT_CONFIG.modules, expedition: true },
@@ -116,4 +116,14 @@ test('Germania nivel 102 ofrece Mina y Externsteine avanzada', () => {
     assert.doesNotThrow(() => new vm.Script(buildUserscript(cfg, fragments)));
   }
   assert.throws(() => normalizeBuildConfig({playerLevel:101,campaignRegion:'Germania',modules:{dungeon:true},dungeonId:'dungeon-externsteine'},catalog), /no alcanza/);
+});
+
+ test('nivel 104 habilita Campamento Teutón y sus cuatro rivales', () => {
+  const area = catalog.expeditions.find(x => x.id === 'de-teuton-camp');
+  assert.equal(eligibleExpeditions(catalog, 103, 'Germania').includes(area), false);
+  for (const enemy of area.enemies) {
+    const input = {playerLevel:104,campaignRegion:'Germania',modules:{expedition:true},expeditionAreaId:area.id,expeditionEnemyId:enemy.id};
+    assert.equal(normalizeBuildConfig(input,catalog).expedition.enemy.position, enemy.position);
+    assert.throws(() => normalizeBuildConfig({...input,playerLevel:103},catalog), /no alcanza/);
+  }
 });

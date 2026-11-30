@@ -5,11 +5,11 @@ import { eligibleDungeons, eligibleExpeditions, normalizeBuildConfig, DEFAULT_CO
 
 const catalog = JSON.parse(await readFile(new URL('../src/data/catalog.json', import.meta.url), 'utf8'));
 
-test('catálogo incluye todas las zonas de Italia, África y Germania accesibles hasta nivel 102', () => {
-  assert.equal(catalog.expeditions.length, 21);
+test('catálogo incluye todas las zonas de Italia, África y Germania accesibles hasta nivel 104', () => {
+  assert.equal(catalog.expeditions.length, 22);
   assert.deepEqual(new Set(catalog.expeditions.map(area => area.region)), new Set(['Italia', 'África', 'Germania']));
-  assert.ok(catalog.expeditions.every(area => area.entryLevel <= 102 && area.enemies.length === 4));
-  assert.equal(catalog.expeditions.flatMap(area => area.enemies).length, 84);
+  assert.ok(catalog.expeditions.every(area => area.entryLevel <= 104 && area.enemies.length === 4));
+  assert.equal(catalog.expeditions.flatMap(area => area.enemies).length, 88);
 });
 
 test('todos los monstruos tienen posición y rango de aparición válido', () => {

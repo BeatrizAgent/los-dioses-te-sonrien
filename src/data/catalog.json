@@ -2,9 +2,9 @@
   "catalogVersion": 1,
   "scope": {
     "playerLevelMin": 1,
-    "playerLevelMax": 102,
+    "playerLevelMax": 104,
     "regions": ["Italia", "África", "Germania"],
-    "note": "Se muestran las zonas y mazmorras catalogadas hasta nivel de acceso 102. El nivel que aparece junto a cada enemigo es el rango de aparición de la criatura y puede superar el nivel del personaje."
+    "note": "Se muestran las zonas y mazmorras catalogadas hasta nivel de acceso 104. El nivel que aparece junto a cada enemigo es el rango de aparición de la criatura y puede superar el nivel del personaje."
   },
   "sources": [
     {
@@ -58,6 +58,7 @@
     {"id":"de-death-hill","region":"Germania","name":"La Colina Mortal","entryLevel":55,"sourceIds":["official-expedition-guide","fansite-expeditions"],"enemies":[{"id":"de-death-hill-skeleton-warrior","name":"Esqueleto Guerrero","position":1,"levelMin":65,"levelMax":66},{"id":"de-death-hill-berserk-skeleton","name":"Esqueleto Berserk","position":2,"levelMin":66,"levelMax":69},{"id":"de-death-hill-lich","name":"Lich","position":3,"levelMin":68,"levelMax":72},{"id":"de-death-hill-necromancer-prince","name":"Príncipe Nigromante","position":4,"levelMin":71,"levelMax":73,"boss":true}]},
     {"id":"de-vandal-village","region":"Germania","name":"Poblado Vándalo","entryLevel":95,"sourceIds":["official-expedition-guide","fansite-expeditions"],"enemies":[{"id":"de-vandal-village-vandal-warrior","name":"Guerrero Vándalo","position":1,"levelMin":105,"levelMax":106},{"id":"de-vandal-village-jarl","name":"Jarl","position":2,"levelMin":105,"levelMax":108},{"id":"de-vandal-village-evil-competitor","name":"Competidor Malvado","position":3,"levelMin":106,"levelMax":109},{"id":"de-vandal-village-death-knight","name":"Caballero de la Muerte","position":4,"levelMin":108,"levelMax":110,"boss":true}]}
     ,{"id":"de-mine","region":"Germania","name":"Mina","entryLevel":100,"sourceIds":["official-expedition-guide","fansite-expeditions"],"enemies":[{"id":"de-mine-guard","name":"Guardián","position":1,"levelMin":108,"levelMax":109},{"id":"de-mine-draug","name":"Draug","position":2,"levelMin":109,"levelMax":112},{"id":"de-mine-golem","name":"Golem de Piedra","position":3,"levelMin":110,"levelMax":113},{"id":"de-mine-dragon-snake","name":"Serpiente Dragón","position":4,"levelMin":112,"levelMax":114,"boss":true}]}
+    ,{"id":"de-teuton-camp","region":"Germania","name":"Campamento Teutón","entryLevel":104,"sourceIds":["official-expedition-guide","fansite-expeditions"],"enemies":[{"id":"de-teuton-camp-barbarian","name":"Bárbaro","position":1,"levelMin":112,"levelMax":113},{"id":"de-teuton-camp-hero","name":"Héroe Teutón","position":2,"levelMin":113,"levelMax":116},{"id":"de-teuton-camp-lord","name":"Señor Teutón","position":3,"levelMin":114,"levelMax":117},{"id":"de-teuton-camp-seidr","name":"Seidr","position":4,"levelMin":116,"levelMax":118,"boss":true}]}
   ],
   "dungeons": [
     {"id":"dungeon-gustavo-country-house","name":"La Casa de Campo de Gustavo","englishName":"Gustavo's Country House","region":"Italia","areaId":"it-shadow-forest","entryLevel":10,"difficulty":"normal","boss":"Rey Gustavo","levelMin":9,"levelMax":11,"sourceIds":["official-dungeon-guide","fansite-dungeons"]},

@@ -8,11 +8,11 @@ Web de configuración y generación de un userscript para Gladiatus, hecha con A
 - Permite elegir módulos con casillas y genera un `.user.js` descargable.
 - Arena Provinciarum y Circo Turma Provinciarum se activan por separado; los enlaces anteriores con ambos conservan esa selección.
 - Versión 0.12.73: admite s35-pt y nombres observados de Caravana y tres enemigos de África. El combate automático y los demás módulos en ese servidor siguen pendientes de validación instalada.
-- Deja declarar un nivel de personaje entre 1 y 102 y filtra zonas/mazmorras por requisito de acceso.
+- Deja declarar un nivel de personaje entre 1 y 104 y filtra zonas/mazmorras por requisito de acceso.
 - Usa una única región PvE para expedición y mazmorra, con listas filtradas por Italia, África o Germania.
 - Permite escoger el enemigo de expedición, la mazmorra y su modo normal o avanzado.
 - Muestra por separado el nivel de acceso y el rango de aparición del enemigo o jefe.
-- Publica un catálogo trazable de 21 zonas, 84 enemigos de expedición y 23 mazmorras.
+- Publica un catálogo trazable de 22 zonas, 88 enemigos de expedición y 23 mazmorras.
 
 El Gist anterior queda como copia personal/histórica. Esta web y este repositorio son la vía de generación y distribución del proyecto.
 
@@ -237,3 +237,5 @@ A partir de **0.12.78**, el configurador añade también la casilla opcional «C
 En 0.12.75, el botón reemplaza identificadores locales con formato inválido y genera el hexadecimal sin depender de conversiones modificables por la página. Pendiente de comprobar en la instalación afectada.
 
 En 0.12.76, la generación también evita depender de `Array.from`, que puede estar modificado por la página; pendiente de validar instalado.
+
+En 0.12.88, el generador admite nivel 104 y Campamento Teutón, con sus cuatro rivales. Una victoria manual contra Bárbaro fue observada en s64-es; la automatización instalada requiere validación en juego.

@@ -107,3 +107,11 @@ test('Externsteine prioriza pastor y evita fanáticos',()=>{
 });
 
 test('cancelación identifica nombre en span aun sin espacio entre elementos',()=>{const x=run({mode:'dungeon',reset:{dungeonId:'dungeon-test',phase:'needed'}});assert.deepEqual(x.clicks,['cancel']);});
+
+test('Campamento Teutón identifica cada rival por nombre y posición',()=>{
+ for (const [position,name] of [[1,'Bárbaro'],[2,'Héroe Teutón'],[3,'Señor Teutón'],[4,'Seidr']]) {
+  const opts={areaId:'de-teuton-camp',areaName:'Campamento Teutón',position,name,enemyName:name};
+  assert.deepEqual(run(opts).clicks,['expedition']);
+  assert.deepEqual(run({...opts,onclick:`attack(null, '7', ${position % 4 + 1}, 0, '')`}).clicks,[]);
+ }
+});
