@@ -988,11 +988,11 @@
       }
       const clock = updateAuctionClock(tx.mode, now);
       const gold = goldBalance();
-      const accepted = [...document.querySelectorAll('.message.success,.notification.success,.success')].some(e => visible(e) && /puja|oferta|aceptad/i.test(e.textContent || ''));
+      const accepted = [...document.querySelectorAll('.message.success,.message_box_success,.notification.success,.success,#auction_status')].some(e => visible(e) && /puja|oferta|aceptad|más alta/i.test(e.textContent || ''));
       const form = [...document.querySelectorAll('form[id^="auctionForm"]')].find(f => f.querySelector('input[name="auctionid"]')?.value === tx.id);
-      const ownWin = !!(form && /ya eres el mejor postor|eres el mayor postor/i.test(form.textContent || ''));
+      const ownWin = !!(form && /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(form.textContent || ''));
       const goldDropped = Number.isSafeInteger(gold) && Number.isSafeInteger(tx.beforeGold) && gold === tx.beforeGold - tx.amount;
-      if (goldDropped && (accepted || ownWin || !form)) {
+      if (goldDropped || (accepted && ownWin)) {
         clock.bidIds = clock.bidIds || {};
         clock.bidIds[tx.id] = true;
         if (tx.category === 7) clock.usableBidsThisCycle = (clock.usableBidsThisCycle || 0) + 1;
