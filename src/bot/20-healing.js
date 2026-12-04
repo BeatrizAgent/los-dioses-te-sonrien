@@ -428,10 +428,17 @@
     if (!state.npcFoodNeeded || !BUILD_CONFIG.modules.healing || state.goldTx || state.repairTx || (state.smeltTx && !state.smeltTx.blocked) || state.foodBuyTx) return false;
     if (now<(state.npcFoodRetryAt||0)) { state.npcFoodNeeded=false; save(); return false; }
     if (mod!=='inventory' || params.get('sub')!=='3') {
-      const link=document.querySelector('#mainmenu a[href*="mod=inventory"][href*="sub=3"]');
-      if (!link || !visible(link)) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }
-      if (!navigation(link,'Abriendo Bienes generales para comprar comida.')) return true;
-      return true;
+      const link=document.querySelector('#gca_shortcuts_bar a[href*="mod=inventory"][href*="sub=3"], #mainmenu a[href*="mod=inventory"][href*="sub=3"]');
+      if (!link) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }
+      if (visible(link)) { if (!navigation(link,'Abriendo Bienes generales para comprar comida.')) return true; return true; }
+      try {
+        const u=new URL(link.getAttribute('href'),location.href);
+        if (u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='inventory' && u.searchParams.get('sub')==='3') {
+          if (now-(state.lastNavigationAt||0)<1500) return true;
+          state.lastNavigationAt=now; state.message='Abriendo Bienes generales para comprar comida.'; save(); location.assign(u.href); return true;
+        }
+      } catch {}
+      state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false;
     }
     // Pestaña / baúl II de Bienes generales (subsub=1), donde están los alimentos
     const activeShopTab=document.querySelector('.shopTab.active')?.textContent?.trim() || '';

@@ -527,20 +527,21 @@
         if (now-tx.actionAt>20000) {smeltBlock('Traslado a baúl II sin confirmar; no repetiré.');return false;} return true;
       }
       const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [];
-      const qualitySteps=priority==='green-blue' ? ['0','1'] : ['-1'];
-      const stepCount=priority==='green-blue' ? qualitySteps.length : Math.max(names.length,1);
+      const greenBlueSteps=['1','2','3','4','5','8'].flatMap(f=>[{f,fq:'0'},{f,fq:'1'}]);
+      const stepCount=priority==='green-blue' ? greenBlueSteps.length : Math.max(names.length,1);
       const index=Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0;
       const query=priority==='green-blue' ? '' : (names[index] || '');
-      const targetFq=priority==='green-blue' ? qualitySteps[index] : '-1';
+      const targetF=priority==='green-blue' ? greenBlueSteps[index].f : '0';
+      const targetFq=priority==='green-blue' ? greenBlueSteps[index].fq : '-1';
       if (tx.stage==='packages') {
         const form=document.querySelector('#pf'), input=form?.querySelector('input[name="qry"]'),filter=form?.querySelector('select[name="f"]'),quality=form?.querySelector('select[name="fq"]'),submit=form?.querySelector('input[type="submit"],button[type="submit"]'); let u;
         try {u=new URL(form?.getAttribute('action'),location.href);} catch {}
         if(!u||u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('submod')!=='search'||String(form.method).toLowerCase()!=='post'||!input||!filter||!quality||!visible(submit)) {smeltBlock('Buscador de paquetes no verificable.');return false;}
-        input.value=query;filter.value='0';quality.value=targetFq;tx.stage='search';tx.query=query;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
+        input.value=query;filter.value=targetF;quality.value=targetFq;tx.stage='search';tx.query=query;tx.typeFilter=targetF;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
       }
       if (now-tx.at<1200) return true;
-      const expectedFq=tx.qualityFilter || '-1';
-      if (params.get('f')!=='0' || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
+      const expectedF=tx.typeFilter || '0', expectedFq=tx.qualityFilter || '-1';
+      if (params.get('f')!==expectedF || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
       if (params.getAll('page').length>1 || (params.has('page') && !/^[1-9]\d*$/.test(params.get('page')))) {smeltBlock('Paginación de paquetes ambigua.');return false;}
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
       const candidates=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')].map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
@@ -1019,10 +1020,19 @@
       save(); return false;
     }
     if (mod !== 'auction') {
-      const link = document.querySelector('#mainmenu a[href*="mod=auction"]');
-      if (!link || !visible(link)) { state.auctionNextCheckAt = now + 120000; save(); return false; }
-      if (!navigation(link, 'Revisando subastas x5.')) return true;
-      return true;
+      const visibleLink = [...document.querySelectorAll('#gca_shortcuts_bar a[href*="mod=auction"], #mainmenu a[href*="mod=auction"]')].find(visible);
+      if (visibleLink) { if (!navigation(visibleLink, 'Revisando subastas x5.')) return true; return true; }
+      const hiddenLink = document.querySelector('#mainmenu a[href*="mod=auction"]');
+      if (hiddenLink) {
+        try {
+          const u = new URL(hiddenLink.getAttribute('href'), location.href);
+          if (u.origin === location.origin && u.pathname === '/game/index.php' && u.searchParams.get('mod') === 'auction') {
+            if (now - (state.lastNavigationAt || 0) < 1500) return true;
+            state.lastNavigationAt = now; state.message = 'Revisando subastas x5.'; save(); location.assign(u.href); return true;
+          }
+        } catch {}
+      }
+      state.auctionNextCheckAt = now + 120000; save(); return false;
     }
     const currentMode = params.get('ttype') === '3' ? '3' : '2';
     updateAuctionClock(currentMode, now);
