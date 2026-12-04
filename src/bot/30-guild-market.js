@@ -1079,7 +1079,8 @@
       if (clock.bidIds?.[id]) continue;
       const text = (form.textContent || '').replace(/\s+/g, ' ');
       if (/rub[ií]|diamant|premium/i.test(bidBtn.outerHTML + ' ' + text)) continue;
-      if (/ya eres el mejor postor|eres el mayor postor/i.test(text)) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
+      if (/ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text)) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
+      if (form.querySelector('a[href*="mod=player"]')) continue;
       const lowerText = text.toLowerCase();
       if (AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b))) continue;
       const name = auctionItemName(form, item);
@@ -1090,7 +1091,6 @@
         if ((clock.usableBidsThisCycle || 0) >= cfg.usableLimit) break;
         const basis = item?.getAttribute('data-basis') || '';
         if (basis && !/^7-\d+$/.test(basis)) continue;
-        if (/hay pujas existentes|ya hay pujas|oferta existente/i.test(text)) continue;
       } else continue;
       picked = { form, bidBtn, id, amount, name };
       break;
