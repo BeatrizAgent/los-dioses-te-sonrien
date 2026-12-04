@@ -34,7 +34,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.89/);
+  assert.match(script, /@version\s+0\.12\.90/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -78,6 +78,25 @@ test('subastas son modulares: Bot 6 puede activar solo comida sin Antonius/Luciu
   assert.equal(cfg.auction.antoniusLucius, false);
   assert.equal(cfg.auction.usableFood, true);
   assert.equal(cfg.auction.goldReserve, 50000);
+});
+
+test('fundición nunca selecciona ni busca objetos Antonius o Lucius', () => {
+  const market = fragments[3];
+  const namesLine = market.split('\n').find(l => l.includes('const smeltNames='));
+  assert.ok(namesLine, 'smeltNames debe existir');
+  assert.doesNotMatch(namesLine, /Antonius|Lucius/i, 'Antonius y Lucius no deben estar en smeltNames');
+  const smeltFn = market.slice(market.indexOf('  function smeltItem('), market.indexOf('  function smeltNav('));
+  const ctx = { visible: () => true, validItemHash: () => true, Number, JSON };
+  vm.createContext(ctx);
+  vm.runInContext(smeltFn, ctx);
+  const makeEl = (name, basis = '5-7') => ({
+    classList: { contains: c => c === 'item-i-blue' },
+    getAttribute: k => ({ 'data-basis': basis, 'data-quality': '1', 'data-tooltip': JSON.stringify([[[name]]]), 'data-hash': 'h-1', 'data-measurement-x': '1', 'data-measurement-y': '1' }[k] ?? null),
+    closest: () => ({ textContent: 'Subasta' }),
+  });
+  assert.equal(ctx.smeltItem(makeEl('Brazaletes de hierro Lucius de la Liturgia')), null);
+  assert.equal(ctx.smeltItem(makeEl('Casco Antonius del Infierno', '4-11')), null);
+  assert.ok(ctx.smeltItem(makeEl('Guantes Servius del Peligro')));
 });
 
 test('20-healing.js incluye fallback a Bienes generales (sub=3, subsub=1) filtrando solo comida 7-x', () => {

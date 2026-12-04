@@ -23,8 +23,8 @@
   ownerCanYield = () => !state.running || !((typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) || state.pending || state.pendingFight || state.pendingPve || state.pendingLoot || state.pendingHeal || state.pendingPackageFood || state.foodBuyTx || (state.goldTx && !state.goldTx.blocked) || (state.smeltTx && !state.smeltTx.blocked) || (state.repairTx && !state.repairTx.blocked));
   const save = () => { if (!ownerActive) return; const serialized=JSON.stringify(state); if (localStorage.getItem(KEY)!==serialized) localStorage.setItem(KEY,serialized); };
   if (needsStatsStart) save();
-  if (state.smeltTx?.blocked && state.smeltTx.problem==='Coste, saldo o vista previa no verificables.' && state.smeltReserveFixV1289!==true) {
-    state.smeltTx=null; state.smeltReserveFixV1289=true; save();
+  if (state.smeltTx?.blocked && ['Coste, saldo o vista previa no verificables.','Objeto o hueco no verificable antes del arrastre.'].includes(state.smeltTx.problem) && state.smeltReserveFixV1290!==true) {
+    state.smeltTx=null; state.smeltReserveFixV1290=true; save();
   }
   if (state.running===false && state.message==='Identificador de alimento no verificable.') {
     state.running=true; state.message='Reanudando tras corregir el identificador de alimento.'; log(state.message); save();

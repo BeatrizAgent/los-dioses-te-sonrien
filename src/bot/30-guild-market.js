@@ -415,7 +415,7 @@
 
   // Fundición: cada efecto queda registrado antes de ejecutarse. Si no se
   // confirma, el módulo queda bloqueado sin repetir la acción.
-  const smeltNames={crystal:['Servius','Manius','Gaius','Antonius','Belisarius','Titus','Quintus','Pontius','Tellus','Marcellus','Titanius','Dexterus','Valerius','Constantius','Amulius'],stamina:['Lucius','Sentarions','Fernabasts','Tantus','Korks','Leandronimus','Barbekuus','Stoybaers','Decimus','Anchorons','Appius','Trafans','Ichorus','Opiehnzas']};
+  const smeltNames={crystal:['Servius','Manius','Gaius','Belisarius','Titus','Quintus','Pontius','Tellus','Marcellus','Titanius','Dexterus','Valerius','Constantius','Amulius'],stamina:['Sentarions','Fernabasts','Tantus','Korks','Leandronimus','Barbekuus','Stoybaers','Decimus','Anchorons','Appius','Trafans','Ichorus','Opiehnzas']};
   function smeltItem(el, requireSource=true) {
     if (!el || !visible(el)) return null;
     const basis=el.getAttribute('data-basis'), match=/^(\d+)-\d+$/.exec(basis || ''), type=Number(match?.[1]);
@@ -426,9 +426,9 @@
     if (green===blue || (green && el.classList.contains('item-i-blue')) || (blue && el.classList.contains('item-i-green')) || ['item-i-purple','item-i-orange','item-i-red'].some(c=>el.classList.contains(c))) return null;
     let name; try { name=JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]?.[0]; } catch { return null; }
     const hash=el.getAttribute('data-hash'),width=Number(el.getAttribute('data-measurement-x')),height=Number(el.getAttribute('data-measurement-y'));
-    if (typeof name!=='string' || !name.trim() || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
+    if (typeof name!=='string' || !name.trim() || /\b(?:antonius|lucius)\b/i.test(name) || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
     const source=(el.closest?.('.packageItem')?.textContent || el.parentElement?.parentElement?.textContent || '').trim();
-    if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra|Subasta|Misión|Arena|Evento)\b/i.test(source)) return null;
+    if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra|Subasta|Misión|Recompensa de la misión|Arena|Evento)\b/i.test(source)) return null;
     return {el,hash,name:name.trim(),basis,width,height,quality:green?'green':'blue'};
   }
   function smeltNav(selector, expected, submod, message) {
@@ -491,13 +491,21 @@
       if (tx.stage==='place') {
         const bag=document.querySelector('#inventory_nav a[data-bag-number="513"]'), inv=document.querySelector('#inv');
         if (!visible(bag)||bag.getAttribute('data-available')!=='true'||!inv) {smeltBlock('Baúl II no verificable.');return false;}
-        if (!bag.classList.contains('current')) {bag.click();return true;}
+        if (!bag.classList.contains('current')) {tx.bagSwitchAt=now;save();bag.click();return true;}
+        const invItems=[...(inv.querySelectorAll?.('.ui-draggable') || [])];
+        if (invItems.some(e=>e.getAttribute('data-container-number') && e.getAttribute('data-container-number')!=='513')) {
+          if (now-(tx.bagSwitchAt||tx.at)<12000) return true;
+          smeltBlock('Baúl II no terminó de cargar.');return false;
+        }
         if (!slots[tx.slot]?.classList.contains('forge_closed')) {smeltBlock('El hueco cambió antes de fundir.');return false;}
-        if (active!==tx.slot) {slots[tx.slot].click();return true;}
+        if (active!==tx.slot) {tx.slotSwitchAt=now;save();slots[tx.slot].click();return true;}
         const target=document.querySelector('#slot-closed #itembox'), item=inventoryItemByHash(tx.hash), displayed=target?.querySelector('[data-hash]');
         if (!tx.dragAt) {
           const safe=smeltItem(item,false);
-          if (!safe || safe.name!==tx.name || safe.basis!==tx.basis || safe.quality!==tx.quality || !visible(target) || target.querySelector('[data-basis]')) {smeltBlock('Objeto o hueco no verificable antes del arrastre.');return false;}
+          if (!safe || safe.name!==tx.name || safe.basis!==tx.basis || safe.quality!==tx.quality || !visible(target) || target.querySelector('[data-basis]')) {
+            if (now-(tx.bagSwitchAt||tx.slotSwitchAt||tx.at)<12000) return true;
+            smeltBlock('Objeto o hueco no verificable antes del arrastre.');return false;
+          }
           tx.dragAt=now;tx.at=now;save();if(!dragFood(item,target)) smeltBlock('Arrastre no disponible.');return true;
         }
         if (!displayed || displayed.getAttribute('data-hash')!==tx.hash) {if(now-tx.dragAt>20000) smeltBlock('Arrastre a fundición sin confirmar.');return true;}
@@ -530,7 +538,7 @@
         if(!u||u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('submod')!=='search'||String(form.method).toLowerCase()!=='post'||!input||!filter||!quality||!visible(submit)) {smeltBlock('Buscador de paquetes no verificable.');return false;}
         input.value=query;filter.value='0';quality.value=targetFq;tx.stage='search';tx.query=query;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
       }
-      if (now-tx.at<5000) return true;
+      if (now-tx.at<1200) return true;
       const expectedFq=tx.qualityFilter || '-1';
       if (params.get('f')!=='0' || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
       if (params.getAll('page').length>1 || (params.has('page') && !/^[1-9]\d*$/.test(params.get('page')))) {smeltBlock('Paginación de paquetes ambigua.');return false;}
