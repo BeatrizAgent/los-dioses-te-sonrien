@@ -416,6 +416,7 @@
         content.append(recheck);
       }
       content.append(textElement('div','sectionlabel','Ubicación'),textElement('div','card name',current));
+      if (BUILD_CONFIG.modules.auction) content.append(textElement('div','sectionlabel','Subastas x5'),textElement('div','card small',auctionStatusSummary()));
       if (state.dungeonCombatUnknown) content.append(textElement('p','small','Resultado de mazmorra desconocido; se reanudará automáticamente.'));
       content.append(textElement('div','sectionlabel','Paquetes de oro'),textElement('p','small',state.goldTx?.manualReview ? 'Operación sin confirmar; continuará automáticamente.' : state.goldTx?.blocked ? 'Operación pendiente: volveré a comprobarla automáticamente.' : state.goldTx ? 'Operación en curso: '+state.goldTx.stage : BUILD_CONFIG.modules.guildGold ? 'Objetos de nivel 1 por más de 100.000; sin utilizables ni bienes de forja. Reserva 100.000 más tarifa; anuncios a 24 horas.' : 'Módulo no seleccionado en esta configuración.'));
       content.append(textElement('div','sectionlabel','Vendedores excluidos'),textElement('p','small','No comprar oro ni alimento a estos jugadores. Un nombre exacto por línea; se ignoran mayúsculas. Solo para este personaje y navegador.'));
@@ -484,7 +485,7 @@
     if (document.visibilityState === 'visible' && ownerActive) { combatTick(); renderStatus(); }
   });
   let panelTick=0;
-  captureRivals(); renderStatus(); setTimeout(combatTick, 1000); setInterval(() => {
+  captureRivals(); renderStatus(); setTimeout(combatTick, 400); setInterval(() => {
     let failed=false;
     try {combatTick();} catch (error) {
       failed=true;
@@ -495,6 +496,6 @@
     }
     stallRecoveryTick(failed);
     if (++panelTick%3===0 && document.visibilityState !== 'hidden') renderStatus();
-  }, 1500);
+  }, 1000);
   }
 })();

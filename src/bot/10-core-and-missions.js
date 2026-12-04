@@ -184,7 +184,7 @@
   }
   function navigation(link, purpose) {
     if (!visible(link) || captcha() || !verified()) return false;
-    if (Date.now() - (state.lastNavigationAt || 0) < 3000) return false;
+    if (Date.now() - (state.lastNavigationAt || 0) < 1500) return false;
     state.lastNavigationAt = Date.now(); state.message = purpose; save(); link.click(); return true;
   }
   function renewIdentity() {

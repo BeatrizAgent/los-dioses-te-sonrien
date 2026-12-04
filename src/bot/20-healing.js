@@ -105,7 +105,7 @@
     const bag=document.querySelector('#inventory_nav a');
     if (!bag || !visible(bag)) { rememberUnknownPackageFood(); skipHealing('Baúl I no disponible; sigo con la cola.'); return true; }
     if (!bag.classList.contains('current')) { delete state.packageScan; selectHealingBag(bag); return true; }
-    if (state.healBagSwitchAt && Date.now()-state.healBagSwitchAt<5000) return true;
+    if (state.healBagSwitchAt && Date.now()-state.healBagSwitchAt<900) return true;
     if (state.healBagSwitchAt) {delete state.healBagSwitchAt;save();}
     if (bag.getAttribute?.('data-bag-number') && bag.getAttribute('data-bag-number')!=='512') { rememberUnknownPackageFood(); skipHealing('Baúl I no verificable.'); return true; }
     const inventory=[...inv.querySelectorAll('.ui-draggable')];
@@ -162,6 +162,7 @@
       scan.pages.push(page);save();
       if(visible(document.querySelector('.paging_right_step'))){if(page>=100 || !go(page+1))skipHealing('No se pudo abrir la siguiente página de paquetes.');return true;}
       if (!collecting && BUILD_CONFIG.modules.foodMarket && !scan.sawUnavailable && !state.foodBuyTx && Date.now()>=(state.foodBuyRetryAt||0)) state.foodBuyNeeded=true;
+      else if (!collecting && BUILD_CONFIG.modules.healing && !scan.sawUnavailable && !state.npcFoodTx && Date.now()>=(state.npcFoodRetryAt||0)) state.npcFoodNeeded=true;
       skipHealing(scan.sawUnavailable ? 'Sin alimentos trasladables o espacio no verificable; revisaré después.' : collecting ? 'Sin utilizables en paquetes; continúo.' : 'Sin alimento utilizable en paquetes; continúo.'); return true;
     }
     const hash=food.item.getAttribute('data-hash');
@@ -217,7 +218,7 @@
       const bag=document.querySelector('#inventory_nav a');
       selectHealingBag(bag); return true;
     }
-    if (state.healBagSwitchAt && Date.now()-state.healBagSwitchAt<5000) return true;
+    if (state.healBagSwitchAt && Date.now()-state.healBagSwitchAt<900) return true;
     if (state.healBagSwitchAt) {delete state.healBagSwitchAt;save();}
     if (state.pendingHeal) {
       const p=state.pendingHeal;
@@ -389,15 +390,88 @@
       if (!goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Buscando alimento en el mercado de la alianza.')) { state.foodBuyNeeded=false; state.foodBuyRetryAt=Date.now()+60000; save(); return false; }
       return true;
     }
-    if (Date.now()-goldPageOpenedAt<5000) return true;
+    if (Date.now()-goldPageOpenedAt<1500) return true;
     const balance=goldBalance(), offer=foodMarketOffers(support).find(x=>!sellerBlocked(x.seller) && Number.isSafeInteger(balance) && x.price<=balance && !(state.foodUnknownOffers||[]).some(u=>u.id===x.food.item.getAttribute('data-item-id') && u.hash===x.food.item.getAttribute('data-hash')));
     if (!offer) {
       if (support) {const page=Number(params.get('p')||'1'),text=document.body?.innerText||'',match=text.match(/Página\s+(\d+)\s*\/\s*(\d+)/i);if(!match || Number(match[1])!==page){state.foodBuyRetryAt=Date.now()+60000;state.message='Paginación de alimentos no verificable.';save();return false;}if(page<Number(match[2])) {if(foodMarketGoPage(page+1))return true;state.foodBuyRetryAt=Date.now()+60000;state.message='No se pudo revisar la siguiente página de alimentos.';save();return false;}state.foodSupportNeeded=false;state.goldSupportSweepDone=true;state.message='Alimentos asequibles revisados; continúo con el oro.';save();return false;}
-      state.foodBuyNeeded=false; state.foodBuyRetryAt=Date.now()+60000; state.message='Sin alimento asequible y verificable en la alianza.'; log(state.message,'warn'); save(); return false; }
+      state.foodBuyNeeded=false; state.foodBuyRetryAt=Date.now()+60000;
+      if (typeof BUILD_CONFIG !== 'undefined' && BUILD_CONFIG.modules?.healing && !state.npcFoodTx && Date.now()>=(state.npcFoodRetryAt||0)) state.npcFoodNeeded=true;
+      state.message='Sin alimento asequible en la alianza; revisaré Bienes generales.'; log(state.message,'warn'); save(); return false; }
     const item=offer.food.item,hash=item.getAttribute('data-hash'),basis=item.getAttribute('data-basis'),offerId=item.getAttribute('data-item-id');
     if(!validItemHash(hash)||!/^\d+-\d+$/.test(basis||'')||!/^\d+$/.test(offerId||'')){state.foodBuyNeeded=false;state.foodBuyRetryAt=Date.now()+60000;save();return false;}
     state.foodBuyTx={stage:support?'readyBuy':'baseline',support,offerPage:support?Number(params.get('p')||'1'):1,name:offer.food.name,amount:offer.food.amount,level:offer.food.level,basis,soul:item.getAttribute('data-soulbound-to')||null,offerHash:hash,offerId,price:offer.price,seller:offer.seller,at:Date.now()};
     state.foodBuyNeeded=false;state.message=support?'Preparando compra de alimento de alianza.':'Comprobando paquetes antes de comprar alimento.';save();
+    return true;
+  }
+  function npcFoodTick() {
+    const now=Date.now();
+    if (!ownerActive || !state.running || captcha() || !verified()) return false;
+    const tx=state.npcFoodTx;
+    if (tx) {
+      const gold=goldBalance();
+      const inv=document.querySelector('#inv');
+      const bag=document.querySelector('#inventory_nav a');
+      const bagSelected=bag?.classList.contains('current');
+      const items=inv ? [...inv.querySelectorAll('.ui-draggable')] : [];
+      const currentCount=items.filter(x=>x.getAttribute('data-hash')===tx.hash || x.getAttribute('data-basis')===tx.basis).length;
+      const goldSpent=Number.isSafeInteger(gold) && Number.isSafeInteger(tx.beforeGold) && gold===tx.beforeGold-tx.price;
+      if (mod==='inventory' && params.get('sub')==='3' && bagSelected && goldSpent && currentCount>tx.beforeCount) {
+        log('Alimento comprado en Bienes generales (baúl II): '+tx.name+' ('+tx.price+' oro).','success');
+        state.npcFoodTx=null; state.npcFoodNeeded=false; state.healSkipUntil=0; save(); return true;
+      }
+      if (now-tx.at>12000) {
+        log('Compra de alimento en Bienes generales sin confirmar; revisaré más tarde.','warn');
+        state.npcFoodTx=null; state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false;
+      }
+      return true;
+    }
+    if (!state.npcFoodNeeded || !BUILD_CONFIG.modules.healing || state.goldTx || state.repairTx || (state.smeltTx && !state.smeltTx.blocked) || state.foodBuyTx) return false;
+    if (now<(state.npcFoodRetryAt||0)) { state.npcFoodNeeded=false; save(); return false; }
+    if (mod!=='inventory' || params.get('sub')!=='3') {
+      const link=document.querySelector('#mainmenu a[href*="mod=inventory"][href*="sub=3"]');
+      if (!link || !visible(link)) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }
+      if (!navigation(link,'Abriendo Bienes generales para comprar comida.')) return true;
+      return true;
+    }
+    // Pestaña / baúl II de Bienes generales (subsub=1), donde están los alimentos
+    const activeShopTab=document.querySelector('.shopTab.active')?.textContent?.trim() || '';
+    if (params.get('subsub')!=='1' && activeShopTab!=='Ⅱ' && activeShopTab!=='II') {
+      const tabLink=[...document.querySelectorAll('#shop_nav a[href*="subsub=1"], a[href*="mod=inventory"][href*="sub=3"][href*="subsub=1"]')].find(visible)
+        || [...document.querySelectorAll('.shopTab')].find(el=>visible(el) && /^(?:Ⅱ|II)$/.test((el.textContent||'').trim()));
+      if (!tabLink) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }
+      if (now-(state.lastNavigationAt||0)<1200) return true;
+      state.lastNavigationAt=now; state.message='Abriendo segundo baúl de Bienes generales.'; save(); tabLink.click(); return true;
+    }
+    const bag=document.querySelector('#inventory_nav a');
+    const inv=document.querySelector('#inv');
+    const shop=document.querySelector('#shop');
+    if (!bag || !visible(bag) || !inv || !shop) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }
+    if (!bag.classList.contains('current')) { selectHealingBag(bag); return true; }
+    if (state.healBagSwitchAt && now-state.healBagSwitchAt<900) return true;
+    if (state.healBagSwitchAt) { delete state.healBagSwitchAt; save(); }
+    const invItems=[...inv.querySelectorAll('.ui-draggable')];
+    const gold=goldBalance();
+    if (!Number.isSafeInteger(gold) || gold<=0) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }
+    const candidates=[...shop.querySelectorAll('.ui-draggable')].map(el=>{
+      const basis=el.getAttribute('data-basis')||'';
+      if (!/^7-\d+$/.test(basis)) return null;
+      const food=healingFood(el);
+      const price=Number(el.getAttribute('data-price-gold'));
+      const w=Number(el.getAttribute('data-measurement-x')||'1'), h=Number(el.getAttribute('data-measurement-y')||'1');
+      const hash=el.getAttribute('data-hash')||'';
+      if (!food || !Number.isSafeInteger(price) || price<=0 || price>gold || /rub[ií]|diamant|premium/i.test(el.outerHTML) || !validItemHash(hash)) return null;
+      if (!inventorySpace({inv,items:invItems},{width:w,height:h},0)) return null;
+      return {el, food, basis, hash, price};
+    }).filter(Boolean).sort((a,b)=>Number(b.food.oneCell)-Number(a.food.oneCell) || a.price-b.price || b.food.amount-a.food.amount);
+    const chosen=candidates[0];
+    if (!chosen) {
+      state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000;
+      state.message='Sin comida asequible o espacio en baúl I en Bienes generales.'; log(state.message,'warn'); save(); return false;
+    }
+    const beforeCount=invItems.filter(x=>x.getAttribute('data-hash')===chosen.hash || x.getAttribute('data-basis')===chosen.basis).length;
+    state.npcFoodTx={hash:chosen.hash,basis:chosen.basis,name:chosen.food.name,price:chosen.price,beforeGold:gold,beforeCount,at:now};
+    state.message='Comprando comida en Bienes generales: '+chosen.food.name+' ('+chosen.price+' oro).'; log(state.message,'action'); save();
+    chosen.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));
     return true;
   }
   // Una sola operación de oro por cuenta. Las etapas con efectos se guardan antes de actuar.

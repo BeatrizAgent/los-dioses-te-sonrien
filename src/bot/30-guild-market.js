@@ -842,4 +842,257 @@
   function safeRepairTick() {
     try { return repairTick(); } catch { repairBlock('Error interno; ubicación de la pieza sin confirmar.'); return true; }
   }
+  const AUCTION_TEAM_BOTS = ['cassiusferox','cassianvesper','huginnrr','prefectacilius','carrazerafan','fancarrazera','curioumbrius'];
+  const AUCTION_MERC_QUERIES = ['Antonius','Lucius'];
+  const AUCTION_X5_DEFAULT_CYCLE_MS = 45 * 60 * 1000;
+  const AUCTION_X5_MIN_CYCLE_MS = 35 * 60 * 1000;
+  const AUCTION_X5_MAX_CYCLE_MS = 70 * 60 * 1000;
+  function auctionConfig() {
+    const c = BUILD_CONFIG.auction || {};
+    return {
+      antoniusLucius: c.antoniusLucius !== false,
+      usableFood: c.usableFood !== false,
+      usableLimit: Number.isInteger(c.usableLimit) && c.usableLimit > 0 ? c.usableLimit : 10,
+      goldReserve: Number.isSafeInteger(c.goldReserve) && c.goldReserve >= 0 ? c.goldReserve : 50000,
+    };
+  }
+  function auctionClockFor(ttype) {
+    state.auctionClock = state.auctionClock && typeof state.auctionClock === 'object' ? state.auctionClock : {};
+    const key = ttype === '3' ? '3' : '2';
+    if (!state.auctionClock[key] || typeof state.auctionClock[key] !== 'object') {
+      state.auctionClock[key] = { phase: null, phaseAt: 0, lastResetAt: 0, estimatedCycleMs: AUCTION_X5_DEFAULT_CYCLE_MS, nextExpectedEndAt: 0, usableBidsThisCycle: 0, bidIds: {}, sampleIds: [] };
+    }
+    return state.auctionClock[key];
+  }
+  function parseAuctionPhaseText(raw) {
+    const t = String(raw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    if (/muy\s+corto|very\s+short/.test(t)) return 'muy_corto';
+    if (/\bcorto\b|\bshort\b/.test(t)) return 'corto';
+    if (/\bmedio\b|\bmedium\b/.test(t)) return 'medio';
+    if (/muy\s+largo|very\s+long/.test(t)) return 'muy_largo';
+    if (/\blargo\b|\blong\b/.test(t)) return 'largo';
+    return null;
+  }
+  function readAuctionPhase() {
+    const direct = document.querySelector('.description_span_right')?.textContent;
+    const parsed = parseAuctionPhaseText(direct);
+    if (parsed) return parsed;
+    const body = document.querySelector('#content')?.innerText || '';
+    const m = body.match(/Tiempo restante de subastas:\s*([^\n]+)/i);
+    return m ? parseAuctionPhaseText(m[1]) : null;
+  }
+  function updateAuctionClock(ttype, now = Date.now()) {
+    const clock = auctionClockFor(ttype);
+    const phase = readAuctionPhase();
+    const ids = [...document.querySelectorAll('form[id^="auctionForm"] input[name="auctionid"]')].map(i => i.value).filter(Boolean).slice(0, 6);
+    const prevPhase = clock.phase;
+    const phaseReset = (prevPhase === 'muy_corto' || prevPhase === 'corto') && (phase === 'muy_largo' || phase === 'largo');
+    const idReset = ids.length >= 3 && Array.isArray(clock.sampleIds) && clock.sampleIds.length >= 3 && !ids.some(id => clock.sampleIds.includes(id)) && (now - (clock.lastResetAt || 0) > 15 * 60 * 1000);
+    if (phaseReset || idReset) {
+      if (clock.lastResetAt > 0) {
+        const observed = now - clock.lastResetAt;
+        if (observed >= AUCTION_X5_MIN_CYCLE_MS && observed <= AUCTION_X5_MAX_CYCLE_MS) {
+          clock.estimatedCycleMs = Math.round(((clock.estimatedCycleMs || AUCTION_X5_DEFAULT_CYCLE_MS) * 0.6) + (observed * 0.4));
+        }
+      }
+      clock.lastResetAt = now;
+      clock.nextExpectedEndAt = now + (clock.estimatedCycleMs || AUCTION_X5_DEFAULT_CYCLE_MS);
+      clock.usableBidsThisCycle = 0;
+      clock.bidIds = {};
+      log('Nuevo ciclo de subasta x5 detectado (' + (ttype === '3' ? 'mercenarios' : 'gladiadores') + ').');
+    }
+    if (phase) {
+      if (phase !== clock.phase) { clock.phase = phase; clock.phaseAt = now; }
+      const remainingEstimate = phase === 'muy_corto' ? 4 * 60 * 1000 : phase === 'corto' ? 11 * 60 * 1000 : phase === 'medio' ? 22 * 60 * 1000 : phase === 'largo' ? 35 * 60 * 1000 : 45 * 60 * 1000;
+      if (!clock.nextExpectedEndAt || clock.nextExpectedEndAt < now || phase === 'muy_corto' || phase === 'corto') {
+        clock.nextExpectedEndAt = now + remainingEstimate;
+      }
+    }
+    if (ids.length >= 3) clock.sampleIds = ids;
+    return clock;
+  }
+  function auctionWatchUrgency(now = Date.now()) {
+    if (!BUILD_CONFIG.modules.auction) return 'off';
+    const clocks = ['2', '3'].map(k => state.auctionClock?.[k]).filter(Boolean);
+    if (!clocks.length) return 'watch';
+    for (const c of clocks) {
+      if (c.phase === 'muy_corto') return 'snipe';
+      if (c.nextExpectedEndAt > 0 && c.nextExpectedEndAt - now <= 5 * 60 * 1000 && c.nextExpectedEndAt - now >= -2 * 60 * 1000) return 'snipe';
+    }
+    for (const c of clocks) {
+      if (c.phase === 'corto') return 'watch';
+      if (c.nextExpectedEndAt > 0 && c.nextExpectedEndAt - now <= 12 * 60 * 1000) return 'watch';
+    }
+    return 'idle';
+  }
+  function auctionDue(now = Date.now()) {
+    if (!BUILD_CONFIG.modules.auction) return false;
+    if (state.auctionTx) return true;
+    const gold = goldBalance();
+    const cfg = auctionConfig();
+    if (!Number.isSafeInteger(gold) || gold <= cfg.goldReserve) return false;
+    return now >= (state.auctionNextCheckAt || 0);
+  }
+  function auctionStatusSummary(now = Date.now()) {
+    if (!BUILD_CONFIG.modules.auction) return '';
+    const cfg = auctionConfig();
+    const c2 = state.auctionClock?.['2'], c3 = state.auctionClock?.['3'];
+    const phaseLabel = { muy_largo: 'Muy largo', largo: 'Largo', medio: 'Medio', corto: 'Corto', muy_corto: 'Muy corto' };
+    const phase = phaseLabel[c3?.phase] || phaseLabel[c2?.phase] || 'Sin medir';
+    const nextEnd = Math.min(...[c2?.nextExpectedEndAt, c3?.nextExpectedEndAt].filter(v => Number.isFinite(v) && v > now));
+    const eta = Number.isFinite(nextEnd) ? ' · ~' + Math.max(1, Math.round((nextEnd - now) / 60000)) + ' min' : '';
+    const used = c2?.usableBidsThisCycle || 0;
+    return 'Subasta x5: ' + phase + eta + ' · Comida ' + used + '/' + cfg.usableLimit;
+  }
+  function auctionItemName(form, item) {
+    try {
+      const tip = JSON.parse(item?.getAttribute('data-tooltip') || 'null');
+      const title = tip?.[0]?.[0]?.[0];
+      if (typeof title === 'string' && title.trim()) return title.trim();
+    } catch {}
+    return (form?.textContent || '').trim().slice(0, 120);
+  }
+  function auctionPlanList() {
+    const cfg = auctionConfig();
+    const plan = [];
+    if (cfg.antoniusLucius) {
+      for (const query of AUCTION_MERC_QUERIES) plan.push({ mode: '3', category: 0, query });
+    }
+    if (cfg.usableFood) {
+      const c2 = auctionClockFor('2');
+      if ((c2.usableBidsThisCycle || 0) < cfg.usableLimit) plan.push({ mode: '2', category: 7, query: '' });
+    }
+    return plan;
+  }
+  function auctionNextInterval(urgency) {
+    return urgency === 'snipe' ? 25000 : urgency === 'watch' ? 150000 : 600000;
+  }
+  function auctionTick(confirmOnly = false) {
+    const now = Date.now();
+    if (!BUILD_CONFIG.modules.auction || !ownerActive || !state.running || captcha() || !verified()) return false;
+    const cfg = auctionConfig();
+    const tx = state.auctionTx;
+    if (tx) {
+      if (mod !== 'auction') {
+        if (now - tx.at > 15000) { log('Puja de subasta sin confirmar (' + tx.name + ').', 'warn'); state.auctionTx = null; save(); return false; }
+        return false;
+      }
+      const clock = updateAuctionClock(tx.mode, now);
+      const gold = goldBalance();
+      const accepted = [...document.querySelectorAll('.message.success,.notification.success,.success')].some(e => visible(e) && /puja|oferta|aceptad/i.test(e.textContent || ''));
+      const form = [...document.querySelectorAll('form[id^="auctionForm"]')].find(f => f.querySelector('input[name="auctionid"]')?.value === tx.id);
+      const ownWin = !!(form && /ya eres el mejor postor|eres el mayor postor/i.test(form.textContent || ''));
+      const goldDropped = Number.isSafeInteger(gold) && Number.isSafeInteger(tx.beforeGold) && gold === tx.beforeGold - tx.amount;
+      if (goldDropped && (accepted || ownWin || !form)) {
+        clock.bidIds = clock.bidIds || {};
+        clock.bidIds[tx.id] = true;
+        if (tx.category === 7) clock.usableBidsThisCycle = (clock.usableBidsThisCycle || 0) + 1;
+        log('Puja confirmada (' + (tx.category === 7 ? 'utilizable ' + clock.usableBidsThisCycle + '/' + cfg.usableLimit : 'mercenarios') + '): ' + tx.name + ' por ' + tx.amount + ' oro.', 'success');
+        state.auctionTx = null; save(); return true;
+      }
+      if (now - tx.at > 15000) {
+        log('Puja sin confirmar (' + tx.name + '); no se repetirá.', 'warn');
+        clock.bidIds = clock.bidIds || {};
+        clock.bidIds[tx.id] = true;
+        state.auctionTx = null; save(); return false;
+      }
+      return true;
+    }
+    if (confirmOnly) return false;
+    if (state.goldTx || state.repairTx || (state.smeltTx && !state.smeltTx.blocked) || state.foodBuyTx || state.npcFoodTx || state.pendingHeal) return false;
+    const gold = goldBalance();
+    if (!Number.isSafeInteger(gold) || gold <= cfg.goldReserve) {
+      state.auctionNextCheckAt = now + 180000; save(); return false;
+    }
+    if (now < (state.auctionNextCheckAt || 0)) return false;
+    const plan = auctionPlanList();
+    if (!plan.length) {
+      state.auctionNextCheckAt = now + auctionNextInterval(auctionWatchUrgency(now));
+      save(); return false;
+    }
+    if (mod !== 'auction') {
+      const link = document.querySelector('#mainmenu a[href*="mod=auction"]');
+      if (!link || !visible(link)) { state.auctionNextCheckAt = now + 120000; save(); return false; }
+      if (!navigation(link, 'Revisando subastas x5.')) return true;
+      return true;
+    }
+    const currentMode = params.get('ttype') === '3' ? '3' : '2';
+    updateAuctionClock(currentMode, now);
+    const stepIdx = Number.isInteger(state.auctionStep) && state.auctionStep >= 0 && state.auctionStep < plan.length ? state.auctionStep : 0;
+    const step = plan[stepIdx];
+    if (currentMode !== step.mode) {
+      const tab = [...document.querySelectorAll('#mainnav a[href]')].find(a => {
+        try { const u = new URL(a.href, location.href); return visible(a) && u.origin === location.origin && u.searchParams.get('mod') === 'auction' && ((u.searchParams.get('ttype') || '2') === step.mode); } catch { return false; }
+      });
+      if (!tab) { state.auctionNextCheckAt = now + 120000; save(); return false; }
+      if (!navigation(tab, 'Abriendo subasta de ' + (step.mode === '3' ? 'mercenarios' : 'gladiadores') + '.')) return true;
+      return true;
+    }
+    const filterForm = document.querySelector('form select[name="itemType"]')?.closest('form');
+    const typeSel = filterForm?.querySelector('select[name="itemType"]');
+    const qryInput = filterForm?.querySelector('input[name="qry"]');
+    const submitBtn = filterForm?.querySelector('input[type="submit"],button[type="submit"]');
+    const currentType = Number(typeSel?.value);
+    const currentQry = String(qryInput?.value || '').trim().toLowerCase();
+    const wantedQry = String(step.query || '').trim().toLowerCase();
+    if (currentType !== step.category || currentQry !== wantedQry) {
+      if (!filterForm || !typeSel || !submitBtn || !visible(submitBtn)) {
+        state.auctionStep = (stepIdx + 1) % plan.length;
+        state.auctionNextCheckAt = now + 60000; save(); return false;
+      }
+      if (state.auctionFilterAt && now - state.auctionFilterAt < 2500) return true;
+      typeSel.value = String(step.category);
+      if (qryInput) qryInput.value = step.query || '';
+      state.auctionFilterAt = now; state.message = 'Filtrando subasta (' + (step.query || 'utilizables') + ').'; save();
+      submitBtn.click(); return true;
+    }
+    delete state.auctionFilterAt;
+    const clock = auctionClockFor(step.mode);
+    const selfLower = String(accountName || '').trim().toLowerCase();
+    const forms = [...document.querySelectorAll('form[id^="auctionForm"]')];
+    let picked = null;
+    for (const form of forms) {
+      const id = form.querySelector('input[name="auctionid"]')?.value || '';
+      const bidBtn = form.querySelector('input[name="bid"]');
+      const amount = Number(String(form.querySelector('input[name="bid_amount"]')?.value || '').replace(/\D/g, ''));
+      const item = form.querySelector('[data-basis], [data-tooltip]');
+      if (!id || !bidBtn || !visible(bidBtn) || bidBtn.disabled || !Number.isSafeInteger(amount) || amount <= 0) continue;
+      if (gold - amount < cfg.goldReserve) continue;
+      if (clock.bidIds?.[id]) continue;
+      const text = (form.textContent || '').replace(/\s+/g, ' ');
+      if (/rub[ií]|diamant|premium/i.test(bidBtn.outerHTML + ' ' + text)) continue;
+      if (/ya eres el mejor postor|eres el mayor postor/i.test(text)) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
+      const lowerText = text.toLowerCase();
+      if (AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b))) continue;
+      const name = auctionItemName(form, item);
+      if (step.mode === '3' && step.category === 0) {
+        if (!/\b(?:antonius|lucius)\b/i.test(name)) continue;
+        if (wantedQry && !name.toLowerCase().includes(wantedQry)) continue;
+      } else if (step.mode === '2' && step.category === 7) {
+        if ((clock.usableBidsThisCycle || 0) >= cfg.usableLimit) break;
+        const basis = item?.getAttribute('data-basis') || '';
+        if (basis && !/^7-\d+$/.test(basis)) continue;
+        if (/hay pujas existentes|ya hay pujas|oferta existente/i.test(text)) continue;
+      } else continue;
+      picked = { form, bidBtn, id, amount, name };
+      break;
+    }
+    if (picked) {
+      state.auctionTx = { id: picked.id, mode: step.mode, category: step.category, name: picked.name, amount: picked.amount, beforeGold: gold, at: now };
+      state.message = 'Pujando en subasta: ' + picked.name + ' (' + picked.amount + ' oro).';
+      log(state.message, 'action'); save();
+      picked.bidBtn.click();
+      return true;
+    }
+    const nextIdx = stepIdx + 1;
+    if (nextIdx < plan.length) {
+      state.auctionStep = nextIdx; save(); return true;
+    }
+    state.auctionStep = 0;
+    const urgency = auctionWatchUrgency(now);
+    state.auctionNextCheckAt = now + auctionNextInterval(urgency);
+    save();
+    return false;
+  }
+
 

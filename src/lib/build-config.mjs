@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair'];
+export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
 
 export const DEFAULT_CONFIG = Object.freeze({
   playerLevel: 20,
@@ -13,6 +13,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     guildGold: false,
     smelting: false,
     repair: false,
+    auction: false,
   }),
   expeditionAreaId: 'af-voodoo-temple',
   expeditionEnemyId: 'af-voodoo-temple-cobra',
@@ -94,7 +95,9 @@ export function normalizeBuildConfig(input, catalog) {
   const marketProfile = input.marketProfile || '';
   if (!['', 'huggin'].includes(marketProfile)) throw new TypeError('Perfil de mercado no válido.');
   const blockedMarketSellers = marketProfile === 'huggin' ? ['FanCarrazera','PrefectAcilius','CarrazeraFan','CurioUmbrius','CassianVesper'] : [];
-  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, marketProfile, blockedMarketSellers, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true };
+  const auction = modules.auction ? { antoniusLucius: input.auction?.antoniusLucius !== false, usableFood: input.auction?.usableFood !== false, usableLimit: Number.isInteger(Number(input.auction?.usableLimit)) && Number(input.auction?.usableLimit) > 0 ? Math.max(1, Math.min(20, Number(input.auction.usableLimit))) : 10, goldReserve: Number.isSafeInteger(Number(input.auction?.goldReserve)) && Number(input.auction?.goldReserve) >= 0 ? Number(input.auction.goldReserve) : 50000 } : null;
+  if (modules.auction && !auction.antoniusLucius && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
+  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, marketProfile, blockedMarketSellers, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true };
 }
 
 export function buildUserscript(config, fragments) {

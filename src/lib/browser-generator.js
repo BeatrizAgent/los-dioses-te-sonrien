@@ -4,7 +4,7 @@ import { fragments } from './userscript-fragments.js';
 import { buildUserscript, DEFAULT_CONFIG, eligibleDungeons, eligibleExpeditions, normalizeBuildConfig } from './build-config.mjs';
 import { ALLIANCE_NAME, canonicalAllianceMember } from '../data/alliance-members.mjs';
 
-const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair'];
+const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
 let currentObjectUrl = '';
 
 function option(select, value, label) {
@@ -97,6 +97,8 @@ export function initializeGenerator() {
     document.querySelector('#expedition-fields').hidden = !expOn;
     document.querySelector('#dungeon-fields').hidden = !dungeonOn;
     document.querySelector('#smelting-fields').hidden = !form.querySelector('input[name=smelting]').checked;
+    const auctionFields = document.querySelector('#auction-fields');
+    if (auctionFields) auctionFields.hidden = !form.querySelector('input[name=auction]').checked;
     document.querySelector('#expedition-fields').classList.toggle('inactive', !expOn);
     document.querySelector('#dungeon-fields').classList.toggle('inactive', !dungeonOn);
     document.querySelector('#expedition-status').textContent = expOn ? 'ACTIVA' : 'APAGADA';
@@ -124,6 +126,10 @@ export function initializeGenerator() {
   expeditionToggle.addEventListener('change', updateModuleControls);
   dungeonToggle.addEventListener('change', updateModuleControls);
   form.querySelector('input[name=smelting]').addEventListener('change', updateModuleControls);
+  form.querySelector('input[name=auction]')?.addEventListener('change', updateModuleControls);
+  for (const id of ['#auction-antonius','#auction-food','#auction-reserve']) {
+    document.querySelector(id)?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  }
   for (const key of moduleKeys) {
     const checkbox = form.querySelector(`input[name="${key}"]`);
     checkbox?.addEventListener('change', () => {
@@ -157,6 +163,11 @@ export function initializeGenerator() {
         dungeonId: dungeonSelect.value,
         dungeonLossLimit: dungeonLossLimit.value,
         smeltingPriority: document.querySelector('#smelting-priority').value,
+        auction: modules.auction ? {
+          antoniusLucius: document.querySelector('#auction-antonius')?.checked !== false,
+          usableFood: document.querySelector('#auction-food')?.checked !== false,
+          goldReserve: Number(document.querySelector('#auction-reserve')?.value || 50000),
+        } : undefined,
       };
       const config = normalizeBuildConfig(input, catalog);
       const userscript = buildUserscript(config, fragments);
