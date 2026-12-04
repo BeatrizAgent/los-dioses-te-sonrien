@@ -41,7 +41,7 @@ test('no pulsa oro sin verificar vista previa, saldo y objeto',()=>{
   const rent={querySelector:s=>s==='.icon_gold'?{}:null,textContent:'2451',click:()=>clicks++};
   const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>s==='tabActive'||s==='forge_closed'?i===2:false}}));
   const document={querySelectorAll:s=>s==='#forge_nav > div'?slots:[],querySelector:s=>s.includes('data-bag-number')?selected:s==='#inv'?{}:s==='#slot-closed #itembox'?target:s==='#slot-closed [data-rent="2"]'?rent:s==='#forge_item_name'?{textContent:'Guantes Servius'}:null};
-  const x=setup(tx,{document,parseGold:()=>2451,goldBalance:()=>100000,inventoryItemByHash:()=>null});
+  const x=setup(tx,{document,parseGold:()=>2451,goldBalance:()=>20000,inventoryItemByHash:()=>null});
   x.c.smeltingTick();assert.equal(clicks,0);assert.equal(x.state.smeltTx.stage,'place');
 });
 

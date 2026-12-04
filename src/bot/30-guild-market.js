@@ -503,7 +503,7 @@
         if (!displayed || displayed.getAttribute('data-hash')!==tx.hash) {if(now-tx.dragAt>20000) smeltBlock('Arrastre a fundición sin confirmar.');return true;}
         const rent=document.querySelector('#slot-closed [data-rent="2"]'),goldIcon=rent?.querySelector('.icon_gold'),cost=parseGold(rent?.textContent),balance=goldBalance();
         const itemName=document.querySelector('#forge_item_name')?.textContent || '';
-        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<100000||!itemName.includes(tx.name)) {if(now-tx.dragAt>15000) smeltBlock('Coste, saldo o vista previa no verificables.');return true;}
+        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<20000||!itemName.includes(tx.name)) {if(now-tx.dragAt>15000) smeltBlock('Coste, saldo o vista previa no verificables.');return true;}
         tx.stage='rent';tx.actionAt=now;tx.cost=cost;tx.at=now;save();rent.click();return true;
       }
     }
@@ -699,7 +699,7 @@
         const preview=repairItem(document.querySelector('#slot-closed #itembox [data-basis]'));
         if(!preview||preview.hash!==tx.item.hash||!repairSame(preview,tx.item)){if(now-tx.actionAt>20000)return fail('Vista previa de pieza no confirmada.');return true;}
         const pay=document.querySelector('#slot-closed [data-rent="2"]'), cost=parseGold(pay?.textContent), balance=goldBalance();
-        if(!visible(pay)||!pay.querySelector('.icon_gold')||pay.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<100000)return repairRestore('Coste en oro o reserva no verificable.');
+        if(!visible(pay)||!pay.querySelector('.icon_gold')||pay.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<20000)return repairRestore('Coste en oro o reserva no verificable.');
         tx.stage='rent';tx.at=now;tx.actionAt=now;tx.cost=cost;tx.balance=balance;save();pay.click();return true;
       }
       if(tx.stage==='rent') {
