@@ -34,7 +34,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.96/);
+  assert.match(script, /@version\s+0\.12\.97/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -115,8 +115,11 @@ test('20-healing.js incluye fallback a Bienes generales (sub=3, subsub=1) y rezo
   assert.match(healing, /\/\^7-\\d\+\$\/\.test\(basis\)/);
   assert.match(healing, /healBagSwitchAt<900/);
   assert.match(healing, /function templePrayTick\(\)/);
+  assert.match(healing, /function templeEndPrayerTick\(\)/);
   assert.match(healing, /mod=guildTemple/);
   assert.match(healing, /submod=prayStart/);
+  assert.match(healing, /submod=prayEnd/);
   assert.match(fragments[5], /guildTemple:\['mod','submod','sh'\]/);
   assert.match(fragments[5], /templePrayTick\(\)/);
+  assert.match(fragments[5], /templeEndPrayerTick\(\)/);
 });

@@ -498,6 +498,7 @@
     }
     const contentText=(document.querySelector('#content')?.textContent||'').replace(/\s+/g,' ');
     if (document.querySelector('#duration') || /todav[ií]a est[aá]s sumido en tu plegaria|terminar el rezo/i.test(contentText)) {
+      state.templePraying=true;
       state.templePrayRetryAt=now+900000;
       state.message='Rezando por el Inframundo en el Templum mientras se recupera comida/vida.';
       log(state.message); save(); return false;
@@ -512,10 +513,36 @@
     if (!prayControl) {
       state.templePrayRetryAt=now+300000; save(); return false;
     }
+    state.templePraying=true;
     state.templePrayRetryAt=now+900000;
     state.message='Sin comida disponible; iniciando rezo por el Inframundo en el Templum.';
     log(state.message,'action'); save();
     prayControl.click();
+    return true;
+  }
+  function templeEndPrayerTick() {
+    const now=Date.now();
+    if (!state.templePraying || !ownerActive || !state.running || captcha() || !verified()) return false;
+    if (state.goldTx || state.repairTx || (state.smeltTx && !state.smeltTx.blocked) || state.foodBuyTx || state.npcFoodTx || state.auctionTx) return false;
+    const sh=params.get('sh') || (()=>{ try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href||'',location.href).searchParams.get('sh'); } catch { return ''; } })();
+    if (mod!=='guildTemple') {
+      if (!sh) return false;
+      if (now-(state.lastNavigationAt||0)<1500) return true;
+      state.lastNavigationAt=now; state.message='Vida recuperada; terminando rezo en el Templum para volver a combatir.'; save();
+      location.assign('/game/index.php?mod=guildTemple&sh='+encodeURIComponent(sh));
+      return true;
+    }
+    const contentText=(document.querySelector('#content')?.textContent||'').replace(/\s+/g,' ');
+    const stillPraying=!!document.querySelector('#duration') || /todav[ií]a est[aá]s sumido en tu plegaria|terminar el rezo/i.test(contentText);
+    if (!stillPraying) {
+      state.templePraying=false; state.templePrayRetryAt=0; delete state.templeEndAt;
+      state.message='Rezo en el Templum finalizado; reanudando combates.'; log(state.message,'success'); save();
+      return false;
+    }
+    if (state.templeEndAt && now-state.templeEndAt<10000) return true;
+    if (!sh) return false;
+    state.templeEndAt=now; state.lastNavigationAt=now; state.message='Finalizando rezo en el Templum.'; log(state.message,'action'); save();
+    location.assign('/game/index.php?mod=guildTemple&submod=prayEnd&sh='+encodeURIComponent(sh));
     return true;
   }
   // Una sola operación de oro por cuenta. Las etapas con efectos se guardan antes de actuar.
