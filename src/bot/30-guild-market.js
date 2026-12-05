@@ -572,7 +572,7 @@
     const texts=rows.flat(Infinity).filter(x=>typeof x==='string');
     const name=rows[0]?.[0], refinement=texts.find(x=>/^Refinamiento\s/i.test(x))?.match(/^Refinamiento\s+([\d.]+)\s*\/\s*([\d.]+)\s*\((\d+)%\)/i);
     const owner=texts.find(x=>/^Vinculado al alma de:/i.test(x))?.replace(/^Vinculado al alma de:\s*/i,'').trim() || '';
-    const hash=el.getAttribute('data-hash'), basis=el.getAttribute('data-basis'),quality=el.getAttribute('data-quality'), level=el.getAttribute('data-level');
+    const hash=el.getAttribute('data-hash'), basis=el.getAttribute('data-basis'),quality=el.getAttribute('data-quality') ?? '0', level=el.getAttribute('data-level');
     const width=Number(el.getAttribute('data-measurement-x')),height=Number(el.getAttribute('data-measurement-y'));
     const refinementValue=refinement ? Number(refinement[1].replace(/\./g,'')) : NaN, refinementMax=refinement ? Number(refinement[2].replace(/\./g,'')) : NaN;
     if (typeof name!=='string'||!name.trim()||!refinement||!Number.isSafeInteger(refinementValue)||!Number.isSafeInteger(refinementMax)||refinementMax<=0||refinementValue>refinementMax||Number(refinement[3])>100||!validItemHash(hash)||!/^\d+-\d+$/.test(basis||'')||!/^\d+$/.test(level||'')||!/^\d+$/.test(quality||'')||!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1) return null;
@@ -649,7 +649,7 @@
     }
     if (!tx) {
       if (now<(state.repairNextAt||0) || state.goldTx || state.smeltTx || state.pendingFight || state.pendingPve || state.pending) return false;
-      if (!Number.isSafeInteger(goldBalance()) || goldBalance()<101000) {state.repairNextAt=now+300000;save();return false;}
+      if (!Number.isSafeInteger(goldBalance()) || goldBalance()<25000) {state.repairNextAt=now+300000;save();return false;}
       if (mod!=='overview' || (params.has('doll')&&!['0','1'].includes(params.get('doll')))) {
         const link=document.querySelector('#mainmenu a[href*="mod=overview"]'); let url;
         try {url=new URL(link?.getAttribute('href'),location.href);} catch {return false;}
@@ -1056,18 +1056,21 @@
     }
     const filterForm = document.querySelector('form select[name="itemType"]')?.closest('form');
     const typeSel = filterForm?.querySelector('select[name="itemType"]');
+    const qualitySel = filterForm?.querySelector('select[name="itemQuality"]');
     const qryInput = filterForm?.querySelector('input[name="qry"]');
     const submitBtn = filterForm?.querySelector('input[type="submit"],button[type="submit"]');
     const currentType = Number(typeSel?.value);
+    const currentQuality = qualitySel ? String(qualitySel.value) : '-1';
     const currentQry = String(qryInput?.value || '').trim().toLowerCase();
     const wantedQry = String(step.query || '').trim().toLowerCase();
-    if (currentType !== step.category || currentQry !== wantedQry) {
+    if (currentType !== step.category || currentQry !== wantedQry || (qualitySel && currentQuality !== '-1')) {
       if (!filterForm || !typeSel || !submitBtn || !visible(submitBtn)) {
         state.auctionStep = (stepIdx + 1) % plan.length;
         state.auctionNextCheckAt = now + 60000; save(); return false;
       }
       if (state.auctionFilterAt && now - state.auctionFilterAt < 2500) return true;
       typeSel.value = String(step.category);
+      if (qualitySel) qualitySel.value = '-1';
       if (qryInput) qryInput.value = step.query || '';
       state.auctionFilterAt = now; state.message = 'Filtrando subasta (' + (step.query || 'utilizables') + ').'; save();
       submitBtn.click(); return true;
