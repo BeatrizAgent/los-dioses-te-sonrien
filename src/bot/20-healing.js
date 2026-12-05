@@ -481,6 +481,43 @@
     chosen.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));
     return true;
   }
+  function templePrayTick() {
+    const now=Date.now();
+    if (!ownerActive || !state.running || captcha() || !verified()) return false;
+    if (now<(state.templePrayRetryAt||0)) return false;
+    if (state.goldTx || state.repairTx || (state.smeltTx && !state.smeltTx.blocked) || state.foodBuyTx || state.npcFoodTx || state.auctionTx) return false;
+    if (mod!=='guildTemple') {
+      const direct=[...document.querySelectorAll('#gca_shortcuts_bar a[href*="mod=guildTemple"], #content a[href*="mod=guildTemple"]')].find(visible);
+      if (direct) return navigation(direct,'Sin comida disponible; abriendo Templum para rezar por el Inframundo.');
+      const sh=params.get('sh') || (()=>{ try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href||'',location.href).searchParams.get('sh'); } catch { return ''; } })();
+      if (!sh) { state.templePrayRetryAt=now+300000; save(); return false; }
+      if (now-(state.lastNavigationAt||0)<1500) return true;
+      state.lastNavigationAt=now; state.message='Sin comida disponible; abriendo Templum para rezar por el Inframundo.'; save();
+      location.assign('/game/index.php?mod=guildTemple&sh='+encodeURIComponent(sh));
+      return true;
+    }
+    const contentText=(document.querySelector('#content')?.textContent||'').replace(/\s+/g,' ');
+    if (document.querySelector('#duration') || /todav[ií]a est[aá]s sumido en tu plegaria|terminar el rezo/i.test(contentText)) {
+      state.templePrayRetryAt=now+900000;
+      state.message='Rezando por el Inframundo en el Templum mientras se recupera comida/vida.';
+      log(state.message); save(); return false;
+    }
+    const prayControl=[...document.querySelectorAll('#content a[href*="submod=prayStart"], #content a, #content button, #content input[type="submit"], #content input[type="button"]')].find(el=>{
+      if (!visible(el) || el.disabled) return false;
+      const label=((el.textContent||'')+' '+(el.value||'')).trim();
+      const href=el.getAttribute('href')||'';
+      if (/rub[ií]|diamant|premium|terminar|cancelar/i.test(label+' '+el.outerHTML)) return false;
+      return /submod=prayStart/i.test(href) || /^(?:empezar a rezar|rezar(?:\s+por\s+el\s+inframundo)?)$/i.test(label);
+    });
+    if (!prayControl) {
+      state.templePrayRetryAt=now+300000; save(); return false;
+    }
+    state.templePrayRetryAt=now+900000;
+    state.message='Sin comida disponible; iniciando rezo por el Inframundo en el Templum.';
+    log(state.message,'action'); save();
+    prayControl.click();
+    return true;
+  }
   // Una sola operación de oro por cuenta. Las etapas con efectos se guardan antes de actuar.
   const goldPriceAllowed=price=>Number.isSafeInteger(price) && price>100000;
   const goldPageOpenedAt=Date.now();

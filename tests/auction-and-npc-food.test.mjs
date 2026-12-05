@@ -34,7 +34,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.95/);
+  assert.match(script, /@version\s+0\.12\.96/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -107,11 +107,16 @@ test('fundición nunca selecciona ni busca objetos Antonius o Lucius', () => {
   assert.match(market, /for \(const mode of \['2', '3'\]\)/);
 });
 
-test('20-healing.js incluye fallback a Bienes generales (sub=3, subsub=1) filtrando solo comida 7-x', () => {
+test('20-healing.js incluye fallback a Bienes generales (sub=3, subsub=1) y rezo en Templum sin comida', () => {
   const healing = fragments[2];
   assert.match(healing, /function npcFoodTick\(\)/);
   assert.match(healing, /mod=inventory"\]\[href\*="sub=3"/);
   assert.match(healing, /subsub=1/);
   assert.match(healing, /\/\^7-\\d\+\$\/\.test\(basis\)/);
   assert.match(healing, /healBagSwitchAt<900/);
+  assert.match(healing, /function templePrayTick\(\)/);
+  assert.match(healing, /mod=guildTemple/);
+  assert.match(healing, /submod=prayStart/);
+  assert.match(fragments[5], /guildTemple:\['mod','submod','sh'\]/);
+  assert.match(fragments[5], /templePrayTick\(\)/);
 });
