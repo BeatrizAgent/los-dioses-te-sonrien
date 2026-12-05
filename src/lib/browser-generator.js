@@ -66,6 +66,34 @@ export function initializeGenerator() {
     if (enemies.some(enemy => enemy.id === previousEnemy)) enemySelect.value = previousEnemy;
     const enemy = enemies.find(item => item.id === enemySelect.value) || enemies[0];
     if (enemy && enemySelect.value !== enemy.id) enemySelect.value = enemy.id;
+    const gallery = document.querySelector('#expedition-gallery');
+    if (gallery) {
+      gallery.replaceChildren();
+      for (const item of enemies) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'monster-card' + (enemy?.id === item.id ? ' selected' : '');
+        card.setAttribute('role', 'radio');
+        card.setAttribute('aria-checked', String(enemy?.id === item.id));
+        if (item.image) {
+          const img = document.createElement('img');
+          img.src = `./${item.image}`;
+          img.alt = item.name;
+          img.loading = 'lazy';
+          card.append(img);
+        }
+        const title = document.createElement('b');
+        title.textContent = `${item.position}. ${item.name}`;
+        const meta = document.createElement('small');
+        meta.textContent = `Nv ${item.levelMin}–${item.levelMax}${item.boss ? ' · Jefe' : ''}`;
+        card.append(title, meta);
+        card.addEventListener('click', () => {
+          enemySelect.value = item.id;
+          refreshCatalog();
+        });
+        gallery.append(card);
+      }
+    }
     document.querySelector('#expedition-note').textContent = enemy
       ? `Personaje declarado nivel ${playerLevel}. Acceso a ${area.name}: ${area.entryLevel}. ${enemy.name}: aparece entre nivel ${enemy.levelMin} y ${enemy.levelMax}${enemy.boss ? ' · jefe' : ''}.`
       : 'No hay una zona desbloqueada para ese nivel.';
@@ -85,6 +113,19 @@ export function initializeGenerator() {
     const dungeon = dungeons.find(item => item.id === dungeonSelect.value) || dungeons[0];
     if (dungeon && dungeonSelect.value !== dungeon.id) dungeonSelect.value = dungeon.id;
     const parent = dungeon && catalog.expeditions.find(item => item.id === dungeon.areaId);
+    const dungeonPreview = document.querySelector('#dungeon-preview');
+    if (dungeonPreview) {
+      if (dungeon?.image) {
+        dungeonPreview.hidden = false;
+        const img = document.querySelector('#dungeon-preview-img');
+        img.src = `./${dungeon.image}`;
+        img.alt = dungeon.boss;
+        document.querySelector('#dungeon-preview-boss').textContent = `Jefe: ${dungeon.boss}`;
+        document.querySelector('#dungeon-preview-meta').textContent = `${dungeon.name} (${dungeon.difficulty === 'advanced' ? 'Avanzado' : 'Normal'}) · Nv ${dungeon.levelMin}–${dungeon.levelMax}`;
+      } else {
+        dungeonPreview.hidden = true;
+      }
+    }
     document.querySelector('#dungeon-note').textContent = dungeon
       ? `${parent?.name || dungeon.region} · ${dungeon.difficulty === 'advanced' ? 'modo avanzado' : 'modo normal'} · nivel de acceso ${dungeon.entryLevel}. El jefe ${dungeon.boss} aparece en nivel ${dungeon.levelMin}–${dungeon.levelMax}.`
       : 'No hay una mazmorra disponible para ese nivel.';
