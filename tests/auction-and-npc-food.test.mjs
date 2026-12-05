@@ -34,7 +34,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.93/);
+  assert.match(script, /@version\s+0\.12\.94/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -97,6 +97,14 @@ test('fundición nunca selecciona ni busca objetos Antonius o Lucius', () => {
   assert.equal(ctx.smeltItem(makeEl('Brazaletes de hierro Lucius de la Liturgia')), null);
   assert.equal(ctx.smeltItem(makeEl('Casco Antonius del Infierno', '4-11')), null);
   assert.ok(ctx.smeltItem(makeEl('Guantes Servius del Peligro')));
+  // También debe reconocer equipo azul/verde por data-quality/tooltip incluso sin clases GCA
+  const rawBlue = {
+    classList: { contains: () => false },
+    getAttribute: k => ({ 'data-basis': '1-16', 'data-quality': '1', 'data-tooltip': JSON.stringify([[['Gladius Grasscrawlers', '#5159F7']]]), 'data-hash': 'h-2', 'data-measurement-x': '1', 'data-measurement-y': '2' }[k] ?? null),
+    closest: () => ({ textContent: 'Mazmorra' }),
+  };
+  assert.equal(ctx.smeltItem(rawBlue)?.quality, 'blue');
+  assert.match(market, /for \(const mode of \['2', '3'\]\)/);
 });
 
 test('20-healing.js incluye fallback a Bienes generales (sub=3, subsub=1) filtrando solo comida 7-x', () => {

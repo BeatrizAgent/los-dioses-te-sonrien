@@ -422,9 +422,13 @@
     // Tipos fundibles en Fundición: armas (1), escudos (2), armaduras (3), cascos (4), guantes (5) y zapatos (8).
     // Se excluyen anillos (6) y amuletos (9) porque la fundición no los admite y bloquearían el arrastre.
     if (!match || ![1,2,3,4,5,8].includes(type)) return null;
-    const q=el.getAttribute('data-quality'), green=el.classList.contains('item-i-green') && (q===null||q==='0'), blue=el.classList.contains('item-i-blue') && q==='1';
-    if (green===blue || (green && el.classList.contains('item-i-blue')) || (blue && el.classList.contains('item-i-green')) || ['item-i-purple','item-i-orange','item-i-red'].some(c=>el.classList.contains(c))) return null;
-    let name; try { name=JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]?.[0]; } catch { return null; }
+    const q=el.getAttribute('data-quality');
+    if (['2','3','4','-1'].includes(q) || ['item-i-purple','item-i-orange','item-i-red','item-i-white'].some(c=>el.classList.contains(c))) return null;
+    let tip, name, color='';
+    try { tip=JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]; name=tip?.[0]; color=String(tip?.[1]||''); } catch { return null; }
+    const green=(el.classList.contains('item-i-green') || /lime|#00ff00/i.test(color)) && (q===null||q==='0');
+    const blue=(el.classList.contains('item-i-blue') || q==='1') && (q===null||q==='1');
+    if (green===blue || (green && el.classList.contains('item-i-blue')) || (blue && el.classList.contains('item-i-green'))) return null;
     const hash=el.getAttribute('data-hash'),width=Number(el.getAttribute('data-measurement-x')),height=Number(el.getAttribute('data-measurement-y'));
     if (typeof name!=='string' || !name.trim() || /\b(?:antonius|lucius)\b/i.test(name) || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
     const source=(el.closest?.('.packageItem')?.textContent || el.parentElement?.parentElement?.textContent || '').trim();
@@ -544,7 +548,9 @@
       if (params.get('f')!==expectedF || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
       if (params.getAll('page').length>1 || (params.has('page') && !/^[1-9]\d*$/.test(params.get('page')))) {smeltBlock('Paginación de paquetes ambigua.');return false;}
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
-      const candidates=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')].map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
+      const listedPackages=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')];
+      if (listedPackages.length && !listedPackages.some(e=>e.hasAttribute('data-gca-flag_double-click-event')) && now-tx.at<8000) return true;
+      const candidates=listedPackages.map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
       const hasSpace=goldSpace({inv,items},{width:1,height:1});
       const candidate=hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null;
       if (!candidate) {
@@ -965,7 +971,9 @@
     const cfg = auctionConfig();
     const plan = [];
     if (cfg.antoniusLucius) {
-      for (const query of AUCTION_MERC_QUERIES) plan.push({ mode: '3', category: 0, query });
+      for (const mode of ['2', '3']) {
+        for (const query of AUCTION_MERC_QUERIES) plan.push({ mode, category: 0, query });
+      }
     }
     if (cfg.usableFood) {
       const c2 = auctionClockFor('2');
@@ -996,7 +1004,7 @@
         clock.bidIds = clock.bidIds || {};
         clock.bidIds[tx.id] = true;
         if (tx.category === 7) clock.usableBidsThisCycle = (clock.usableBidsThisCycle || 0) + 1;
-        log('Puja confirmada (' + (tx.category === 7 ? 'utilizable ' + clock.usableBidsThisCycle + '/' + cfg.usableLimit : 'mercenarios') + '): ' + tx.name + ' por ' + tx.amount + ' oro.', 'success');
+        log('Puja confirmada (' + (tx.category === 7 ? 'utilizable ' + clock.usableBidsThisCycle + '/' + cfg.usableLimit : (tx.mode === '3' ? 'mercenarios' : 'gladiadores')) + '): ' + tx.name + ' por ' + tx.amount + ' oro.', 'success');
         state.auctionTx = null; save(); return true;
       }
       if (now - tx.at > 15000) {
@@ -1084,7 +1092,7 @@
       const lowerText = text.toLowerCase();
       if (AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b))) continue;
       const name = auctionItemName(form, item);
-      if (step.mode === '3' && step.category === 0) {
+      if ((step.mode === '2' || step.mode === '3') && step.category === 0) {
         if (!/\b(?:antonius|lucius)\b/i.test(name)) continue;
         if (wantedQry && !name.toLowerCase().includes(wantedQry)) continue;
       } else if (step.mode === '2' && step.category === 7) {
