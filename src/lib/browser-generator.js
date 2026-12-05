@@ -75,18 +75,30 @@ export function initializeGenerator() {
         card.className = 'monster-card' + (enemy?.id === item.id ? ' selected' : '');
         card.setAttribute('role', 'radio');
         card.setAttribute('aria-checked', String(enemy?.id === item.id));
+        const thumb = document.createElement('span');
+        thumb.className = 'monster-thumb';
         if (item.image) {
           const img = document.createElement('img');
           img.src = `./${item.image}`;
           img.alt = item.name;
           img.loading = 'lazy';
-          card.append(img);
+          thumb.append(img);
+        }
+        const pos = document.createElement('span');
+        pos.className = 'monster-pos';
+        pos.textContent = `#${item.position}`;
+        thumb.append(pos);
+        if (item.boss) {
+          const bossTag = document.createElement('span');
+          bossTag.className = 'monster-boss';
+          bossTag.textContent = 'Jefe';
+          thumb.append(bossTag);
         }
         const title = document.createElement('b');
-        title.textContent = `${item.position}. ${item.name}`;
+        title.textContent = item.name;
         const meta = document.createElement('small');
-        meta.textContent = `Nv ${item.levelMin}–${item.levelMax}${item.boss ? ' · Jefe' : ''}`;
-        card.append(title, meta);
+        meta.textContent = `Nv ${item.levelMin}–${item.levelMax}`;
+        card.append(thumb, title, meta);
         card.addEventListener('click', () => {
           enemySelect.value = item.id;
           refreshCatalog();
@@ -113,15 +125,51 @@ export function initializeGenerator() {
     const dungeon = dungeons.find(item => item.id === dungeonSelect.value) || dungeons[0];
     if (dungeon && dungeonSelect.value !== dungeon.id) dungeonSelect.value = dungeon.id;
     const parent = dungeon && catalog.expeditions.find(item => item.id === dungeon.areaId);
+    const dungeonGallery = document.querySelector('#dungeon-gallery');
+    if (dungeonGallery) {
+      dungeonGallery.replaceChildren();
+      for (const item of dungeons) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'dungeon-card' + (dungeon?.id === item.id ? ' selected' : '');
+        card.setAttribute('role', 'radio');
+        card.setAttribute('aria-checked', String(dungeon?.id === item.id));
+        if (item.image) {
+          const img = document.createElement('img');
+          img.src = `./${item.image}?v=2`;
+          img.alt = item.boss;
+          img.loading = 'lazy';
+          card.append(img);
+        }
+        const pill = document.createElement('span');
+        pill.className = 'diff-pill ' + (item.difficulty === 'advanced' ? 'advanced' : 'normal');
+        pill.textContent = item.difficulty === 'advanced' ? 'Avanzado' : 'Normal';
+        const title = document.createElement('b');
+        title.textContent = item.boss;
+        const meta = document.createElement('small');
+        meta.textContent = `${item.name} · Nv ${item.entryLevel}+`;
+        card.append(pill, title, meta);
+        card.addEventListener('click', () => {
+          dungeonSelect.value = item.id;
+          refreshCatalog();
+        });
+        dungeonGallery.append(card);
+      }
+    }
     const dungeonPreview = document.querySelector('#dungeon-preview');
     if (dungeonPreview) {
       if (dungeon?.image) {
         dungeonPreview.hidden = false;
         const img = document.querySelector('#dungeon-preview-img');
-        img.src = `./${dungeon.image}`;
+        img.src = `./${dungeon.image}?v=2`;
         img.alt = dungeon.boss;
+        const diffEl = document.querySelector('#dungeon-preview-diff');
+        if (diffEl) {
+          diffEl.className = 'diff-pill ' + (dungeon.difficulty === 'advanced' ? 'advanced' : 'normal');
+          diffEl.textContent = dungeon.difficulty === 'advanced' ? 'Modo Avanzado' : 'Modo Normal';
+        }
         document.querySelector('#dungeon-preview-boss').textContent = `Jefe: ${dungeon.boss}`;
-        document.querySelector('#dungeon-preview-meta').textContent = `${dungeon.name} (${dungeon.difficulty === 'advanced' ? 'Avanzado' : 'Normal'}) · Nv ${dungeon.levelMin}–${dungeon.levelMax}`;
+        document.querySelector('#dungeon-preview-meta').textContent = `${dungeon.name} (${parent?.name || dungeon.region}) · Acceso nv ${dungeon.entryLevel} · Enemigos nv ${dungeon.levelMin}–${dungeon.levelMax}`;
       } else {
         dungeonPreview.hidden = true;
       }
