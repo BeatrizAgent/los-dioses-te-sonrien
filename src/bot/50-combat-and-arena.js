@@ -259,6 +259,9 @@
       if (state.message!=='Vida baja; esperando curación antes de combatir.') {state.message='Vida baja; esperando curación antes de combatir.';log(state.message,'warn');save();}
       return;
     }
+    if (!state.templePraying && healthPercent>40 && Date.now()>=(state.templeProbeAt||0) && ['#cooldown_bar_arena','#cooldown_bar_ct','#cooldown_bar_expedition','#cooldown_bar_dungeon'].every(s=>(document.querySelector(s)?.textContent||'').trim()==='-')) {
+      state.templePraying=true; state.templeProbeAt=Date.now()+120000; save();
+    }
     if (state.templePraying && typeof templeEndPrayerTick==='function' && templeEndPrayerTick()) return;
     if (BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false && checkTurmaParticipation()) return;
     if (pveTick()) return;
