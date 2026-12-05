@@ -34,7 +34,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.97/);
+  assert.match(script, /@version\s+0\.12\.98/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -61,6 +61,14 @@ test('30-guild-market.js contiene reloj x5, detección de rollover, reserva 50k 
   assert.match(market, /gold - amount < cfg\.goldReserve/);
   assert.match(market, /\\b\(\?:antonius\|lucius\)\\b\/i/);
   assert.match(market, /a\[href\*="mod=player"\]/);
+  const lvlFn = market.slice(market.indexOf('  function desiredAuctionLevel('), market.indexOf('  function auctionNextInterval('));
+  const lctx = { Number, String };
+  vm.createContext(lctx);
+  vm.runInContext(lvlFn, lctx);
+  const sel = { options: ['64','70','75','80','85','90','95'].map(v => ({ value: v })) };
+  assert.equal(lctx.desiredAuctionLevel(sel, { query: 'Lucius' }), '85');
+  assert.equal(lctx.desiredAuctionLevel(sel, { query: 'Antonius' }), '90');
+  assert.equal(lctx.desiredAuctionLevel(sel, { query: '' }), '64');
 });
 
 test('subastas son modulares: Bot 6 puede activar solo comida sin Antonius/Lucius y serializar el enlace', () => {

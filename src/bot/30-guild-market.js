@@ -981,6 +981,17 @@
     }
     return plan;
   }
+  function desiredAuctionLevel(levelSel, step) {
+    if (!levelSel?.options?.length) return '';
+    const opts = [...levelSel.options].map(o => ({ v: String(o.value), n: Number(o.value) })).filter(o => Number.isFinite(o.n));
+    if (!opts.length) return String(levelSel.options[0].value);
+    opts.sort((a, b) => a.n - b.n);
+    const q = String(step.query || '').toLowerCase();
+    const targetMin = q === 'lucius' ? 85 : q === 'antonius' ? 93 : 0;
+    if (!targetMin) return opts[0].v;
+    const eligible = opts.filter(o => o.n <= targetMin);
+    return (eligible.length ? eligible[eligible.length - 1] : opts[0]).v;
+  }
   function auctionNextInterval(urgency) {
     return urgency === 'snipe' ? 25000 : urgency === 'watch' ? 150000 : 600000;
   }
@@ -1056,23 +1067,27 @@
     }
     const filterForm = document.querySelector('form select[name="itemType"]')?.closest('form');
     const typeSel = filterForm?.querySelector('select[name="itemType"]');
+    const levelSel = filterForm?.querySelector('select[name="itemLevel"]');
     const qualitySel = filterForm?.querySelector('select[name="itemQuality"]');
     const qryInput = filterForm?.querySelector('input[name="qry"]');
     const submitBtn = filterForm?.querySelector('input[type="submit"],button[type="submit"]');
     const currentType = Number(typeSel?.value);
+    const wantedLevel = desiredAuctionLevel(levelSel, step);
+    const currentLevel = levelSel ? String(levelSel.value) : '';
     const currentQuality = qualitySel ? String(qualitySel.value) : '-1';
     const currentQry = String(qryInput?.value || '').trim().toLowerCase();
     const wantedQry = String(step.query || '').trim().toLowerCase();
-    if (currentType !== step.category || currentQry !== wantedQry || (qualitySel && currentQuality !== '-1')) {
+    if (currentType !== step.category || currentQry !== wantedQry || (qualitySel && currentQuality !== '-1') || (levelSel && wantedLevel && currentLevel !== wantedLevel)) {
       if (!filterForm || !typeSel || !submitBtn || !visible(submitBtn)) {
         state.auctionStep = (stepIdx + 1) % plan.length;
         state.auctionNextCheckAt = now + 60000; save(); return false;
       }
       if (state.auctionFilterAt && now - state.auctionFilterAt < 2500) return true;
       typeSel.value = String(step.category);
+      if (levelSel && wantedLevel) levelSel.value = wantedLevel;
       if (qualitySel) qualitySel.value = '-1';
       if (qryInput) qryInput.value = step.query || '';
-      state.auctionFilterAt = now; state.message = 'Filtrando subasta (' + (step.query || 'utilizables') + ').'; save();
+      state.auctionFilterAt = now; state.message = 'Filtrando subasta (' + (step.query || 'utilizables') + (wantedLevel ? ' · nv ' + wantedLevel : '') + ').'; save();
       submitBtn.click(); return true;
     }
     delete state.auctionFilterAt;
