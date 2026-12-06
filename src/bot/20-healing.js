@@ -535,7 +535,7 @@
     const contentText=(document.querySelector('#content')?.textContent||'').replace(/\s+/g,' ');
     const stillPraying=!!document.querySelector('#duration') || /todav[ií]a est[aá]s sumido en tu plegaria|terminar el rezo/i.test(contentText);
     if (!stillPraying) {
-      state.templePraying=false; state.templePrayRetryAt=0; delete state.templeEndAt;
+      state.templePraying=false; state.templePrayRetryAt=0; delete state.templeEndAt; delete state.templePrayReason; delete state.templePrayUntil;
       state.message='Rezo en el Templum finalizado; reanudando combates.'; log(state.message,'success'); save();
       return false;
     }

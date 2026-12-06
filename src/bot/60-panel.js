@@ -98,6 +98,59 @@
     };
 
     let remoteBusy = false;
+    let lastSnapshotAt = 0;
+    function collectOverviewSnapshot() {
+      if (mod !== 'overview') return null;
+      const readText = sel => (document.querySelector(sel)?.textContent || '').replace(/\s+/g, ' ').trim();
+      const stats = {
+        str: readText('#char_f0'),
+        dex: readText('#char_f1'),
+        agi: readText('#char_f2'),
+        con: readText('#char_f3'),
+        cha: readText('#char_f4'),
+        int: readText('#char_f5'),
+        armor: readText('#char_panzer'),
+        damage: readText('#char_schaden'),
+        hp: readText('#char_leben'),
+      };
+      const gear = [...document.querySelectorAll('#char .ui-draggable')].slice(0, 20).map(el => ({
+        name: (el.getAttribute('title') || el.dataset?.name || '').trim().slice(0, 80),
+        quality: el.dataset?.quality || null,
+        level: Number(el.dataset?.level || 0) || null,
+      })).filter(g => g.name || g.quality);
+      const mercs = [...document.querySelectorAll('.charmercenary, #avatar a[href*="doll="], #content a[href*="doll="]')].slice(0, 8).map(el => ({
+        label: (el.textContent || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+        href: (el.getAttribute('href') || '').replace(/([?&]sh=)[^&]+/gi, '$1***'),
+      })).filter(m => m.label);
+      const levelRaw = (document.querySelector('#header_values_level')?.textContent || '').replace(/\D/g, '');
+      return {
+        botId: remoteCfg.botId,
+        character: accountName,
+        level: levelRaw ? Number(levelRaw) : null,
+        stats,
+        gear,
+        mercs,
+      };
+    }
+    async function sendOverviewSnapshot(force = false) {
+      if (!remoteCfg.enabled || !ownerActive || !verified() || mod !== 'overview') return false;
+      if (!force && Date.now() - lastSnapshotAt < 5 * 60 * 1000) return false;
+      const snap = collectOverviewSnapshot();
+      if (!snap) return false;
+      try {
+        const res = await fetch(`${remoteApiBase}/api/bot/snapshot`, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(snap),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (res.ok) { lastSnapshotAt = Date.now(); delete state.remoteSnapshotRequested; save(); return true; }
+      } catch {}
+      return false;
+    }
     async function ackRemoteCommand(id, ok, detail) {
       await fetch(`${remoteApiBase}/api/bot/commands/${encodeURIComponent(id)}/ack`, {
         method: 'POST',
@@ -111,9 +164,19 @@
     }
     async function sendRemoteHeartbeat() {
       if (!remoteCfg.enabled || !ownerActive || !verified()) return;
+      const levelRaw = (document.querySelector('#header_values_level')?.textContent || '').replace(/\D/g, '');
+      const levelVal = levelRaw ? Number(levelRaw) : null;
+      const xpText = (document.querySelector('#header_values_xp_points')?.textContent || '').trim();
       const hpRaw = (document.querySelector('#header_values_hp_percent')?.textContent || '').replace(/\D/g, '');
       const hpVal = hpRaw ? Number(hpRaw) : null;
       const goldVal = typeof goldBalance === 'function' ? goldBalance() : null;
+      const expPts = (document.querySelector('#expeditionpoints_value')?.textContent || '').trim();
+      const dungPts = (document.querySelector('#dungeonpoints_value')?.textContent || '').trim();
+      const cdArena = (document.querySelector('#cooldown_bar_arena')?.textContent || '').trim();
+      const cdTurma = (document.querySelector('#cooldown_bar_ct')?.textContent || '').trim();
+      const cdExp = (document.querySelector('#cooldown_bar_expedition')?.textContent || '').trim();
+      const cdDung = (document.querySelector('#cooldown_bar_dungeon')?.textContent || '').trim();
+      const stats = typeof sessionStats === 'function' ? sessionStats() : null;
       const hasCaptcha = captcha();
       const botState = hasCaptcha ? 'captcha' : state.running ? 'activo' : 'pausado';
       const stuckReason = state.smeltTx?.blocked ? String(state.smeltTx.problem || 'fundicion_bloqueada') : state.repairTx?.blocked ? String(state.repairTx.problem || 'reparacion_bloqueada') : '';
@@ -129,8 +192,19 @@
             character: accountName,
             server: host.split('.')[0],
             botState,
+            level: levelVal,
+            xpText,
             hp: hpVal,
             gold: goldVal,
+            expPts,
+            dungPts,
+            cdArena,
+            cdTurma,
+            cdExp,
+            cdDung,
+            wins: stats ? stats.wins : null,
+            losses: stats ? stats.losses : null,
+            sessionGold: stats ? (stats.combatGold + stats.missionGold) : null,
             stuckReason,
             captcha: hasCaptcha,
             lastAction: String(state.message || '').slice(0, 140),
@@ -185,6 +259,31 @@
               save(); renderStatus(); combatTick();
               await ackRemoteCommand(cmd.id, true, 'Bloqueos transitorios limpiados.');
             }
+          } else if (cmd.action === 'pray') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              state.templePrayReason = 'remote';
+              state.templePrayUntil = Date.now() + 60 * 60 * 1000;
+              state.templePrayRetryAt = 0;
+              save();
+              if (typeof templePrayTick === 'function') templePrayTick();
+              await ackRemoteCommand(cmd.id, true, 'Enviado a rezar al Inframundo (~1 h).');
+            }
+          } else if (cmd.action === 'snapshot') {
+            if (mod === 'overview') {
+              const ok = await sendOverviewSnapshot(true);
+              await ackRemoteCommand(cmd.id, ok, ok ? 'Volcado de datos enviado.' : 'No se pudo enviar el volcado.');
+            } else {
+              state.remoteSnapshotRequested = true;
+              save();
+              const ov = document.querySelector('#mainmenu a[href*="mod=overview"]');
+              if (ov && navigation(ov, 'Abriendo Visión general para volcado de datos.')) {
+                await ackRemoteCommand(cmd.id, true, 'Navegando a Visión general para volcar datos.');
+              } else {
+                await ackRemoteCommand(cmd.id, false, 'No se encontró enlace a Visión general.');
+              }
+            }
           } else {
             await ackRemoteCommand(cmd.id, false, 'Acción no soportada en el navegador.');
           }
@@ -195,7 +294,7 @@
         remoteBusy = false;
       }
     }
-    setTimeout(() => { void sendRemoteHeartbeat(); void pollRemoteCommands(); }, 1500);
+    setTimeout(() => { void sendRemoteHeartbeat(); void pollRemoteCommands(); if (mod === 'overview') void sendOverviewSnapshot(Boolean(state.remoteSnapshotRequested)); }, 1500);
     setInterval(() => { void sendRemoteHeartbeat(); }, 20000);
     setInterval(() => { void pollRemoteCommands(); }, 6000);
   }

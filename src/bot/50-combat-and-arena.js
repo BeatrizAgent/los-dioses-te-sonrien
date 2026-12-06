@@ -262,9 +262,31 @@
     if (!state.templePraying && healthPercent>40 && Date.now()>=(state.templeProbeAt||0) && ['#cooldown_bar_arena','#cooldown_bar_ct','#cooldown_bar_expedition','#cooldown_bar_dungeon'].every(s=>(document.querySelector(s)?.textContent||'').trim()==='-')) {
       state.templePraying=true; state.templeProbeAt=Date.now()+120000; save();
     }
-    if (state.templePraying && typeof templeEndPrayerTick==='function' && templeEndPrayerTick()) return;
+    const readPoints=sel=>{ const raw=(document.querySelector(sel)?.textContent||'').trim(); const m=/^(\d+)\s*\//.exec(raw); return m?Number(m[1]):null; };
+    const expPtsNow=BUILD_CONFIG.modules.expedition ? readPoints('#expeditionpoints_value') : 0;
+    const dungPtsNow=BUILD_CONFIG.modules.dungeon ? readPoints('#dungeonpoints_value') : 0;
+    const pveConfigured=BUILD_CONFIG.modules.expedition || BUILD_CONFIG.modules.dungeon;
+    const pveExhausted=pveConfigured && (!BUILD_CONFIG.modules.expedition || expPtsNow===0) && (!BUILD_CONFIG.modules.dungeon || dungPtsNow===0);
+    if (state.templePraying && (state.templePrayReason==='pvePoints' || state.templePrayReason==='remote')) {
+      if (BUILD_CONFIG.modules.auction && auctionDue() && auctionTick(false)) return;
+      const timerDone=Date.now()>=(state.templePrayUntil||0);
+      const ptsBack=state.templePrayReason==='pvePoints' && !pveExhausted;
+      if (!timerDone && !ptsBack) {
+        updateMessage('Rezando en el Inframundo esperando recuperación (~1 h) · subastas activas.');
+        return;
+      }
+      if (typeof templeEndPrayerTick==='function' && templeEndPrayerTick()) return;
+    } else if (state.templePraying && typeof templeEndPrayerTick==='function' && templeEndPrayerTick()) {
+      return;
+    }
     if (BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false && checkTurmaParticipation()) return;
     if (pveTick()) return;
+    if (pveExhausted && !state.templePraying && typeof templePrayTick==='function' && Date.now()>=(state.templePrayRetryAt||0)) {
+      state.templePrayReason='pvePoints';
+      state.templePrayUntil=Date.now()+60*60*1000;
+      save();
+      if (templePrayTick()) return;
+    }
     if (BUILD_CONFIG.modules.missions && !BUILD_CONFIG.modules.arenaCircus && mod !== 'quests' && Date.now() >= (state.questRetryAt || 0) && Date.now() - (state.lastQuestVisit || 0) >= 30000) {
       if (navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'), 'Revisando misiones del Panteón.')) return;
     }
