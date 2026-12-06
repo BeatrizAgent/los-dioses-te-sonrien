@@ -489,6 +489,23 @@
               combatTick();
               await ackRemoteCommand(cmd.id, true, 'Ciclo modular de subasta lanzado.');
             }
+          } else if (cmd.action === 'prepare_sleep') {
+            const hasCritical = () => Boolean(state.repairTx || state.goldTx || state.foodBuyTx || state.npcFoodTx || (state.smeltTx && !state.smeltTx.blocked) || state.auctionTx);
+            state.running = false;
+            state.preparingSleep = true;
+            state.message = 'Preparando apagado seguro: cerrando operaciones en curso.';
+            save(); renderStatus();
+            const deadline = Date.now() + 45000;
+            while (hasCritical() && Date.now() < deadline) {
+              combatTick();
+              await new Promise(r => setTimeout(r, 1500));
+            }
+            delete state.preparingSleep; save();
+            if (hasCritical()) {
+              await ackRemoteCommand(cmd.id, false, 'Operación crítica aún pendiente (reparación/oro/subasta); no se cerró.');
+            } else {
+              await ackRemoteCommand(cmd.id, true, 'Sin operaciones críticas pendientes; listo para dormir.');
+            }
           } else {
             await ackRemoteCommand(cmd.id, false, 'Acción no soportada en el navegador.');
           }

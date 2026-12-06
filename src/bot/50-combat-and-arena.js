@@ -87,9 +87,17 @@
     state.stallRecoveryAt=now;state.message='Sin avance; recargando la página para recuperar la cola.';log(state.message,'warn');save();stallObservation=null;location.assign(url.href);return true;
   }
   function combatTick() {
-    if (!ownerActive || (!state.running && !state.remoteTask)) return;
+    if (!ownerActive || (!state.running && !state.remoteTask && !state.preparingSleep)) return;
     if (captcha()) return stop('CAPTCHA detectado. Intervención humana requerida.');
     if (!verified()) { if (renewIdentity()) return; return stop('Identidad sin verificar. Abre Visión general del personaje y reactiva.'); }
+    if (state.preparingSleep) {
+      if (state.repairTx && safeRepairTick()) return;
+      if (state.goldTx && goldTick(true)) return;
+      if (state.foodBuyTx && foodMarketTick()) return;
+      if (state.npcFoodTx && npcFoodTick()) return;
+      if (state.smeltTx && !state.smeltTx.blocked && safeSmeltingTick()) return;
+      return;
+    }
     if (state.remoteTask) {
       if (Date.now() < (state.remoteTask.until || 0)) {
         const k = state.remoteTask.kind;
