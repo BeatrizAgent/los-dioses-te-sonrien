@@ -1094,12 +1094,17 @@
     const clock = auctionClockFor(step.mode);
     const selfLower = String(accountName || '').trim().toLowerCase();
     const forms = [...document.querySelectorAll('form[id^="auctionForm"]')];
+    const spotted = [];
     let picked = null;
     for (const form of forms) {
       const id = form.querySelector('input[name="auctionid"]')?.value || '';
       const bidBtn = form.querySelector('input[name="bid"]');
       const amount = Number(String(form.querySelector('input[name="bid_amount"]')?.value || '').replace(/\D/g, ''));
       const item = form.querySelector('[data-basis], [data-tooltip]');
+      const rawName = auctionItemName(form, item);
+      if (step.category === 0 && /\b(?:antonius|lucius)\b/i.test(rawName)) {
+        spotted.push({ id, name: rawName.slice(0, 70), kind: /\blucius\b/i.test(rawName) ? 'Lucius' : 'Antonius', amount: Number.isSafeInteger(amount) ? amount : null, mode: step.mode === '3' ? 'Mercenarios' : 'Gladiadores' });
+      }
       if (!id || !bidBtn || !visible(bidBtn) || bidBtn.disabled || !Number.isSafeInteger(amount) || amount <= 0) continue;
       if (gold - amount < cfg.goldReserve) continue;
       if (clock.bidIds?.[id]) continue;
@@ -1120,6 +1125,10 @@
       } else continue;
       picked = { form, bidBtn, id, amount, name };
       break;
+    }
+    if (step.category === 0) {
+      state.auctionFinds = { at: now, items: spotted.slice(0, 12) };
+      save();
     }
     if (picked) {
       state.auctionTx = { id: picked.id, mode: step.mode, category: step.category, name: picked.name, amount: picked.amount, beforeGold: gold, at: now };

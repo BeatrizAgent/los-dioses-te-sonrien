@@ -188,6 +188,12 @@
         label: (el.textContent || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 60),
         href: (el.getAttribute('href') || '').replace(/([?&]sh=)[^&]+/gi, '$1***'),
       })).filter(m => m.label);
+      const doll = params.get('doll') || '1';
+      if (/^[2-6]$/.test(doll)) {
+        state.mercSnapshots = state.mercSnapshots || {};
+        state.mercSnapshots[doll] = { doll, label: readText('.playername, #avatar .char_name') || `Mercenario ${doll}`, stats, gear, at: Date.now() };
+        try { save(); } catch {}
+      }
       const levelRaw = (document.querySelector('#header_values_level')?.textContent || '').replace(/\D/g, '');
       return {
         botId: remoteCfg.botId,
@@ -195,7 +201,7 @@
         level: levelRaw ? Number(levelRaw) : null,
         stats,
         gear,
-        mercs,
+        mercs: [...mercs, ...Object.values(state.mercSnapshots || {}).map(m => ({ label: `${m.label} (doll=${m.doll})`, stats: m.stats, gear: m.gear }))],
       };
     }
     async function sendOverviewSnapshot(force = false) {
@@ -284,6 +290,8 @@
       const expLabel = BUILD_CONFIG.modules.expedition ? [BUILD_CONFIG.expedition?.area?.name, BUILD_CONFIG.expedition?.enemy?.name].filter(Boolean).join(' · ') : '';
       const dungId = BUILD_CONFIG.modules.dungeon ? (BUILD_CONFIG.dungeon?.id || '') : '';
       const dungLabel = BUILD_CONFIG.modules.dungeon ? [BUILD_CONFIG.dungeon?.name, BUILD_CONFIG.dungeon?.boss].filter(Boolean).join(' · ') : '';
+      const dungDifficulty = BUILD_CONFIG.modules.dungeon ? (BUILD_CONFIG.dungeon?.difficulty || '') : '';
+      const auctionFinds = (state.auctionFinds && Date.now() - (state.auctionFinds.at || 0) < 30 * 60 * 1000 && Array.isArray(state.auctionFinds.items)) ? state.auctionFinds.items : [];
       const npcTarget = expLabel || dungLabel || '';
       const rawScrolls = [...(state.knownScrolls?.prefixes || []), ...(state.knownScrolls?.suffixes || [])];
       const scrollsScanned = Boolean(state.knownScrolls?.at);
@@ -316,6 +324,8 @@
             expLabel,
             dungId,
             dungLabel,
+            dungDifficulty,
+            auctionFinds,
             level: levelVal,
             xpText,
             hp: hpVal,
