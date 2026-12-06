@@ -147,6 +147,23 @@
           state.knownScrolls = { prefixes: [...new Set(pOpts)].slice(0, 120), suffixes: [...new Set(sOpts)].slice(0, 120), at: Date.now() };
           changed = true;
         }
+        if (sub === 'storage') {
+          const mats = [];
+          for (const row of document.querySelectorAll('#content table tr')) {
+            const cells = [...row.cells || []];
+            if (cells.length < 2) continue;
+            const name = (cells[0]?.textContent || '').replace(/\s+/g, ' ').trim();
+            if (!name || /^(?:recurso|material|nombre|total)$/i.test(name)) continue;
+            const nums = cells.slice(1).map(c => Number(String(c.textContent || '').replace(/\D/g, ''))).filter(n => Number.isFinite(n));
+            if (!nums.length) continue;
+            const total = nums.reduce((a, b) => a + b, 0);
+            if (total > 0) mats.push({ name: name.slice(0, 50), total, tiers: nums.slice(0, 6) });
+          }
+          if (mats.length) {
+            state.horreumMaterials = { items: mats.slice(0, 80), at: Date.now() };
+            changed = true;
+          }
+        }
         if (sub === 'smeltery') {
           const slots = [...document.querySelectorAll('#forge_nav > div')];
           if (slots.length === 6) {
@@ -179,11 +196,18 @@
         damage: readText('#char_schaden'),
         hp: readText('#char_leben'),
       };
-      const gear = [...document.querySelectorAll('#char .ui-draggable')].slice(0, 20).map(el => ({
-        name: (el.getAttribute('title') || el.dataset?.name || '').trim().slice(0, 80),
-        quality: el.dataset?.quality || null,
-        level: Number(el.dataset?.level || 0) || null,
-      })).filter(g => g.name || g.quality);
+      const gear = [...document.querySelectorAll('#char .ui-draggable')].slice(0, 20).map(el => {
+        const bg = (() => { try { return getComputedStyle(el).backgroundImage || el.style?.backgroundImage || ''; } catch { return ''; } })();
+        const m = /url\(["']?(https?:\/\/[^"')]+)["']?\)/i.exec(bg);
+        const img = el.querySelector('img')?.src || (m ? m[1] : '');
+        return {
+          name: (el.getAttribute('title') || el.dataset?.name || '').trim().slice(0, 80),
+          quality: el.dataset?.quality || null,
+          level: Number(el.dataset?.level || 0) || null,
+          basis: el.getAttribute('data-basis') || '',
+          img: /^https:\/\/[^"']+\.(?:gfcontent|gameforge)\.com\//i.test(img) ? img : '',
+        };
+      }).filter(g => g.name || g.quality || g.img);
       const mercs = [...document.querySelectorAll('.charmercenary, #avatar a[href*="doll="], #content a[href*="doll="]')].slice(0, 8).map(el => ({
         label: (el.textContent || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 60),
         href: (el.getAttribute('href') || '').replace(/([?&]sh=)[^&]+/gi, '$1***'),
@@ -230,9 +254,10 @@
       captureLocalPassiveTelemetry();
       const head = queue[0];
       const onPackages = mod === 'packages' && !params.get('f') && !params.get('qry');
-      const onForge = mod === 'forge' && sub !== 'smeltery';
+      const onForge = mod === 'forge' && sub !== 'smeltery' && sub !== 'storage';
       const onSmeltery = mod === 'forge' && sub === 'smeltery';
-      if ((head === 'packages' && onPackages) || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery)) {
+      const onStorage = mod === 'forge' && sub === 'storage';
+      if ((head === 'packages' && onPackages) || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery) || (head === 'storage' && onStorage)) {
         queue.shift();
         state.remoteScanQueue = queue;
         save();
@@ -249,6 +274,7 @@
       if (next === 'packages') location.assign('/game/index.php?mod=packages&sh=' + encodeURIComponent(sh));
       else if (next === 'forge') location.assign('/game/index.php?mod=forge&sh=' + encodeURIComponent(sh));
       else if (next === 'smeltery') location.assign('/game/index.php?mod=forge&submod=smeltery&sh=' + encodeURIComponent(sh));
+      else if (next === 'storage') location.assign('/game/index.php?mod=forge&submod=storage&sh=' + encodeURIComponent(sh));
       return true;
     }
     async function ackRemoteCommand(id, ok, detail) {
@@ -348,6 +374,7 @@
             scrollsOwned,
             scrollsMissing,
             smeltSlots: Array.isArray(state.smeltSlots) ? state.smeltSlots : null,
+            horreumMaterials: Array.isArray(state.horreumMaterials?.items) ? state.horreumMaterials.items : null,
             auctionUrgency: typeof auctionWatchUrgency === 'function' ? auctionWatchUrgency() : '',
             auctionNextAt: Number.isFinite(state.auctionNextCheckAt) ? state.auctionNextCheckAt : 0,
             stuckReason,
@@ -434,7 +461,7 @@
             if (captcha()) {
               await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
             } else {
-              state.remoteScanQueue = ['packages', 'forge', 'smeltery'];
+              state.remoteScanQueue = ['packages', 'forge', 'smeltery', 'storage'];
               save();
               await ackRemoteCommand(cmd.id, true, 'Escaneo de Paquetes, Forja y Fundición iniciado.');
               runRemoteScanStep();
