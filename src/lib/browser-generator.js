@@ -210,6 +210,7 @@ export function initializeGenerator() {
   document.querySelector('#market-profile-huggin').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   document.querySelector('#taberna-sync').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   document.querySelector('#alliance-chat').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#remote-control').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   dungeonLossLimit.addEventListener('input', () => { result.hidden = true; error.hidden = true; });
   document.querySelector('#smelting-priority').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   expeditionToggle.addEventListener('change', updateModuleControls);
@@ -242,6 +243,7 @@ export function initializeGenerator() {
         allianceMember,
         tabernaSync: document.querySelector('#taberna-sync').checked,
         allianceChat: document.querySelector('#alliance-chat').checked,
+        remoteControl: document.querySelector('#remote-control').checked,
         marketProfile: document.querySelector('#market-profile-huggin').checked ? 'huggin' : '',
         playerLevel: level.value,
         campaignRegion: regionSelect.value,

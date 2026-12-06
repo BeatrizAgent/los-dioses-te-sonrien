@@ -47,6 +47,158 @@
     root.addEventListener(type, event => event.stopPropagation());
   }
   const $ = selector => root.querySelector(selector);
+  if (BUILD_CONFIG.remoteControl === true) {
+    const remoteApiBase = 'http://127.0.0.1:47631';
+    const normAcc = encodeURIComponent(accountName.normalize('NFKC').trim().toLowerCase() || 'unknown');
+    const remotePrefKey = 'gladibot.remoteControl.v1.' + host + '.' + normAcc;
+    let remoteCfg = { enabled: true, botId: 'bot-2' };
+    try {
+      const saved = JSON.parse(localStorage.getItem(remotePrefKey) || 'null');
+      if (saved && typeof saved.enabled === 'boolean') remoteCfg.enabled = saved.enabled;
+      if (typeof saved?.botId === 'string' && /^bot-[2-6]$/.test(saved.botId)) remoteCfg.botId = saved.botId;
+    } catch {}
+    const saveRemoteCfg = () => { try { localStorage.setItem(remotePrefKey, JSON.stringify(remoteCfg)); } catch {} };
+
+    const rcCard = document.createElement('div');
+    rcCard.className = 'card';
+    const rcRow = document.createElement('div');
+    rcRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;';
+    const rcLabel = document.createElement('label');
+    rcLabel.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;';
+    const rcCheck = document.createElement('input');
+    rcCheck.type = 'checkbox';
+    rcCheck.checked = remoteCfg.enabled;
+    rcLabel.append(rcCheck, document.createTextNode('Control remoto local'));
+    const rcSelect = document.createElement('select');
+    rcSelect.setAttribute('aria-label', 'Perfil remoto');
+    rcSelect.style.cssText = 'padding:4px 6px;border-radius:6px;background:#151b23;color:#ece6d9;border:1px solid #806c4d;font:inherit;font-size:12px;';
+    for (const id of ['bot-2', 'bot-3', 'bot-4', 'bot-5', 'bot-6']) {
+      const opt = document.createElement('option'); opt.value = id; opt.textContent = id.toUpperCase();
+      if (id === remoteCfg.botId) opt.selected = true;
+      rcSelect.append(opt);
+    }
+    const rcStatus = document.createElement('p');
+    rcStatus.className = 'small';
+    rcStatus.textContent = remoteCfg.enabled ? 'Enlace activo con 127.0.0.1:47631 (' + remoteCfg.botId + ').' : 'Enlace remoto pausado.';
+    rcRow.append(rcLabel, rcSelect);
+    rcCard.append(rcRow, rcStatus);
+    root.querySelector('.actions').after(rcCard);
+
+    rcCheck.onchange = () => {
+      remoteCfg.enabled = rcCheck.checked;
+      saveRemoteCfg();
+      rcStatus.textContent = remoteCfg.enabled ? 'Enlace activo con 127.0.0.1:47631 (' + remoteCfg.botId + ').' : 'Enlace remoto pausado.';
+      if (remoteCfg.enabled) void sendRemoteHeartbeat();
+    };
+    rcSelect.onchange = () => {
+      remoteCfg.botId = rcSelect.value;
+      saveRemoteCfg();
+      rcStatus.textContent = remoteCfg.enabled ? 'Enlace activo con 127.0.0.1:47631 (' + remoteCfg.botId + ').' : 'Enlace remoto pausado.';
+      if (remoteCfg.enabled) void sendRemoteHeartbeat();
+    };
+
+    let remoteBusy = false;
+    async function ackRemoteCommand(id, ok, detail) {
+      await fetch(`${remoteApiBase}/api/bot/commands/${encodeURIComponent(id)}/ack`, {
+        method: 'POST',
+        mode: 'cors',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ok, detail }),
+        signal: AbortSignal.timeout(5000),
+      });
+    }
+    async function sendRemoteHeartbeat() {
+      if (!remoteCfg.enabled || !ownerActive || !verified()) return;
+      const hpRaw = (document.querySelector('#header_values_hp_percent')?.textContent || '').replace(/\D/g, '');
+      const hpVal = hpRaw ? Number(hpRaw) : null;
+      const goldVal = typeof goldBalance === 'function' ? goldBalance() : null;
+      const hasCaptcha = captcha();
+      const botState = hasCaptcha ? 'captcha' : state.running ? 'activo' : 'pausado';
+      const stuckReason = state.smeltTx?.blocked ? String(state.smeltTx.problem || 'fundicion_bloqueada') : state.repairTx?.blocked ? String(state.repairTx.problem || 'reparacion_bloqueada') : '';
+      try {
+        const res = await fetch(`${remoteApiBase}/api/bot/heartbeat`, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            botId: remoteCfg.botId,
+            character: accountName,
+            server: host.split('.')[0],
+            botState,
+            hp: hpVal,
+            gold: goldVal,
+            stuckReason,
+            captcha: hasCaptcha,
+            lastAction: String(state.message || '').slice(0, 140),
+          }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (res.ok) rcStatus.textContent = `Conectado (${remoteCfg.botId}) · ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+      } catch {
+        rcStatus.textContent = 'Gestor local no detectado en 127.0.0.1:47631.';
+      }
+    }
+    async function pollRemoteCommands() {
+      if (!remoteCfg.enabled || !ownerActive || !verified() || remoteBusy) return;
+      remoteBusy = true;
+      try {
+        const res = await fetch(`${remoteApiBase}/api/bot/commands/pending?target=${encodeURIComponent(remoteCfg.botId)}`, {
+          method: 'GET',
+          mode: 'cors',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const commands = Array.isArray(data.commands) ? data.commands : [];
+        for (const cmd of commands) {
+          if (cmd.action === 'pause') {
+            state.running = false;
+            state.message = 'Pausado por orden remota.';
+            log('Bot pausado desde control remoto.', 'warn');
+            save(); renderStatus();
+            await ackRemoteCommand(cmd.id, true, 'Bot pausado.');
+          } else if (cmd.action === 'resume') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              state.running = true;
+              state.message = 'Reanudado por orden remota.';
+              log('Bot reanudado desde control remoto.');
+              save(); renderStatus(); combatTick();
+              await ackRemoteCommand(cmd.id, true, 'Bot reanudado.');
+            }
+          } else if (cmd.action === 'unstick') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              state.routeCooldownUntil = 0;
+              state.pveNavLockUntil = 0;
+              state.dungeonCombatUnknown = false;
+              state.message = 'Desatascado por orden remota.';
+              log('Desatasco seguro ejecutado desde control remoto.');
+              save(); renderStatus(); combatTick();
+              await ackRemoteCommand(cmd.id, true, 'Bloqueos transitorios limpiados.');
+            }
+          } else {
+            await ackRemoteCommand(cmd.id, false, 'Acción no soportada en el navegador.');
+          }
+        }
+        if (commands.length) await sendRemoteHeartbeat();
+      } catch {
+      } finally {
+        remoteBusy = false;
+      }
+    }
+    setTimeout(() => { void sendRemoteHeartbeat(); void pollRemoteCommands(); }, 1500);
+    setInterval(() => { void sendRemoteHeartbeat(); }, 20000);
+    setInterval(() => { void pollRemoteCommands(); }, 6000);
+  }
   if (BUILD_CONFIG.tabernaSync === true) {
     const section = document.createElement('div');
     section.className = 'card';
