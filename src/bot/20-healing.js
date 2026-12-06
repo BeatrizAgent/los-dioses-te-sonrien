@@ -504,15 +504,16 @@
       state.message='Rezando por el Inframundo en el Templum mientras se recupera comida/vida.';
       log(state.message); save(); return false;
     }
-    const prayControl=[...document.querySelectorAll('#content a[href*="submod=prayStart"], #content a, #content button, #content input[type="submit"], #content input[type="button"]')].find(el=>{
+    const prayControl=[...document.querySelectorAll('#content form[action*="prayStart"] input[type="submit"], #content form[action*="prayStart"] button, #content a[href*="submod=prayStart"], #content a, #content button, #content input[type="submit"], #content input[type="button"]')].find(el=>{
       if (!visible(el) || el.disabled) return false;
-      const label=((el.textContent||'')+' '+(el.value||'')).trim();
+      const label=((el.textContent||'')+' '+(el.value||'')).replace(/\s+/g,' ').trim();
       const href=el.getAttribute('href')||'';
+      const action=el.closest?.('form')?.getAttribute('action')||'';
       if (/rub[ií]|diamant|premium|terminar|cancelar/i.test(label+' '+el.outerHTML)) return false;
-      return /submod=prayStart/i.test(href) || /^(?:empezar a rezar|rezar(?:\s+por\s+el\s+inframundo)?)$/i.test(label);
+      return /submod=prayStart/i.test(href+' '+action) || /^(?:empezar(?:\s+a\s+rezar)?|rezar(?:\s+(?:por|al)\s+(?:el\s+)?inframundo)?)$/i.test(label) || /rezar\s+(?:por|al)\s+(?:el\s+)?inframundo/i.test(label);
     });
     if (!prayControl) {
-      state.templePrayRetryAt=now+300000; save(); return false;
+      state.templePrayRetryAt=now+300000; log('Templum: botón de rezo no encontrado en el contenido.', 'warn'); save(); return false;
     }
     state.templePraying=true;
     state.templePrayRetryAt=now+900000;
