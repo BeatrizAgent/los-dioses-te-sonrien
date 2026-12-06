@@ -99,6 +99,72 @@
 
     let remoteBusy = false;
     let lastSnapshotAt = 0;
+    const KEY_SCROLL_MATCHERS = [
+      ['Uróthiens', /ur[oó]thiens|ur[oó]zien/i],
+      ['Táliths', /t[aá]liths?/i],
+      ['Lucius', /\blucius\b/i],
+      ['Gaius', /\bgaius\b/i],
+      ['Antonius', /\bantonius\b/i],
+      ['Sebastianus', /\bsebastianus\b/i],
+      ['of Assassination', /assassination|asesinato/i],
+      ['of Delicateness', /delicate(?:ness|cy)|delicadeza/i],
+      ['of Elimination', /elimination|eliminaci[oó]n/i],
+      ['of Malice', /malice|malicia/i],
+      ['of Heaven', /\bheaven\b|\bcielo\b/i],
+      ['of Hell', /\bhell\b|\binfierno\b/i],
+      ['of Fire', /\bfire\b|\bfuego\b/i],
+      ['of Earth', /\bearth\b|\btierra\b/i],
+    ];
+    function captureLocalPassiveTelemetry() {
+      let changed = false;
+      if (mod === 'packages' && !params.get('f') && !params.get('qry')) {
+        const contentTxt = (document.querySelector('#content')?.innerText || document.querySelector('#content')?.textContent || '').replace(/\s+/g, ' ');
+        const totalMatch = /valor de todos los paquetes\s*:?\s*([\d.,]+)/i.exec(contentTxt);
+        const totalFromBanner = totalMatch && typeof parseGold === 'function' ? parseGold(totalMatch[1]) : null;
+        if (Number.isFinite(totalFromBanner) && totalFromBanner >= 0) {
+          state.packagesGold = { total: totalFromBanner, goldCount: null, page: Number(params.get('page') || 1), at: Date.now() };
+          changed = true;
+        } else {
+          const items = [...document.querySelectorAll('#packages .packageItem')];
+          if (items.length) {
+            let total = 0, goldCount = 0;
+            for (const item of items) {
+              if (item.querySelector('.ui-draggable')) continue;
+              const txt = (item.textContent || '').replace(/\s+/g, ' ').trim();
+              const m = /([\d.,]+)\s*(?:oro|gold)?/i.exec(txt);
+              const val = m && typeof parseGold === 'function' ? parseGold(m[1]) : null;
+              if (Number.isFinite(val) && val > 0) { total += val; goldCount++; }
+            }
+            state.packagesGold = { total, goldCount, page: Number(params.get('page') || 1), at: Date.now() };
+            changed = true;
+          }
+        }
+      }
+      if (mod === 'forge') {
+        const pOpts = [...document.querySelectorAll('select[name*="prefix" i] option, #prefix option')].map(o => (o.textContent || '').trim()).filter(t => t && !/^(?:--|ninguno|seleccionar|choose)/i.test(t));
+        const sOpts = [...document.querySelectorAll('select[name*="suffix" i] option, #suffix option')].map(o => (o.textContent || '').trim()).filter(t => t && !/^(?:--|ninguno|seleccionar|choose)/i.test(t));
+        if (pOpts.length || sOpts.length) {
+          state.knownScrolls = { prefixes: [...new Set(pOpts)].slice(0, 120), suffixes: [...new Set(sOpts)].slice(0, 120), at: Date.now() };
+          changed = true;
+        }
+        if (sub === 'smeltery') {
+          const slots = [...document.querySelectorAll('#forge_nav > div')];
+          if (slots.length === 6) {
+            const activeDuration = (document.querySelector('#forge_duration, #slot-crafting .forge_countdown, [id*="forge_duration"]')?.textContent || '').replace(/\s+/g, ' ').trim();
+            state.smeltSlots = slots.map((el, idx) => {
+              const cls = el.className || '';
+              const status = cls.includes('forge_finished-succeeded') ? 'listo' : cls.includes('forge_crafting') ? 'fundiendo' : cls.includes('forge_closed') ? 'libre' : 'otro';
+              const rawTxt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+              const timeMatch = /\b\d{1,2}:\d{2}(?::\d{2})?\b/.exec(rawTxt);
+              const timer = timeMatch ? timeMatch[0] : (status === 'fundiendo' && el.classList.contains('tabActive') ? activeDuration : '');
+              return { slot: idx + 1, status, timer };
+            });
+            changed = true;
+          }
+        }
+      }
+      if (changed) try { save(); } catch {}
+    }
     function collectOverviewSnapshot() {
       if (mod !== 'overview') return null;
       const readText = sel => (document.querySelector(sel)?.textContent || '').replace(/\s+/g, ' ').trim();
@@ -151,6 +217,34 @@
       } catch {}
       return false;
     }
+    function runRemoteScanStep() {
+      if (!remoteCfg.enabled || !ownerActive || !verified() || captcha()) return false;
+      const queue = Array.isArray(state.remoteScanQueue) ? state.remoteScanQueue : [];
+      if (!queue.length) return false;
+      captureLocalPassiveTelemetry();
+      const head = queue[0];
+      const onPackages = mod === 'packages' && !params.get('f') && !params.get('qry');
+      const onForge = mod === 'forge' && sub !== 'smeltery';
+      const onSmeltery = mod === 'forge' && sub === 'smeltery';
+      if ((head === 'packages' && onPackages) || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery)) {
+        queue.shift();
+        state.remoteScanQueue = queue;
+        save();
+        if (!queue.length) {
+          void sendRemoteHeartbeat();
+          return false;
+        }
+      }
+      const next = queue[0];
+      const sh = params.get('sh') || (() => { try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href || '', location.href).searchParams.get('sh'); } catch { return ''; } })();
+      if (!sh || Date.now() - (state.lastNavigationAt || 0) < 1800) return true;
+      state.lastNavigationAt = Date.now();
+      save();
+      if (next === 'packages') location.assign('/game/index.php?mod=packages&sh=' + encodeURIComponent(sh));
+      else if (next === 'forge') location.assign('/game/index.php?mod=forge&sh=' + encodeURIComponent(sh));
+      else if (next === 'smeltery') location.assign('/game/index.php?mod=forge&submod=smeltery&sh=' + encodeURIComponent(sh));
+      return true;
+    }
     async function ackRemoteCommand(id, ok, detail) {
       await fetch(`${remoteApiBase}/api/bot/commands/${encodeURIComponent(id)}/ack`, {
         method: 'POST',
@@ -177,6 +271,30 @@
       const cdExp = (document.querySelector('#cooldown_bar_expedition')?.textContent || '').trim();
       const cdDung = (document.querySelector('#cooldown_bar_dungeon')?.textContent || '').trim();
       const stats = typeof sessionStats === 'function' ? sessionStats() : null;
+      const activeModules = Object.entries(BUILD_CONFIG.modules || {}).filter(([, v]) => v === true).map(([k]) => {
+        if (k === 'arenaCircus') {
+          const p = [];
+          if (BUILD_CONFIG.pvp?.arena !== false) p.push('arena');
+          if (BUILD_CONFIG.pvp?.turma !== false) p.push('turma');
+          return p.join('+') || 'pvp';
+        }
+        return k;
+      });
+      const expId = BUILD_CONFIG.modules.expedition ? (BUILD_CONFIG.expedition?.enemy?.id || '') : '';
+      const expLabel = BUILD_CONFIG.modules.expedition ? [BUILD_CONFIG.expedition?.area?.name, BUILD_CONFIG.expedition?.enemy?.name].filter(Boolean).join(' · ') : '';
+      const dungId = BUILD_CONFIG.modules.dungeon ? (BUILD_CONFIG.dungeon?.id || '') : '';
+      const dungLabel = BUILD_CONFIG.modules.dungeon ? [BUILD_CONFIG.dungeon?.name, BUILD_CONFIG.dungeon?.boss].filter(Boolean).join(' · ') : '';
+      const npcTarget = expLabel || dungLabel || '';
+      const rawScrolls = [...(state.knownScrolls?.prefixes || []), ...(state.knownScrolls?.suffixes || [])];
+      const scrollsScanned = Boolean(state.knownScrolls?.at);
+      const scrollsOwned = scrollsScanned ? KEY_SCROLL_MATCHERS.filter(([, re]) => rawScrolls.some(s => re.test(s))).map(([name]) => name) : [];
+      const scrollsMissing = scrollsScanned ? KEY_SCROLL_MATCHERS.filter(([name]) => !scrollsOwned.includes(name)).map(([name]) => name) : [];
+      const packagesGold = Number.isFinite(state.packagesGold?.total) ? state.packagesGold.total : null;
+      const pveEvents = (Array.isArray(state.statsEvents) ? state.statsEvents : []).filter(e => e && e.kind === 'pve' && e.confirmed && (!npcTarget || !e.target || e.target === npcTarget));
+      const pveWins = pveEvents.filter(e => e.result === 'win').length;
+      const pveLosses = pveEvents.filter(e => e.result === 'loss').length;
+      const pveGoldList = pveEvents.map(e => e.gold).filter(g => Number.isFinite(g) && g >= 0);
+      const pveAvgGold = pveGoldList.length ? Math.round(pveGoldList.reduce((a, b) => a + b, 0) / pveGoldList.length) : null;
       const hasCaptcha = captcha();
       const botState = hasCaptcha ? 'captcha' : state.running ? 'activo' : 'pausado';
       const stuckReason = state.smeltTx?.blocked ? String(state.smeltTx.problem || 'fundicion_bloqueada') : state.repairTx?.blocked ? String(state.repairTx.problem || 'reparacion_bloqueada') : '';
@@ -192,6 +310,12 @@
             character: accountName,
             server: host.split('.')[0],
             botState,
+            botVersion: '0.12.99',
+            activeModules,
+            expId,
+            expLabel,
+            dungId,
+            dungLabel,
             level: levelVal,
             xpText,
             hp: hpVal,
@@ -205,6 +329,15 @@
             wins: stats ? stats.wins : null,
             losses: stats ? stats.losses : null,
             sessionGold: stats ? (stats.combatGold + stats.missionGold) : null,
+            npcTarget,
+            pveWins: pveEvents.length ? pveWins : null,
+            pveLosses: pveEvents.length ? pveLosses : null,
+            pveAvgGold,
+            packagesGold,
+            scrollsScanned,
+            scrollsOwned,
+            scrollsMissing,
+            smeltSlots: Array.isArray(state.smeltSlots) ? state.smeltSlots : null,
             stuckReason,
             captcha: hasCaptcha,
             lastAction: String(state.message || '').slice(0, 140),
@@ -284,6 +417,15 @@
                 await ackRemoteCommand(cmd.id, false, 'No se encontró enlace a Visión general.');
               }
             }
+          } else if (cmd.action === 'scan') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              state.remoteScanQueue = ['packages', 'forge', 'smeltery'];
+              save();
+              await ackRemoteCommand(cmd.id, true, 'Escaneo de Paquetes, Forja y Fundición iniciado.');
+              runRemoteScanStep();
+            }
           } else {
             await ackRemoteCommand(cmd.id, false, 'Acción no soportada en el navegador.');
           }
@@ -294,7 +436,7 @@
         remoteBusy = false;
       }
     }
-    setTimeout(() => { void sendRemoteHeartbeat(); void pollRemoteCommands(); if (mod === 'overview') void sendOverviewSnapshot(Boolean(state.remoteSnapshotRequested)); }, 1500);
+    setTimeout(() => { captureLocalPassiveTelemetry(); if (!runRemoteScanStep()) { void sendRemoteHeartbeat(); } void pollRemoteCommands(); if (mod === 'overview') void sendOverviewSnapshot(Boolean(state.remoteSnapshotRequested)); }, 1500);
     setInterval(() => { void sendRemoteHeartbeat(); }, 20000);
     setInterval(() => { void pollRemoteCommands(); }, 6000);
   }

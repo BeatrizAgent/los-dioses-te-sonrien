@@ -198,7 +198,9 @@
         if (p.mode==='dungeon') recordDungeonOutcome(p,result,defender,params.get('reportId'));
         if (p.mode==='dungeon' && !confirmed) { state.dungeonCombatUnknown={dungeonId:p.dungeonId,at:p.at,reason:'Informe no concluyente'}; if (state.dungeonLosses) state.dungeonLosses.uncertain=true; }
         const gold=confirmed ? reportGold(document.querySelector('#content')?.innerText) : null;
-        state.statsEvents.push({kind:'pve',mode:p.mode,at:Date.now(),confirmed,result,gold});
+        const cfgRef = typeof BUILD_CONFIG !== 'undefined' ? BUILD_CONFIG : null;
+        const pveTarget = p.mode === 'expedition' ? [cfgRef?.expedition?.area?.name, cfgRef?.expedition?.enemy?.name].filter(Boolean).join(' · ') : [cfgRef?.dungeon?.name, defender].filter(Boolean).join(' · ');
+        state.statsEvents.push({kind:'pve',mode:p.mode,target:pveTarget.slice(0,80),at:Date.now(),confirmed,result,gold});
         log((p.mode==='expedition'?'Expedición':'Mazmorra')+': '+(result==='win'?'victoria':result==='loss'?'derrota':'resultado desconocido')+'.',confirmed?'success':'warn');
         state.pendingPve=null; state.pendingLoot=null; save(); return;
       }
