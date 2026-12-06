@@ -338,6 +338,8 @@
             scrollsOwned,
             scrollsMissing,
             smeltSlots: Array.isArray(state.smeltSlots) ? state.smeltSlots : null,
+            auctionUrgency: typeof auctionWatchUrgency === 'function' ? auctionWatchUrgency() : '',
+            auctionNextAt: Number.isFinite(state.auctionNextCheckAt) ? state.auctionNextCheckAt : 0,
             stuckReason,
             captcha: hasCaptcha,
             lastAction: String(state.message || '').slice(0, 140),
@@ -399,8 +401,9 @@
               state.templePrayReason = 'remote';
               state.templePrayUntil = Date.now() + 60 * 60 * 1000;
               state.templePrayRetryAt = 0;
+              state.remoteTask = { kind: 'pray', until: Date.now() + 30000 };
               save();
-              if (typeof templePrayTick === 'function') templePrayTick();
+              combatTick();
               await ackRemoteCommand(cmd.id, true, 'Enviado a rezar al Inframundo (~1 h).');
             }
           } else if (cmd.action === 'snapshot') {
@@ -425,6 +428,29 @@
               save();
               await ackRemoteCommand(cmd.id, true, 'Escaneo de Paquetes, Forja y Fundición iniciado.');
               runRemoteScanStep();
+            }
+          } else if (cmd.action === 'smelt') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              state.smeltNextAt = 0;
+              delete state.smeltDoneForEmptyPve;
+              state.remoteTask = { kind: 'smelt', until: Date.now() + 90000 };
+              state.message = 'Fundición modular solicitada por orden remota.';
+              save(); renderStatus();
+              combatTick();
+              await ackRemoteCommand(cmd.id, true, 'Ciclo modular de fundición lanzado.');
+            }
+          } else if (cmd.action === 'auction') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              state.auctionNextCheckAt = 0;
+              state.remoteTask = { kind: 'auction', until: Date.now() + 90000 };
+              state.message = 'Subasta modular solicitada por orden remota.';
+              save(); renderStatus();
+              combatTick();
+              await ackRemoteCommand(cmd.id, true, 'Ciclo modular de subasta lanzado.');
             }
           } else {
             await ackRemoteCommand(cmd.id, false, 'Acción no soportada en el navegador.');

@@ -87,9 +87,21 @@
     state.stallRecoveryAt=now;state.message='Sin avance; recargando la página para recuperar la cola.';log(state.message,'warn');save();stallObservation=null;location.assign(url.href);return true;
   }
   function combatTick() {
-    if (!ownerActive || !state.running) return;
+    if (!ownerActive || (!state.running && !state.remoteTask)) return;
     if (captcha()) return stop('CAPTCHA detectado. Intervención humana requerida.');
     if (!verified()) { if (renewIdentity()) return; return stop('Identidad sin verificar. Abre Visión general del personaje y reactiva.'); }
+    if (state.remoteTask) {
+      if (Date.now() < (state.remoteTask.until || 0)) {
+        const k = state.remoteTask.kind;
+        const busy = k === 'smelt' ? (typeof safeSmeltingTick === 'function' && safeSmeltingTick())
+          : k === 'auction' ? (typeof auctionTick === 'function' && auctionTick(true))
+          : k === 'pray' ? (typeof templePrayTick === 'function' && templePrayTick())
+          : false;
+        if (busy) return;
+      }
+      delete state.remoteTask; save();
+    }
+    if (!state.running) return;
     if (typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) return;
     if (!state.repairTx && lootTick()) return;
     const levelDialog=document.querySelector('#blackoutDialognotification');
@@ -269,6 +281,7 @@
     const dungPtsNow=BUILD_CONFIG.modules.dungeon ? readPoints('#dungeonpoints_value') : 0;
     const pveConfigured=BUILD_CONFIG.modules.expedition || BUILD_CONFIG.modules.dungeon;
     const pveExhausted=pveConfigured && (!BUILD_CONFIG.modules.expedition || expPtsNow===0) && (!BUILD_CONFIG.modules.dungeon || dungPtsNow===0);
+    if (!pveExhausted && state.smeltDoneForEmptyPve) { delete state.smeltDoneForEmptyPve; save(); }
     if (state.templePraying && (state.templePrayReason==='pvePoints' || state.templePrayReason==='remote')) {
       if (BUILD_CONFIG.modules.auction && auctionDue() && auctionTick(false)) return;
       const timerDone=Date.now()>=(state.templePrayUntil||0);
@@ -283,11 +296,19 @@
     }
     if (BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false && checkTurmaParticipation()) return;
     if (pveTick()) return;
+    if (pveExhausted && BUILD_CONFIG.modules.smelting && !state.smeltDoneForEmptyPve && !state.smeltTx) {
+      state.smeltNextAt=0; state.smeltDoneForEmptyPve=true; save();
+      if (safeSmeltingTick()) return;
+    }
     if (pveExhausted && !state.templePraying && typeof templePrayTick==='function' && Date.now()>=(state.templePrayRetryAt||0)) {
-      state.templePrayReason='pvePoints';
-      state.templePrayUntil=Date.now()+60*60*1000;
-      save();
-      if (templePrayTick()) return;
+      if (BUILD_CONFIG.remoteControl === true) {
+        updateMessage('Sin puntos PvE y fundición revisada: listo para rezar al Inframundo y dormir 1 h.');
+      } else {
+        state.templePrayReason='pvePoints';
+        state.templePrayUntil=Date.now()+60*60*1000;
+        save();
+        if (templePrayTick()) return;
+      }
     }
     if (BUILD_CONFIG.modules.missions && !BUILD_CONFIG.modules.arenaCircus && mod !== 'quests' && Date.now() >= (state.questRetryAt || 0) && Date.now() - (state.lastQuestVisit || 0) >= 30000) {
       if (navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'), 'Revisando misiones del Panteón.')) return;
