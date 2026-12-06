@@ -438,7 +438,7 @@
               state.templePrayReason = 'remote';
               state.templePrayUntil = Date.now() + 60 * 60 * 1000;
               state.templePrayRetryAt = 0;
-              state.remoteTask = { kind: 'pray', until: Date.now() + 30000 };
+              state.remoteTask = { kind: 'pray', until: Date.now() + 90000 };
               save();
               combatTick();
               await ackRemoteCommand(cmd.id, true, 'Enviado a rezar al Inframundo (~1 h).');

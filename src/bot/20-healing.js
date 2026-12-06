@@ -483,9 +483,10 @@
   }
   function templePrayTick() {
     const now=Date.now();
-    if (!ownerActive || !state.running || captcha() || !verified()) return false;
-    if (now<(state.templePrayRetryAt||0)) return false;
-    if (state.goldTx || state.repairTx || (state.smeltTx && !state.smeltTx.blocked) || state.foodBuyTx || state.npcFoodTx || state.auctionTx) return false;
+    const remotePray = state.remoteTask?.kind === 'pray';
+    if (!ownerActive || (!state.running && !remotePray) || captcha() || !verified()) return false;
+    if (!remotePray && now<(state.templePrayRetryAt||0)) return false;
+    if (state.goldTx || state.repairTx || state.foodBuyTx || state.npcFoodTx || (!remotePray && ((state.smeltTx && !state.smeltTx.blocked) || state.auctionTx))) return false;
     if (mod!=='guildTemple') {
       const direct=[...document.querySelectorAll('#gca_shortcuts_bar a[href*="mod=guildTemple"], #content a[href*="mod=guildTemple"]')].find(visible);
       if (direct) return navigation(direct,'Sin comida disponible; abriendo Templum para rezar por el Inframundo.');

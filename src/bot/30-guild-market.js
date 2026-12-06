@@ -441,7 +441,7 @@
     return false;
   }
   function smeltBlock(message) { if (state.smeltTx) {state.smeltTx.blocked=true;state.smeltTx.problem=message;} state.message='Fundición: '+message;log(state.message,'warn');save(); }
-  function smeltDone(message) { state.smeltTx=null;state.smeltNextAt=Date.now()+120000;state.message=message;log(message);save(); }
+  function smeltDone(message, delayMs=120000) { state.smeltTx=null;state.smeltNextAt=Date.now()+delayMs;state.message=message;log(message);save(); }
   function smeltingTick() {
     const now=Date.now();
     if (state.repairTx) return false;
@@ -473,7 +473,7 @@
       if (slots.length!==6 || active<0) {smeltBlock('Huecos no reconocidos.');return false;}
       if (tx.stage==='rent') {
         const selectedBag=document.querySelector('#inventory_nav a.current');
-        if (active===tx.slot && slots[active].classList.contains('forge_crafting') && document.querySelector('#inv') && selectedBag?.getAttribute('data-bag-number')==='513' && !inventoryItemByHash(tx.hash)) {smeltDone('Fundición iniciada: '+tx.name+'.');return true;}
+        if (active===tx.slot && slots[active].classList.contains('forge_crafting') && document.querySelector('#inv') && selectedBag?.getAttribute('data-bag-number')==='513' && !inventoryItemByHash(tx.hash)) {smeltDone('Fundición iniciada: '+tx.name+'.',3000);return true;}
         if (now-tx.actionAt>20000) {smeltBlock('Inicio de fundición sin confirmar; no repetiré el pago.');return false;} return true;
       }
       if (tx.stage==='save') {
@@ -531,7 +531,7 @@
         if (now-tx.actionAt>20000) {smeltBlock('Traslado a baúl II sin confirmar; no repetiré.');return false;} return true;
       }
       const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [];
-      const greenBlueSteps=['1','2','3','4','5','8'].flatMap(f=>[{f,fq:'0'},{f,fq:'1'}]);
+      const greenBlueSteps=[{f:'0',fq:'0'},{f:'0',fq:'1'}];
       const stepCount=priority==='green-blue' ? greenBlueSteps.length : Math.max(names.length,1);
       const index=Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0;
       const query=priority==='green-blue' ? '' : (names[index] || '');
@@ -554,7 +554,9 @@
       const hasSpace=goldSpace({inv,items},{width:1,height:1});
       const candidate=hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null;
       if (!candidate) {
-        state.smeltPrefixIndex=index+1;smeltDone('Sin equipo apto o sin espacio; continúo la rutina.');return true;
+        state.smeltPrefixIndex=index+1;
+        if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
+        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.');return true;
       }
       Object.assign(tx,{stage:'transfer',hash:candidate.hash,name:candidate.name,basis:candidate.basis,quality:candidate.quality,actionAt:now,at:now});save();candidate.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return true;
     }
