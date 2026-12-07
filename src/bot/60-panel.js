@@ -117,6 +117,11 @@
     ];
     function captureLocalPassiveTelemetry() {
       let changed = false;
+      if (mod === 'packages' && params.get('f') === '7') {
+        const foodEls = [...document.querySelectorAll('#packages .ui-draggable[data-tooltip][data-hash]')].filter(visible);
+        state.packageFoodCount = { page: Number(params.get('page') || 1), count: foodEls.length, hasMore: !!visible(document.querySelector('.paging_right_step')), at: Date.now() };
+        changed = true;
+      }
       if (mod === 'packages' && !params.get('f') && !params.get('qry')) {
         const contentTxt = (document.querySelector('#content')?.innerText || document.querySelector('#content')?.textContent || '').replace(/\s+/g, ' ');
         const totalMatch = /valor de todos los paquetes\s*:?\s*([\d.,]+)/i.exec(contentTxt);

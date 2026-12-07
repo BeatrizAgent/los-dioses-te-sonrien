@@ -80,6 +80,7 @@ const dungeonCount = catalog.dungeons.length;
             <label class="module-row"><input type="checkbox" id="auction-antonius" checked /><span><b>Pujar Antonius / Lucius (gladiadores y mercenarios)</b><small>Desactívalo en cuentas que no necesiten equipo Antonius/Lucius (p. ej. Bot 6).</small></span><span class="checkmark" aria-hidden="true"></span></label>
             <label class="module-row"><input type="checkbox" id="auction-food" checked /><span><b>Pujar comida / utilizables (gladiadores)</b><small>Máximo 10 pujas por ciclo sin sobrepujar a tus otras cuentas ni pujas existentes.</small></span><span class="checkmark" aria-hidden="true"></span></label>
             <label for="auction-reserve">Reserva mínima de oro (urgencias) <input id="auction-reserve" type="number" min="0" step="5000" value="50000" /></label>
+            <label for="auction-package-food-limit">Tope de comida en paquetes (0 = sin límite) <input id="auction-package-food-limit" type="number" min="0" max="100" step="1" value="20" /></label>
           </section>
 
           <div class="campaign-region" id="campaign-region-fields" hidden><label for="campaign-region"><b>Región PvE compartida</b><small>Expedición y mazmorra usarán la misma región.</small></label><select id="campaign-region" name="campaignRegion" aria-describedby="campaign-region-help"></select><span id="campaign-region-help" class="visually-hidden">Elige un único territorio para los dos módulos PvE.</span></div>

@@ -870,6 +870,7 @@
       antoniusLucius: c.antoniusLucius !== false,
       usableFood: c.usableFood !== false,
       usableLimit: Number.isInteger(c.usableLimit) && c.usableLimit > 0 ? c.usableLimit : 10,
+      packageFoodLimit: Number.isInteger(c.packageFoodLimit) && c.packageFoodLimit >= 0 ? c.packageFoodLimit : 20,
       goldReserve: Number.isSafeInteger(c.goldReserve) && c.goldReserve >= 0 ? c.goldReserve : 50000,
     };
   }
@@ -1121,6 +1122,12 @@
         if (!/\b(?:antonius|lucius)\b/i.test(name)) continue;
         if (wantedQry && !name.toLowerCase().includes(wantedQry)) continue;
       } else if (step.mode === '2' && step.category === 7) {
+        const pkgFood = state.packageFoodCount;
+        const pkgFoodFull = cfg.packageFoodLimit > 0 && pkgFood && (now - (pkgFood.at || 0) < 60 * 60 * 1000) && (pkgFood.page > 1 || pkgFood.count >= cfg.packageFoodLimit || (pkgFood.hasMore && pkgFood.count >= 15));
+        if (pkgFoodFull) {
+          if (!clock.pkgFoodLimitLogged) { clock.pkgFoodLimitLogged = true; log('Subasta: límite de comida en paquetes alcanzado (' + pkgFood.count + '/' + cfg.packageFoodLimit + '); omito pujar comida.'); save(); }
+          break;
+        }
         if ((clock.usableBidsThisCycle || 0) >= cfg.usableLimit) break;
         const basis = item?.getAttribute('data-basis') || '';
         if (basis && !/^7-\d+$/.test(basis)) continue;

@@ -14,6 +14,7 @@ export function configToSearch(input) {
   if (input.modules.auction && input.auction) {
     params.set('auction', [input.auction.antoniusLucius !== false && 'antonius', input.auction.usableFood !== false && 'food'].filter(Boolean).join(','));
     if (input.auction.goldReserve != null) params.set('auctionReserve', String(input.auction.goldReserve));
+    if (input.auction.packageFoodLimit != null) params.set('auctionFoodCap', String(input.auction.packageFoodLimit));
   }
   return params;
 }
@@ -29,6 +30,6 @@ export function searchToConfig(params) {
   if (params.has('remoteControl') && params.get('remoteControl') !== '1') throw new TypeError('Selección de control remoto no válida.');
   const auctionKeys = params.has('auction') ? params.get('auction').split(',').filter(Boolean) : ['antonius','food'];
   if (params.has('auction') && (!auctionKeys.length || !keys.includes('auction') || auctionKeys.some(k => !['antonius','food'].includes(k)))) throw new TypeError('Selección de subasta no válida.');
-  const auction = keys.includes('auction') ? { antoniusLucius: auctionKeys.includes('antonius'), usableFood: auctionKeys.includes('food'), goldReserve: params.has('auctionReserve') ? Number(params.get('auctionReserve')) : 50000 } : undefined;
+  const auction = keys.includes('auction') ? { antoniusLucius: auctionKeys.includes('antonius'), usableFood: auctionKeys.includes('food'), goldReserve: params.has('auctionReserve') ? Number(params.get('auctionReserve')) : 50000, packageFoodLimit: params.has('auctionFoodCap') ? Number(params.get('auctionFoodCap')) : 20 } : undefined;
   return { allianceMember: params.get('member') || '', tabernaSync: params.get('taberna') === '1', allianceChat: params.get('allianceChat') === '1', remoteControl: params.get('remoteControl') === '1', marketProfile: params.get('marketProfile') || '', playerLevel: params.get('level'), campaignRegion: params.get('region'), modules: Object.fromEntries(MODULE_KEYS.map(key => [key, keys.includes(key)])), pvp:{arena:pvpKeys.includes('arena'),turma:pvpKeys.includes('turma')}, expeditionAreaId: params.get('area'), expeditionEnemyId: params.get('enemy'), dungeonId: params.get('dungeon'), dungeonLossLimit: params.has('losses') ? params.get('losses') : undefined, smeltingPriority: params.get('smelting') || 'crystal', auction };
 }

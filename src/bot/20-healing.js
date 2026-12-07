@@ -151,6 +151,7 @@
     if (scan.key!==pageKey) { scan.key=pageKey;scan.at=Date.now();state.message='Esperando los alimentos y el complemento de paquetes.';save();return true; }
     if (Date.now()-scan.at<5000) return true;
     const listed=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')].filter(visible);
+    state.packageFoodCount={page,count:listed.length,hasMore:!!visible(document.querySelector('.paging_right_step')),at:Date.now()};save();
     const fingerprint=listed.map(x=>x.getAttribute('data-hash')).filter(validItemHash).sort().join('|');
     if(fingerprint && Object.entries(scan.fingerprints).some(([p,value])=>Number(p)!==page && value===fingerprint)){skipHealing('Página de paquetes repetida; revisaré después.');return true;}
     if(fingerprint)scan.fingerprints[page]=fingerprint;

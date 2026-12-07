@@ -30,6 +30,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
     antoniusLucius: true,
     usableFood: true,
     usableLimit: 10,
+    packageFoodLimit: 20,
     goldReserve: 50000,
   });
   const script = buildUserscript(cfg, fragments);

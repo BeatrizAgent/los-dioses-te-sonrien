@@ -258,6 +258,7 @@ export function initializeGenerator() {
           antoniusLucius: document.querySelector('#auction-antonius')?.checked !== false,
           usableFood: document.querySelector('#auction-food')?.checked !== false,
           goldReserve: Number(document.querySelector('#auction-reserve')?.value || 50000),
+          packageFoodLimit: Number(document.querySelector('#auction-package-food-limit')?.value ?? 20),
         } : undefined,
       };
       const config = normalizeBuildConfig(input, catalog);
