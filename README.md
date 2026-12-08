@@ -4,6 +4,8 @@ Web de configuración y generación de un userscript para Gladiatus, hecha con A
 
 ## Qué hace
 
+- Extensión 0.12.108: grupos combinables de combate, subastas y fundición, además de interruptores individuales. Una puja enviada se comprueba antes de cambiar de tarea; fundición obtiene turno tras una espera prolongada y revisa equipo apto del baúl II. PvE puede volver al territorio por un enlace visible validado para buscar su ruta. Pruebas simuladas; ciclos instalados pendientes de validar.
+- La venta automática de alimentos del bot beta aún no está integrada en la extensión. Se conservan las protecciones de materiales y pergaminos.
 - Explica las funciones del bot, sus dependencias y sus límites.
 - Permite elegir módulos con casillas y genera un `.user.js` descargable.
 - Arena Provinciarum y Circo Turma Provinciarum se activan por separado; los enlaces anteriores con ambos conservan esa selección.

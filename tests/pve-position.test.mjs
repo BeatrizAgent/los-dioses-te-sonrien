@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 const source = await readFile(new URL('../src/bot/40-popup-and-pve.js', import.meta.url), 'utf8');
 const pve = source.slice(source.indexOf('  function pveTick()'), source.lastIndexOf('\n'));
-function run({mode='expedition', position=4, onclick=`attack(null, '7', ${position}, 0, '')`, name='Sumo Chaman', enemyName='Sumo Chamán', enemyId='', tooltipName='', visibleButton=true, disabled=false, fightCalls=[], reset=null, unknown=null, cancelAction='cancelDungeon', entered=false, entryDisabled=false, entryAction='/game/index.php?mod=dungeon&loc=7', points='10', city=false, countryHref='/game/index.php?mod=map&submod=country', dungeonId='dungeon-test', dungeonName='Mazmorra', instanceName=dungeonName, areaId='gorge', areaName='El Desfiladero', linkName=areaName}={}) {
+function run({mode='expedition', position=4, onclick=`attack(null, '7', ${position}, 0, '')`, name='Sumo Chaman', enemyName='Sumo Chamán', enemyId='', tooltipName='', visibleButton=true, disabled=false, fightCalls=[], reset=null, unknown=null, cancelAction='cancelDungeon', entered=false, entryDisabled=false, entryAction='/game/index.php?mod=dungeon&loc=7', points='10', city=false, countryHref='/game/index.php?mod=map&submod=country', dungeonId='dungeon-test', dungeonName='Mazmorra', instanceName=dungeonName, areaId='gorge', areaName='El Desfiladero', linkName=areaName, territoryHref='', originMod=''}={}) {
   let clicks = [];
   const area={id:areaId,name:areaName,entryLevel:90};
   const areaLink={textContent:linkName,getAttribute:()=>'/game/index.php?mod=location&loc=7',visible:true};
@@ -18,9 +18,10 @@ function run({mode='expedition', position=4, onclick=`attack(null, '7', ${positi
   const country={visible:true,getAttribute:()=>countryHref};
   const doc={querySelector(selector){if(selector==='#header_values_level')return {textContent:'99'};if(selector==='a')return null;if(selector==='#submenuhead1')return city?{visible:true}:null;if(selector.includes('cooldown_bar_'))return selector.endsWith(' a')?bar.querySelector():bar;if(selector.includes('points_value'))return {textContent:points};if(selector==='#content h3 .dungeon_header_open')return instanceName ? {textContent:instanceName}:null;if(selector==='#content h3')return {textContent:dungeonName+'Abierto hasta mañana'};if(selector==='#expedition_info4')return {getAttribute:()=>tooltipName ? JSON.stringify([[[tooltipName,'white']]]) : null};if(selector.includes('expedition_info'))return {textContent:name};if(selector.startsWith('#content input[type="submit"][name='))return entered?enter:null;return null;},querySelectorAll(selector){if(selector==='#submenuhead1 a.submenuswitch')return [country];if(selector==='#mainnav a, #mainmenu a')return city?[]:[areaLink,dungeonLink];if(selector==='#expedition_list .expedition_button')return [{},{},{},button];if(selector==='#content img[onclick^="startFight"]')return fights;if(selector==='#content input[type="submit"]')return [cancel];return [];}};
   const originalQuery=doc.querySelector, originalAll=doc.querySelectorAll;
-  doc.querySelector=s=>s===`#expedition_info${position}`?{getAttribute:()=>tooltipName?JSON.stringify([[[tooltipName,'white']]]):null}:s===`#expedition_info${position} .expedition_name`?{textContent:name}:originalQuery(s);
+  doc.querySelector=s=>s==='#cooldown_bar_expedition a' && territoryHref?{visible:true,getAttribute:()=>territoryHref}:s===`#expedition_info${position}`?{getAttribute:()=>tooltipName?JSON.stringify([[[tooltipName,'white']]]):null}:s===`#expedition_info${position} .expedition_name`?{textContent:name}:originalQuery(s);
   doc.querySelectorAll=s=>s==='#expedition_list .expedition_button'?Array.from({length:4},(_,i)=>i===position-1?button:{}):originalAll(s);
   const context={document:doc,location:{origin:'https://s64-es.gladiatus.gameforge.com',href:`https://s64-es.gladiatus.gameforge.com/game/index.php?mod=${mode==='expedition'?'location':'dungeon'}&loc=7`},params:new URLSearchParams(`mod=${mode==='expedition'?'location':'dungeon'}&loc=7`),mod:mode==='expedition'?'location':'dungeon',URL,Date,Number,String,BUILD_CONFIG:{playerLevel:99,modules:{expedition:mode==='expedition',dungeon:mode==='dungeon'},expedition:{area,enemy:{id:enemyId,position,name:enemyName,levelMin:106,levelMax:108}},dungeon:{id:dungeonId,area,entryLevel:90,name:dungeonName,difficulty:'advanced',boss:'Jefe',levelMin:1,levelMax:2}},state:{pveTarget:mode,dungeonReset:reset,dungeonCombatUnknown:unknown},visible:el=>!!el?.visible,cooldownSeconds:()=>0,log:()=>{},save:()=>{},stop:()=>{},navigation:()=>{clicks.push('country');}};
+  if(originMod){context.mod=originMod;context.params=new URLSearchParams('mod='+originMod);context.location.href='https://s64-es.gladiatus.gameforge.com/game/index.php?mod='+originMod;}
   vm.runInNewContext(`${pve}\npveTick()`,context);
   return {clicks,state:context.state};
 }
@@ -117,4 +118,11 @@ test('Campamento Teutón identifica cada rival por nombre y posición',()=>{
   assert.deepEqual(run(opts).clicks,['expedition']);
   assert.deepEqual(run({...opts,onclick:`attack(null, '7', ${position % 4 + 1}, 0, '')`}).clicks,[]);
  }
+});
+
+test('regresa al territorio por enlace visible validado sin lanzar ataques',()=>{
+ const base={linkName:'Otra zona',originMod:'auction'};
+ assert.deepEqual(run({...base,territoryHref:'/game/index.php?mod=location&loc=7'}).clicks,['country']);
+ assert.deepEqual(run({...base,territoryHref:'https://example.com/game/index.php?mod=location&loc=7'}).clicks,[]);
+ assert.deepEqual(run({...base,territoryHref:'/game/index.php?mod=location&loc=7&action=attack'}).clicks,[]);
 });

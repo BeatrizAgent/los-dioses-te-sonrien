@@ -20,6 +20,14 @@ test('confirma fundición solo con hueco en marcha y baúl correcto',()=>{
  const x=setup({stage:'rent',slot:2,hash:'opaque',name:'Guantes',at:Date.now(),actionAt:Date.now()-21000},{inventoryItemByHash:()=>({})});x.c.smeltingTick();assert.equal(x.state.smeltTx.blocked,true);
 });
 test('operación ya bloqueada no se repite',()=>{const {c,state}=setup({stage:'rent',blocked:true,at:Date.now()});assert.equal(c.smeltingTick(),false);assert.equal(state.smeltTx.blocked,true);});
+test('usa equipo apto del baúl II antes de buscar paquetes y protege duplicados',()=>{
+ const good=item('1',['item-i-blue'],'5','Guantes Servius');const duplicate=item('1',['item-i-blue'],'5','Guantes Servius');
+ let inventory=[good];const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};
+ const inv={querySelectorAll:()=>inventory};const doc={querySelectorAll:()=>[],querySelector:s=>s.includes('data-bag-number')?bag:s==='#inv'?inv:s==='#packages'?{}:null};
+ const x=setup({stage:'packages',slot:1,at:Date.now()},{mod:'packages',document:doc});
+ assert.equal(x.c.smeltingTick(),true);assert.equal(x.state.smeltTx.stage,'place');assert.equal(x.state.smeltTx.hash,'opaque');
+ inventory=[good,duplicate];x.state.smeltTx={stage:'packages',slot:1,at:Date.now()};x.c.smeltingTick();assert.notEqual(x.state.smeltTx.stage,'place');
+});
 test('nunca procesa ni inicia fundición mientras reparación siga pendiente',()=>{for(const tx of [null,{stage:'rent',at:Date.now()}]){const x=setup(tx);x.state.repairTx={blocked:true,stage:'restore'};assert.equal(x.c.smeltingTick(),false);assert.equal(x.state.smeltTx,tx);}});
 
 test('configuración conserva prioridad de fundición en enlace y compilación', async () => {

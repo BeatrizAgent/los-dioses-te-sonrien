@@ -479,6 +479,10 @@ const DASHBOARD_STYLE = String.raw`
   }
   .nav-art { display:block; width:27px; height:27px; flex-basis:27px; background-size:400% 200%; background-repeat:no-repeat; border-radius:7px; }
   .module-art { background-size:400% 200%; background-repeat:no-repeat; flex-basis:42px; width:42px; height:42px; }
+  .mode-groups { display:flex; flex-wrap:wrap; gap:8px; }
+  .mode-group { border:1px solid #ffffff24; background:#141514; color:#deded8; border-radius:999px; padding:7px 12px; font-size:12px; }
+  .mode-group:hover { background:#30312f; }
+  .mode-group.active { background:#e2c287; color:#211b12; border-color:#e2c287; }
   /* Interfaz serena y jerarquía clara, con acentos cálidos. */
   .dialog { background:#151615; border-radius:20px; border-color:#ffffff20; box-shadow:0 30px 90px #000b; }
   .sidebar { background:#171817; border-color:#ffffff12; padding:18px 14px; }

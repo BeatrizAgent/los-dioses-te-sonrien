@@ -416,6 +416,25 @@
         ctrlHead.append(ctrlText, toggleBotBtn);
         ctrlCard.append(ctrlHead);
 
+        const groups = makeEl('div', 'mode-groups');
+        groups.setAttribute('aria-label', 'Grupos de funciones');
+        for (const [label, keys] of [
+          ['Combate', ['arenaCircus', 'missions', 'expedition', 'dungeon']],
+          ['Subastas', ['auction']],
+          ['Fundición', ['smelting']],
+        ]) {
+          const enabled = keys.every(key => draft.modules[key] === true);
+          const button = makeEl('button', 'mode-group' + (enabled ? ' active' : ''), label + (enabled ? ' · activo' : ' · activar'));
+          button.type = 'button'; button.setAttribute('aria-pressed', String(enabled));
+          button.onclick = () => {
+            for (const key of keys) draft.modules[key] = !enabled;
+            if (!enabled && keys.includes('arenaCircus') && !draft.pvp.arena && !draft.pvp.turma) draft.pvp = { arena: true, turma: true };
+            render();
+          };
+          groups.append(button);
+        }
+        ctrlCard.append(makeEl('div', 'card-sub', 'Combina grupos o ajusta cada función. Guarda los cambios para aplicarlos.'), groups);
+
         const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado' };
         for (const [key, title, desc] of MODULE_META) {
           ctrlCard.append(makeSwitchRow(title, desc, draft.modules[key] === true, val => {

@@ -51,6 +51,26 @@ test('combatTick prioriza combate listo sobre mantenimiento en otra página, per
   ctx.auctionWatchUrgency = () => 'snipe';
   vm.runInNewContext(combatSrc.slice(combatSrc.indexOf('  function combatTick()')) + '\ncombatTick()', ctx);
   assert.deepEqual(calls, ['auction']);
+
+  // Después de una espera prolongada, fundición recibe turno incluso si PvE está listo.
+  calls.length = 0;
+  ctx.auctionWatchUrgency = () => 'watch';
+  ctx.state.smeltWaitingSince = Date.now()-121000;
+  ctx.BUILD_CONFIG.modules.repair = false;
+  ctx.BUILD_CONFIG.modules.guildGold = false;
+  ctx.BUILD_CONFIG.modules.healing = false;
+  vm.runInNewContext(combatSrc.slice(combatSrc.indexOf('  function combatTick()')) + '\ncombatTick()', ctx);
+  assert.deepEqual(calls, ['smelt']);
+
+  // Una ruta aplazada no debe impedir que se revise fundición.
+  calls.length = 0;
+  ctx.auctionWatchUrgency = () => 'watch';
+  ctx.state.expeditionRouteRetryAt = Date.now()+300000;
+  ctx.BUILD_CONFIG.modules.repair = false;
+  ctx.BUILD_CONFIG.modules.guildGold = false;
+  ctx.BUILD_CONFIG.modules.healing = false;
+  vm.runInNewContext(combatSrc.slice(combatSrc.indexOf('  function combatTick()')) + '\ncombatTick()', ctx);
+  assert.deepEqual(calls, ['smelt']);
 });
 
 test('stallRecoveryTick limpia bloqueos transitorios caducados a los 45s sin recargar y redirige a overview en páginas auxiliares', () => {

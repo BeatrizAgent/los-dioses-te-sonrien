@@ -106,7 +106,7 @@
       phase=mode;
       const text=(document.querySelector(selector)?.textContent || '').trim(), match=text.match(/^(\d+)(?:\s*\/\s*\d+)?$/), points=match ? Number(match[1]) : NaN;
       const cooldown=document.querySelector(bar), enabled=BUILD_CONFIG.modules[mode] && BUILD_CONFIG[mode];
-      const eligible=enabled && !(mode==='dungeon' && (state.dungeonCombatUnknown || now<(state.dungeonRouteRetryAt||0))) && Number.isSafeInteger(points) && points>0 && cooldownSeconds(cooldown?.textContent)===0 && visible(cooldown?.querySelector('a'));
+      const eligible=enabled && !(mode==='expedition' && now<(state.expeditionRouteRetryAt||0)) && !(mode==='dungeon' && (state.dungeonCombatUnknown || now<(state.dungeonRouteRetryAt||0))) && Number.isSafeInteger(points) && points>0 && cooldownSeconds(cooldown?.textContent)===0 && visible(cooldown?.querySelector('a'));
       if (!eligible) {if(watches[mode]) {delete watches[mode];changed=true;} continue;}
       const previous=watches[mode] && typeof watches[mode]==='object' && !Array.isArray(watches[mode]) ? watches[mode] : null;
       if (busy || healthPercent<=40) {if(previous && !previous.pausedAt){previous.pausedAt=now;changed=true;}continue;}
@@ -198,6 +198,18 @@
           try { const u=new URL(a.getAttribute('href'),location.href); return u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='map' && u.searchParams.get('submod')==='country' && [...u.searchParams.keys()].every(k=>['mod','submod','sh'].includes(k)); } catch { return false; }
         });
         if (country) { navigation(country,'Volviendo al territorio para encontrar la zona PvE.'); return true; }
+      }
+      // Si el menú de ciudad oculta las zonas, el enlace visible de expedición
+      // puede devolvernos al territorio. Nunca iniciar un combate con este enlace.
+      if ((!areaLink || areaLoc===null) && Date.now()>=(state.pveTerritoryRetryAt||0)) {
+        const territory=document.querySelector('#cooldown_bar_expedition a');
+        try {
+          const u=new URL(territory?.getAttribute('href'),location.href);
+          const safe=visible(territory) && u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='location' && /^\d+$/.test(u.searchParams.get('loc')||'') && [...u.searchParams.keys()].every(k=>['mod','loc','sh'].includes(k));
+          if (safe && (mod!=='location' || params.get('loc')!==u.searchParams.get('loc')) && navigation(territory,'Volviendo al territorio para comprobar la zona PvE.')) {
+            state.pveTerritoryRetryAt=Date.now()+120000;save();return true;
+          }
+        } catch {}
       }
       state.pveTarget=null; state.lastPveAt=Date.now();
       if (selected==='dungeon') state.dungeonRouteRetryAt=Date.now()+300000;

@@ -101,6 +101,11 @@ test('reparación recuperable tiene prioridad sobre lectura de fundición',()=>{
  const context={state,ownerActive:true,mod:'overview',sub:'',params:new URLSearchParams(),Date,Number,BUILD_CONFIG:{modules:{repair:true}},document:{querySelector:()=>null},visible:()=>false,captcha:()=>false,verified:()=>true,lootTick:()=>false,pveStallTick:()=>false,healthReading:()=>({current:100,maximum:100}),goldTick:()=>false,safeRepairTick:()=>{calls.push('repair');return true;},safeSmeltingTick:()=>{calls.push('smelt');return true;},save(){},log(){}};
  vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',context);assert.deepEqual(calls,['repair']);
 });
+test('una puja pendiente se comprueba antes de iniciar otro ciclo',()=>{
+ const calls=[],state={running:true,auctionTx:{at:Date.now()}};
+ const context={state,ownerActive:true,mod:'auction',sub:'',params:new URLSearchParams(),Date,Number,BUILD_CONFIG:{modules:{auction:false,expedition:true}},document:{querySelector:()=>null},visible:()=>false,captcha:()=>false,verified:()=>true,lootTick:()=>false,pveStallTick:()=>false,healthReading:()=>({current:100,maximum:100}),goldTick:()=>false,auctionTick:only=>{calls.push(only);return true;},pveTick:()=>{calls.push('pve');return true;},save(){},log(){}};
+ vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',context);assert.deepEqual(calls,[true]);
+});
 test('fundición con pago pendiente queda intacta mientras hay reparación',()=>{
  const calls=[],state={running:true,repairTx:{blocked:true},smeltTx:{stage:'rent'}};
  const context={state,ownerActive:true,mod:'overview',sub:'',params:new URLSearchParams(),Date,Number,BUILD_CONFIG:{modules:{repair:true}},document:{querySelector:()=>null},visible:()=>false,captcha:()=>false,verified:()=>true,lootTick:()=>false,pveStallTick:()=>false,healthReading:()=>({current:100,maximum:100}),goldTick:()=>false,safeRepairTick:()=>{calls.push('repair');return true;},safeSmeltingTick:()=>{calls.push('smelt');return true;},save(){},log(){}};

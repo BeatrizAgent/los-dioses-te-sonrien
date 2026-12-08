@@ -418,6 +418,7 @@
   const smeltNames={crystal:['Servius','Manius','Gaius','Belisarius','Titus','Quintus','Pontius','Tellus','Marcellus','Titanius','Dexterus','Valerius','Constantius','Amulius'],stamina:['Sentarions','Fernabasts','Tantus','Korks','Leandronimus','Barbekuus','Stoybaers','Decimus','Anchorons','Appius','Trafans','Ichorus','Opiehnzas']};
   function smeltItem(el, requireSource=true) {
     if (!el || !visible(el)) return null;
+    if (el.getAttribute('data-reserved')==='true') return null;
     const basis=el.getAttribute('data-basis'), match=/^(\d+)-\d+$/.exec(basis || ''), type=Number(match?.[1]);
     // Tipos fundibles en Fundición: armas (1), escudos (2), armaduras (3), cascos (4), guantes (5) y zapatos (8).
     // Se excluyen anillos (6) y amuletos (9) porque la fundición no los admite y bloquearían el arrastre.
@@ -531,6 +532,13 @@
         if (now-tx.actionAt>20000) {smeltBlock('Traslado a baúl II sin confirmar; no repetiré.');return false;} return true;
       }
       const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [];
+      // Antes de buscar paquetes, aprovechar equipo ya presente en baúl II.
+      // Aplicar exactamente los mismos filtros de tipo, calidad y prioridad.
+      const bagCandidates=items.map(e=>smeltItem(e,false)).filter(item=>item && (priority==='green-blue' || names.some(name=>item.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(name.toLocaleLowerCase('es')))));
+      const bagCandidate=bagCandidates.find(item=>items.filter(e=>e.getAttribute('data-hash')===item.hash).length===1);
+      if (bagCandidate) {
+        Object.assign(tx,{stage:'place',hash:bagCandidate.hash,name:bagCandidate.name,basis:bagCandidate.basis,quality:bagCandidate.quality,at:now});save();return true;
+      }
       const greenBlueSteps=[{f:'0',fq:'0'},{f:'0',fq:'1'}];
       const stepCount=priority==='green-blue' ? greenBlueSteps.length : Math.max(names.length,1);
       const index=Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0;
@@ -1011,12 +1019,12 @@
   }
   function auctionTick(confirmOnly = false) {
     const now = Date.now();
-    if (!BUILD_CONFIG.modules.auction || !ownerActive || !state.running || captcha() || !verified()) return false;
+    if ((!BUILD_CONFIG.modules.auction && !state.auctionTx) || !ownerActive || !state.running || captcha() || !verified()) return false;
     const cfg = auctionConfig();
     const tx = state.auctionTx;
     if (tx) {
       if (mod !== 'auction') {
-        if (now - tx.at > 15000) { log('Puja de subasta sin confirmar (' + tx.name + ').', 'warn'); state.auctionTx = null; save(); return false; }
+        if (now - tx.at > 15000) { const clock=auctionClockFor(tx.mode);clock.bidIds=clock.bidIds || {};clock.bidIds[tx.id]=true;log('Puja de subasta sin confirmar (' + tx.name + '); no se repetirá.', 'warn'); state.auctionTx = null; save(); return false; }
         return false;
       }
       const clock = updateAuctionClock(tx.mode, now);

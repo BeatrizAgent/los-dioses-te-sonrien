@@ -259,6 +259,8 @@
     if (state.foodBuyTx && foodMarketTick()) return;
     if (state.npcFoodTx && npcFoodTick()) return;
     if (goldTick(true)) return;
+    // Terminar la comprobación de una puja enviada antes de cambiar de página.
+    if (state.auctionTx && auctionTick(true)) return;
     if (state.packageCollectTrip) { if (packageFoodTick()) return; }
     if (healthPercent > 40 && (state.pendingHeal || state.packageFoodTrip || state.pendingPackageFood)) {
       const p=state.pendingHeal;
@@ -278,7 +280,7 @@
     if (state.smeltTx && safeSmeltingTick()) return;
     const hasCooldownFn = typeof cooldownSeconds === 'function';
     const readPointsNow = sel => { const raw = (document.querySelector(sel)?.textContent || '').trim(); const m = /^(\d+)\s*\//.exec(raw); return m ? Number(m[1]) : null; };
-    const expReadyNow = BUILD_CONFIG.modules.expedition && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_expedition')?.textContent) === 0 && (readPointsNow('#expeditionpoints_value') || 0) > 0;
+    const expReadyNow = BUILD_CONFIG.modules.expedition && Date.now() >= (state.expeditionRouteRetryAt || 0) && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_expedition')?.textContent) === 0 && (readPointsNow('#expeditionpoints_value') || 0) > 0;
     const dungReadyNow = BUILD_CONFIG.modules.dungeon && !state.dungeonCombatUnknown && Date.now() >= (state.dungeonRouteRetryAt || 0) && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_dungeon')?.textContent) === 0 && (readPointsNow('#dungeonpoints_value') || 0) > 0;
     const arenaReadyNow = BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.arena !== false && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_arena')?.textContent) === 0;
     const turmaReadyNow = BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma !== false && state.turmaParticipation?.status !== 'pasivo' && Date.now() >= (state.turmaSkipUntil || 0) && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_ct')?.textContent) === 0;
@@ -299,7 +301,12 @@
       state.packageCollectTrip=true; state.packageCollectAt=Date.now()+300000; delete state.packageScan; delete state.packageWaitAt; save();
       if (packageFoodTick()) return;
     }
-    if ((!combatReadyNow || mod === 'forge') && BUILD_CONFIG.modules.smelting && safeSmeltingTick()) return;
+    // Un combate continuamente listo no debe dejar fundición esperando para siempre.
+    if (BUILD_CONFIG.modules.smelting && !state.smeltTx && Date.now()>=(state.smeltNextAt||0)) {
+      if (combatReadyNow && !state.smeltWaitingSince) {state.smeltWaitingSince=Date.now();save();}
+      const smeltTurn=!combatReadyNow || mod==='forge' || Date.now()-(state.smeltWaitingSince||Date.now())>=120000;
+      if (smeltTurn && safeSmeltingTick()) {delete state.smeltWaitingSince;save();return;}
+    } else if (!BUILD_CONFIG.modules.smelting && state.smeltWaitingSince) {delete state.smeltWaitingSince;save();}
     if ((!combatReadyNow || mod === 'auction') && BUILD_CONFIG.modules.auction && auctionTick(true)) return;
     if (mod === 'quests' && BUILD_CONFIG.modules.missions && (state.pending || Date.now() - (state.lastQuestVisit || 0) >= 30000)) {
       questTick();
