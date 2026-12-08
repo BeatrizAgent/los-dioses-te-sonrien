@@ -190,20 +190,26 @@
       return { rows, name, stats };
     }
     function mapStorageTierCols(table) {
+      const Q_TO_TIER = { '-1': 0, '0': 1, '1': 2, '2': 3, '3': 4, '4': 5 };
       const headerRow = table?.querySelector('tr');
       const headers = headerRow ? [...headerRow.cells || []] : [];
       const tierMap = new Map();
       let totalCol = -1;
       for (let i = 1; i < headers.length; i++) {
         const h = headers[i];
+        const dq = h.getAttribute?.('data-quality');
+        if (dq !== null && dq !== undefined && Object.prototype.hasOwnProperty.call(Q_TO_TIER, String(dq))) {
+          tierMap.set(i, Q_TO_TIER[String(dq)]);
+          continue;
+        }
         const hint = [h.textContent, h.getAttribute('title'), h.getAttribute('data-tooltip'), h.className, h.getAttribute('style'), ...[...h.querySelectorAll('*')].map(n => [n.getAttribute('title'), n.getAttribute('data-tooltip'), n.className, n.getAttribute('style')].join(' '))].join(' ').toLowerCase();
         if (/\b(?:total|suma|sum)\b/.test(hint)) { totalCol = i; continue; }
         if (/\b(?:rojo|red)\b|#ff0000/.test(hint)) tierMap.set(i, 5);
         else if (/\b(?:naranja|orange)\b|#ff6a00|#ff8000/.test(hint)) tierMap.set(i, 4);
         else if (/\b(?:p[uú]rpura|morad[oa]|lila|purple)\b|#e303e0/.test(hint)) tierMap.set(i, 3);
         else if (/\b(?:azul|blue)\b|#5159f7/.test(hint)) tierMap.set(i, 2);
-        else if (/\b(?:verde|green|lime)\b|#00ff00/.test(hint)) tierMap.set(i, 1);
-        else if (/\b(?:normal|blanco|com[uú]n|white)\b/.test(hint)) tierMap.set(i, 0);
+        else if (/\b(?:verde|green|lime)\b|#00ff00|#009e00|#00a000/.test(hint)) tierMap.set(i, 1);
+        else if (/\b(?:normal|blanco|com[uú]n|white|standard|est[aá]ndar)\b/.test(hint)) tierMap.set(i, 0);
       }
       return { tierMap, totalCol };
     }
@@ -247,41 +253,83 @@
         if (sub === 'storage') {
           const mats = [];
           const seenMats = new Set();
-          for (const table of document.querySelectorAll('#content table')) {
-            const { tierMap, totalCol } = mapStorageTierCols(table);
-            for (const row of table.querySelectorAll('tr')) {
-              const cells = [...row.cells || []];
-              if (cells.length < 2) continue;
-              const name = (cells[0]?.textContent || '').replace(/\s+/g, ' ').trim();
-              if (!name || /^(?:recurso|material|nombre|total)$/i.test(name) || seenMats.has(name.toLowerCase())) continue;
-              const tiers = [0, 0, 0, 0, 0, 0];
-              let parsedAny = false;
-              let fallbackIdx = 0;
-              for (let c = 1; c < cells.length; c++) {
-                if (c === totalCol) continue;
-                const val = Number(String(cells[c]?.textContent || '').replace(/\D/g, ''));
-                if (!Number.isFinite(val)) continue;
-                parsedAny = true;
-                const cellHint = [cells[c].className, cells[c].getAttribute('style'), ...[...cells[c].querySelectorAll('*')].map(n => `${n.className} ${n.getAttribute('style') || ''}`)].join(' ').toLowerCase();
-                let tIdx = tierMap.get(c);
-                if (tIdx === undefined) {
-                  if (/red|#ff0000/.test(cellHint)) tIdx = 5;
-                  else if (/orange|#ff6a00|#ff8000/.test(cellHint)) tIdx = 4;
-                  else if (/purple|#e303e0/.test(cellHint)) tIdx = 3;
-                  else if (/blue|#5159f7/.test(cellHint)) tIdx = 2;
-                  else if (/green|lime|#00ff00/.test(cellHint)) tIdx = 1;
-                  else if (/white/.test(cellHint)) tIdx = 0;
-                  else tIdx = Math.min(5, fallbackIdx);
-                }
-                tiers[tIdx] += val;
-                fallbackIdx++;
+          const Q_TO_TIER = { '-1': 0, '0': 1, '1': 2, '2': 3, '3': 4, '4': 5 };
+          const maxRaw = document.querySelector('#remove-resource-amount')?.getAttribute?.('data-max');
+          if (maxRaw) {
+            try {
+              const maxMap = JSON.parse(maxRaw);
+              const nameById = new Map();
+              const clsById = new Map();
+              for (const opt of document.querySelectorAll('#remove-resource-type option')) {
+                const id = String(opt.value || '').trim();
+                const label = (opt.textContent || '').replace(/\s+/g, ' ').trim();
+                if (id && label) nameById.set(id, label);
+                const imgCls = opt.dataset?.imageClass || opt.getAttribute?.('data-image-class') || '';
+                if (id && imgCls) clsById.set(id, imgCls.split(/\s+/)[0]);
               }
-              if (!parsedAny) continue;
-              const total = tiers.reduce((a, b) => a + b, 0);
-              if (total > 0) {
+              for (const [id, qObj] of Object.entries(maxMap || {})) {
+                if (!qObj || typeof qObj !== 'object') continue;
+                const tiers = [
+                  Math.max(0, Math.round(Number(qObj['-1'] || 0))),
+                  Math.max(0, Math.round(Number(qObj['0'] || 0))),
+                  Math.max(0, Math.round(Number(qObj['1'] || 0))),
+                  Math.max(0, Math.round(Number(qObj['2'] || 0))),
+                  Math.max(0, Math.round(Number(qObj['3'] || 0))),
+                  Math.max(0, Math.round(Number(qObj['4'] || 0))),
+                ];
+                const total = tiers.reduce((a, b) => a + b, 0);
+                if (total <= 0) continue;
+                const imgCls = clsById.get(id) || ('item-i-18-' + id);
+                const rowIcon = document.querySelector('#resource-list .' + imgCls) || document.querySelector('.' + imgCls);
+                const rowEl = rowIcon?.closest?.('tr');
+                const name = nameById.get(id) || (rowEl?.cells?.[0]?.textContent || '').replace(/\s+/g, ' ').trim();
+                if (!name || seenMats.has(name.toLowerCase())) continue;
                 seenMats.add(name.toLowerCase());
-                const vis = readElementVisual(cells[0]);
+                const vis = readElementVisual(rowIcon || rowEl?.cells?.[0] || null);
                 mats.push({ name: name.slice(0, 50), total, tiers, img: vis.img, bgPos: vis.bgPos, bgSize: vis.bgSize });
+              }
+            } catch {}
+          }
+          if (!mats.length) {
+            for (const table of document.querySelectorAll('#content table')) {
+              const { tierMap, totalCol } = mapStorageTierCols(table);
+              for (const row of table.querySelectorAll('tr')) {
+                const cells = [...row.cells || []];
+                if (cells.length < 2) continue;
+                const name = (cells[0]?.textContent || '').replace(/\s+/g, ' ').trim();
+                if (!name || /^(?:recurso|material|nombre|total)$/i.test(name) || seenMats.has(name.toLowerCase())) continue;
+                const tiers = [0, 0, 0, 0, 0, 0];
+                let parsedAny = false;
+                let fallbackIdx = 0;
+                for (let c = 1; c < cells.length; c++) {
+                  if (c === totalCol) continue;
+                  const digits = String(cells[c]?.textContent || '').replace(/\D/g, '');
+                  if (!digits) continue;
+                  const val = Number(digits);
+                  if (!Number.isFinite(val)) continue;
+                  parsedAny = true;
+                  const dq = cells[c].getAttribute?.('data-quality');
+                  let tIdx = dq !== null && dq !== undefined && Object.prototype.hasOwnProperty.call(Q_TO_TIER, String(dq)) ? Q_TO_TIER[String(dq)] : tierMap.get(c);
+                  if (tIdx === undefined) {
+                    const cellHint = [cells[c].className, cells[c].getAttribute('style'), ...[...cells[c].querySelectorAll('*')].map(n => `${n.className} ${n.getAttribute('style') || ''}`)].join(' ').toLowerCase();
+                    if (/red|#ff0000/.test(cellHint)) tIdx = 5;
+                    else if (/orange|#ff6a00|#ff8000/.test(cellHint)) tIdx = 4;
+                    else if (/purple|#e303e0/.test(cellHint)) tIdx = 3;
+                    else if (/blue|#5159f7/.test(cellHint)) tIdx = 2;
+                    else if (/green|lime|#00ff00|#009e00/.test(cellHint)) tIdx = 1;
+                    else if (/white/.test(cellHint)) tIdx = 0;
+                    else tIdx = Math.min(5, fallbackIdx);
+                  }
+                  tiers[tIdx] += val;
+                  fallbackIdx++;
+                }
+                if (!parsedAny) continue;
+                const total = tiers.reduce((a, b) => a + b, 0);
+                if (total > 0) {
+                  seenMats.add(name.toLowerCase());
+                  const vis = readElementVisual(cells[0]);
+                  mats.push({ name: name.slice(0, 50), total, tiers, img: vis.img, bgPos: vis.bgPos, bgSize: vis.bgSize });
+                }
               }
             }
           }
@@ -576,7 +624,7 @@
             character: accountName,
             server: host.split('.')[0],
             botState,
-            botVersion: '0.12.99',
+            botVersion: '0.12.100',
             activeModules,
             expId,
             expLabel,
