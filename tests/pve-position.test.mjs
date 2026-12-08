@@ -28,6 +28,9 @@ test('recupera menú de territorio tras visitar ciudad y rechaza rutas externas'
  assert.deepEqual(run({city:true}).clicks,['country']);
  assert.deepEqual(run({city:true,countryHref:'https://example.com/game/index.php?mod=map&submod=country'}).clicks,[]);
 });
+test('ruta de expedición ausente se aplaza sin atacar ni bloquear otras tareas',()=>{
+ const result=run({linkName:'Otra zona'});assert.deepEqual(result.clicks,[]);assert.ok(result.state.expeditionRouteRetryAt>Date.now());assert.match(result.state.message,/Las demás tareas continúan/);
+});
 test('expedición usa la posición y acepta la llamada real de cinco argumentos aunque falte el acento',()=>{
   const result=run();assert.deepEqual(result.clicks,['expedition']);assert.equal(result.state.pendingPve.target,'Sumo Chaman');
 });

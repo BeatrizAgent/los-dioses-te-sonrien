@@ -624,7 +624,7 @@
             character: accountName,
             server: host.split('.')[0],
             botState,
-            botVersion: '0.12.100',
+            botVersion: '0.12.101',
             activeModules,
             expId,
             expLabel,

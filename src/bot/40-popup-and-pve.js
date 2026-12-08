@@ -96,27 +96,38 @@
     if (count>=limit && state.dungeonUnresolvedReset?.dungeonId!==dungeonId) state.dungeonReset={dungeonId,phase:'needed'};
   }
   function pveStallTick(healthPercent) {
+    if (Date.now()<(state.pveWatchRetryAt||0)) return false;
+    let phase='preparación';
+    try {
     const now=Date.now(), busy=state.pendingPve || state.pendingFight || state.pendingLoot || state.pending || state.goldTx || state.foodBuyTx || state.smeltTx || state.repairTx || state.pendingHeal || state.pendingPackageFood || state.packageFoodTrip || state.packageCollectTrip || state.dungeonReset || state.pveEntryAt;
-    const watches=state.pveWatch || (state.pveWatch={});
+    const watches=state.pveWatch && typeof state.pveWatch==='object' && !Array.isArray(state.pveWatch) ? state.pveWatch : (state.pveWatch={});
     let changed=false, stalled=null;
     for (const [mode,selector,bar] of [['expedition','#expeditionpoints_value','#cooldown_bar_expedition'],['dungeon','#dungeonpoints_value','#cooldown_bar_dungeon']]) {
+      phase=mode;
       const text=(document.querySelector(selector)?.textContent || '').trim(), match=text.match(/^(\d+)(?:\s*\/\s*\d+)?$/), points=match ? Number(match[1]) : NaN;
       const cooldown=document.querySelector(bar), enabled=BUILD_CONFIG.modules[mode] && BUILD_CONFIG[mode];
       const eligible=enabled && !(mode==='dungeon' && (state.dungeonCombatUnknown || now<(state.dungeonRouteRetryAt||0))) && Number.isSafeInteger(points) && points>0 && cooldownSeconds(cooldown?.textContent)===0 && visible(cooldown?.querySelector('a'));
       if (!eligible) {if(watches[mode]) {delete watches[mode];changed=true;} continue;}
-      const previous=watches[mode];
+      const previous=watches[mode] && typeof watches[mode]==='object' && !Array.isArray(watches[mode]) ? watches[mode] : null;
       if (busy || healthPercent<=40) {if(previous && !previous.pausedAt){previous.pausedAt=now;changed=true;}continue;}
       if (previous?.pausedAt) {previous.since+=Math.max(0,now-previous.pausedAt);delete previous.pausedAt;changed=true;}
       if (!previous || !Number.isFinite(previous.since) || points<previous.points) {watches[mode]={points,since:now};changed=true;continue;}
       if (now-previous.since>=120000 && now-(state.pveStallRecoveryAt||0)>=120000) stalled=stalled||mode;
     }
-    if(changed)save();
+    phase='guardar'; if(changed)save();
     if (!stalled || captcha() || !verified()) return false;
-    const link=document.querySelector('#mainmenu a[href*="mod=overview"]'); let url;
+    phase='recuperación'; const link=document.querySelector('#mainmenu a[href*="mod=overview"]'); let url;
     try {url=new URL(link?.getAttribute('href'),location.href);} catch {return false;}
     if(!visible(link) || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='overview' || [...url.searchParams.keys()].some(k=>!['mod','sh'].includes(k))) return false;
     if(!navigation(link,'Recuperando '+(stalled==='expedition'?'expedición':'mazmorra')+' sin avance; vuelvo a comprobar el juego.')) return false;
     state.pveStallRecoveryAt=now;state.pveWatch={};state.pveTarget=null;delete state.pveRouteGuard;log('PvE sin avance durante dos minutos: reinicio seguro de navegación.','warn');save();return true;
+    } catch (error) {
+      const kind=/^[A-Za-z]+Error$/.test(error?.name || '') ? error.name : 'Error';
+      state.pveWatchRetryAt=Date.now()+300000;
+      state.message='Vigilancia PvE aplazada ('+kind+', '+phase+'); continúo las demás tareas.';
+      try { log(state.message,'warn'); save(); } catch {}
+      return false;
+    }
   }
   function pveTick() {
     function deferDungeon(message,uncertain=false) {
@@ -131,7 +142,7 @@
     }
     const definitions={expedition:{mod:'location',bar:'#cooldown_bar_expedition',points:'#expeditionpoints_value',label:'expedición'},dungeon:{mod:'dungeon',bar:'#cooldown_bar_dungeon',points:'#dungeonpoints_value',label:'mazmorra'}};
     const choices=[];
-    if (BUILD_CONFIG.modules.expedition && BUILD_CONFIG.expedition) choices.push('expedition');
+    if (BUILD_CONFIG.modules.expedition && BUILD_CONFIG.expedition && Date.now()>=(state.expeditionRouteRetryAt||0)) choices.push('expedition');
     if (BUILD_CONFIG.modules.dungeon && BUILD_CONFIG.dungeon && !state.dungeonCombatUnknown && Date.now()>=(state.dungeonRouteRetryAt||0)) choices.push('dungeon');
     if (!choices.length) { if (state.pveTarget==='dungeon') { state.pveTarget=null; save(); } return false; }
     const ready=key=>{const d=definitions[key],bar=document.querySelector(d.bar),text=document.querySelector(d.points)?.textContent.trim() || '',match=text.match(/^(\d+)(?:\s*\/\s*\d+)?$/),points=match ? Number(match[1]) : NaN;return Number.isSafeInteger(points)&&points>0&&cooldownSeconds(bar?.textContent)===0&&visible(bar?.querySelector('a'));};
@@ -188,7 +199,10 @@
         });
         if (country) { navigation(country,'Volviendo al territorio para encontrar la zona PvE.'); return true; }
       }
-      state.pveTarget=null; state.lastPveAt=Date.now(); state.message='La ruta de la zona elegida no aparece o no se puede comprobar; no atacaré.'; log(state.message,'warn'); save(); return true;
+      state.pveTarget=null; state.lastPveAt=Date.now();
+      if (selected==='dungeon') state.dungeonRouteRetryAt=Date.now()+300000;
+      else state.expeditionRouteRetryAt=Date.now()+300000;
+      state.message='Ruta de '+(selected==='dungeon'?'mazmorra':'expedición')+' no verificable; aplazada cinco minutos. Las demás tareas continúan.'; log(state.message,'warn'); save(); return false;
     }
     if (selected==='expedition' && (mod!=='location' || !inConfiguredArea)) {
       navigation(areaLink,'Abriendo '+area.name+' para la expedición elegida.'); return true;
