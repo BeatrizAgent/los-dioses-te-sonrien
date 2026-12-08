@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.104';
+export const EXTENSION_VERSION = '0.12.105';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 

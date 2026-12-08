@@ -239,6 +239,8 @@ const DASHBOARD_STYLE = String.raw`
     padding: 8px 0;
   }
   .switch-row + .switch-row { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+  .module-icon { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; color: #e0bc79; background: rgba(212,175,106,.09); border: 1px solid rgba(212,175,106,.16); border-radius: 10px; }
+  .switch-text { flex: 1; min-width: 0; }
   .switch-text b { display: block; font-size: 12.5px; font-weight: 600; color: #f3efe6; }
   .switch-text small { display: block; font-size: 11px; color: #8e98a8; line-height: 1.4; margin-top: 2px; }
 
@@ -249,6 +251,7 @@ const DASHBOARD_STYLE = String.raw`
     flex-shrink: 0;
   }
   .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch input:focus-visible + .slider { outline: 2px solid #e8c682; outline-offset: 3px; }
   .slider {
     position: absolute;
     inset: 0;

@@ -94,10 +94,11 @@
     return el;
   }
 
-  function makeSwitch(checked, onChange) {
+  function makeSwitch(checked, onChange, title) {
     const label = makeEl('label', 'switch');
     const input = document.createElement('input');
     input.type = 'checkbox';
+    input.setAttribute('aria-label', title);
     input.checked = Boolean(checked);
     input.addEventListener('change', () => onChange(input.checked));
     const slider = makeEl('span', 'slider');
@@ -105,12 +106,18 @@
     return label;
   }
 
-  function makeSwitchRow(title, desc, checked, onChange) {
+  function makeSwitchRow(title, desc, checked, onChange, iconId = '') {
     const row = makeEl('div', 'switch-row');
+    if (iconId) {
+      const icon = makeEl('span', 'module-icon');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.append(navIcon(iconId));
+      row.append(icon);
+    }
     const textWrap = makeEl('div', 'switch-text');
     textWrap.append(makeEl('b', '', title));
     if (desc) textWrap.append(makeEl('small', '', desc));
-    row.append(textWrap, makeSwitch(checked, onChange));
+    row.append(textWrap, makeSwitch(checked, onChange, title));
     return row;
   }
 
@@ -266,7 +273,7 @@
         brand.append(bgImg);
       }
       const seal = makeEl('div', 'brand-seal');
-      const sealUrl = extAssetUrl('assets/emblem-seal.png');
+      const sealUrl = extAssetUrl('assets/emblem-arena-v2.png');
       if (sealUrl) {
         const sImg = document.createElement('img');
         sImg.src = sealUrl;
@@ -390,6 +397,7 @@
         ctrlHead.append(ctrlText, toggleBotBtn);
         ctrlCard.append(ctrlHead);
 
+        const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado' };
         for (const [key, title, desc] of MODULE_META) {
           ctrlCard.append(makeSwitchRow(title, desc, draft.modules[key] === true, val => {
             draft.modules[key] = val;
@@ -397,7 +405,7 @@
               draft.modules.healing = true;
             }
             render();
-          }));
+          }, moduleIcons[key]));
         }
 
         const logCard = makeEl('div', 'card');
