@@ -1235,13 +1235,25 @@
     if (document.visibilityState === 'visible' && ownerActive) { combatTick(); renderStatus(); }
   });
   let panelTick=0;
+  function runtimeErrorLocation(error) {
+    // Solo nombres conocidos: nunca guardar mensaje, URL, cuenta ni pila completa.
+    const stack=typeof error?.stack==='string' ? error.stack : '';
+    const known=['safeRepairTick','repairTick','safeSmeltingTick','smeltingTick','foodMarketTick','npcFoodTick','goldTick','packageFoodTick','healTick','auctionTick','questTick','pveTick','pveStallTick','checkTurmaParticipation','templePrayTick','templeEndPrayerTick','combatTick'];
+    const lines=stack.split('\n');
+    for (const line of lines) {
+      const match=line.match(/(?:^\s*at\s+|^)([A-Za-z][A-Za-z0-9_]*)\s*(?:@|\s*\()/);
+      if (match && known.includes(match[1])) return match[1];
+    }
+    return '';
+  }
   captureRivals(); renderStatus(); setTimeout(combatTick, 250); setInterval(() => {
     let failed=false;
     try {combatTick();} catch (error) {
       failed=true;
       if (ownerActive && state.running && Date.now()-(state.lastRuntimeErrorLogAt||0)>=60000) {
         state.lastRuntimeErrorLogAt=Date.now();const kind=/^[A-Za-z]+Error$/.test(error?.name || '') ? error.name : 'Error';
-        state.message='Error interno ('+kind+'); comprobando recuperación.';log(state.message,'warn');try {save();} catch {}
+        const where=runtimeErrorLocation(error);
+        state.message='Error interno ('+kind+(where ? ', '+where : '')+'); comprobando recuperación.';log(state.message,'warn');try {save();} catch {}
       }
     }
     stallRecoveryTick(failed);

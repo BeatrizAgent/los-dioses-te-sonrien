@@ -602,7 +602,9 @@
   }
   function repairBlock(message) {
     if(state.repairTx){state.repairTx.blocked=true;state.repairTx.problem=message;}
-    if (repairAcknowledge(true)) { state.message='Reparación aplazada: '+message+' Pieza verificada en su ranura; continúo con las demás tareas.';log(state.message,'warn');save();return; }
+    let acknowledged=false;
+    try { acknowledged=repairAcknowledge(true); } catch { /* Mantener la pieza protegida si la lectura falla. */ }
+    if (acknowledged) { state.message='Reparación aplazada: '+message+' Pieza verificada en su ranura; continúo con las demás tareas.';log(state.message,'warn');save();return; }
     state.message='Reparación sin confirmar: '+message+' Pauso las demás tareas hasta recuperar la pieza.'; log(state.message,'warn'); save();
   }
   function repairRestore(message) { state.repairTx.stage='restore';state.repairTx.reason=message;state.repairTx.at=Date.now();save();return true; }
@@ -857,7 +859,16 @@
     return fail('Etapa de reparación desconocida.');
   }
   function safeRepairTick() {
-    try { return repairTick(); } catch { repairBlock('Error interno; ubicación de la pieza sin confirmar.'); return true; }
+    try { return repairTick(); } catch (error) {
+      const kind=/^[A-Za-z]+Error$/.test(error?.name || '') ? error.name : 'Error';
+      if (!state.repairTx) {
+        state.repairNextAt=Date.now()+300000;
+        state.message='Reparación aplazada por '+kind+' antes de mover ninguna pieza.';
+        log(state.message,'warn');save();return false;
+      }
+      const stage=/^[A-Za-z]+$/.test(state.repairTx.stage || '') ? state.repairTx.stage : 'desconocida';
+      repairBlock('Error interno ('+kind+', etapa '+stage+'); ubicación de la pieza sin confirmar.');return true;
+    }
   }
   const AUCTION_TEAM_BOTS = ['cassiusferox','cassianvesper','huginnrr','prefectacilius','carrazerafan','fancarrazera','curioumbrius'];
   const AUCTION_MERC_QUERIES = ['Antonius','Lucius'];

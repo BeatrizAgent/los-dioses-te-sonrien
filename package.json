@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "pnpm build:userscript && astro build",
+    "build": "pnpm build:userscript && pnpm build:extension && astro build",
     "build:userscript": "node scripts/build-userscript.mjs",
+    "build:extension": "node scripts/build-extension.mjs",
     "test": "node --test tests/*.test.mjs",
     "preview": "astro preview"
   },

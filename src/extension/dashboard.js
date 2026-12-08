@@ -1,0 +1,936 @@
+// Dashboard UX estilo shadcn montado perezosamente en Shadow DOM (solo en modo extensión).
+(() => {
+  const ASSET_BASE = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/';
+  const EXT_API = typeof browser !== 'undefined' ? browser : typeof chrome !== 'undefined' ? chrome : null;
+
+  function extAssetUrl(relPath) {
+    try {
+      return EXT_API?.runtime?.getURL ? EXT_API.runtime.getURL(relPath) : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function extVersionLabel() {
+    try {
+      return EXT_API?.runtime?.getManifest?.()?.version || '0.12.102';
+    } catch {
+      return '0.12.102';
+    }
+  }
+
+  const MODULE_META = [
+    ['arenaCircus', 'Arena y Circo Turma', 'Combates PvP individuales y por equipos según historial.'],
+    ['missions', 'Misiones', 'Acepta, reinicia y cobra tareas compatibles en el Panteón.'],
+    ['healing', 'Curación y recogida', 'Cura al 40 % de vida y recoge utilizables de paquetes al baúl I.'],
+    ['foodMarket', 'Comprar comida en alianza', 'Compra alimento en el mercado de alianza cuando falta comida. Requiere curación.'],
+    ['expedition', 'Expedición PvE', 'Ataca el enemigo elegido en la región y zona configuradas.'],
+    ['dungeon', 'Mazmorra PvE', 'Avanza en la mazmorra elegida con reinicio tras límite de derrotas.'],
+    ['guildGold', 'Paquetes de oro', 'Compra objetos nivel 1 (>100.000) y los anuncia en alianza.'],
+    ['smelting', 'Fundición', 'Funde equipo verde/azul en baúl II. Requiere Crazy Addon.'],
+    ['repair', 'Refinar equipo', 'Repara piezas al 50 % o menos usando baúl III. Requiere Crazy Addon.'],
+    ['auction', 'Subastas x5', 'Vigila cierre x5 y puja Antonius/Lucius o comida según tus topes.'],
+  ];
+
+  const TABS = [
+    { id: 'resumen', icon: '◈', label: 'Resumen', desc: 'Estado en vivo, cooldowns, actividad e interruptores rápidos.' },
+    { id: 'pve', icon: '⚔', label: 'Combate y PvE', desc: 'Configura Arena, Circo Turma, Expedición y Mazmorra por nivel.' },
+    { id: 'mercado', icon: '⚖', label: 'Curación y Mercado', desc: 'Curación, paquetes de oro y exclusión de vendedores.' },
+    { id: 'forja', icon: '⚒', label: 'Subastas y Forja', desc: 'Reglas de subastas x5, prioridad de fundición y refinamiento.' },
+    { id: 'eventos', icon: '✦', label: 'Eventos', desc: 'Microeventos y anuncios oficiales leídos del foro de Gladiatus.' },
+    { id: 'rivales', icon: '⚑', label: 'Rivales', desc: 'Rendimiento histórico frente a rivales observados en Circo.' },
+    { id: 'sistema', icon: '⚙', label: 'Extensión y Red', desc: 'Reglas de navegador, telemetría IA local y respaldo JSON.' },
+  ];
+
+  // Iconos propios, trazados en SVG para mantener nitidez y un estilo uniforme.
+  const NAV_PATHS = {
+    resumen: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    pve: 'M5 3l14 14 M19 3L5 17 M4 14l6 6 M14 20l6-6 M3 3l3 1-2 2z M21 3l-3 1 2 2z',
+    mercado: 'M12 3v18 M4 7h16 M6 7l-3 6h6L6 7z M18 7l-3 6h6l-3-6z M7 21h10',
+    forja: 'M4 20h16 M6 17h12l-2-4H8z M7 4l4 4-2 2-4-4z M11 8l7 7 M15 4l3-1 3 3-3 3-3-1-2 2',
+    eventos: 'M4 5h16v16H4z M8 3v4 M16 3v4 M4 10h16 M8 14h2 M14 14h2 M8 17h2',
+    rivales: 'M5 21V4 M5 4c5-3 9 3 14 0v9c-5 3-9-3-14 0',
+    sistema: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
+  };
+
+  function navIcon(id) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'nav-ico');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', NAV_PATHS[id] || NAV_PATHS.resumen);
+    svg.append(path);
+    return svg;
+  }
+
+  let hostEl = null;
+  let activeTab = 'resumen';
+  let draft = null;
+  let initialSnapshot = '';
+  let draftSellersText = '';
+  let initialSellersText = '';
+  let netPrefs = { autoReload5xx: true, blockAds: false, blockChat: false };
+  let statusBanner = null;
+  let onEscHandler = null;
+  let eventsState = { loading: false, error: '', data: null };
+
+  function cloneDraft() {
+    draft = toInputConfig(BUILD_CONFIG, EXT_CATALOG);
+    draftSellersText = Array.isArray(state.blockedMarketSellers) ? state.blockedMarketSellers.join('\n') : '';
+    initialSnapshot = JSON.stringify(draft);
+    initialSellersText = draftSellersText;
+    statusBanner = null;
+  }
+
+  function hasUnsavedChanges() {
+    return JSON.stringify(draft) !== initialSnapshot || draftSellersText !== initialSellersText;
+  }
+
+  function makeEl(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  function makeSwitch(checked, onChange) {
+    const label = makeEl('label', 'switch');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = Boolean(checked);
+    input.addEventListener('change', () => onChange(input.checked));
+    const slider = makeEl('span', 'slider');
+    label.append(input, slider);
+    return label;
+  }
+
+  function makeSwitchRow(title, desc, checked, onChange) {
+    const row = makeEl('div', 'switch-row');
+    const textWrap = makeEl('div', 'switch-text');
+    textWrap.append(makeEl('b', '', title));
+    if (desc) textWrap.append(makeEl('small', '', desc));
+    row.append(textWrap, makeSwitch(checked, onChange));
+    return row;
+  }
+
+  function loadNetPrefs() {
+    if (!EXT_API?.runtime?.sendMessage) return Promise.resolve();
+    return new Promise(resolve => {
+      try {
+        EXT_API.runtime.sendMessage({ type: 'getNetPrefs' }, resp => {
+          if (resp?.ok && resp.prefs) netPrefs = { ...netPrefs, ...resp.prefs };
+          resolve();
+        });
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  function saveNetPrefs(next) {
+    netPrefs = { ...netPrefs, ...next };
+    try {
+      EXT_API?.runtime?.sendMessage?.({ type: 'setNetPrefs', prefs: netPrefs }, () => {});
+    } catch {}
+  }
+
+  function syncRegionTargets(region) {
+    draft.campaignRegion = region;
+    const areas = eligibleExpeditions(EXT_CATALOG, draft.playerLevel, region);
+    if (areas.length && !areas.some(a => a.id === draft.expeditionAreaId)) {
+      draft.expeditionAreaId = areas[0].id;
+      draft.expeditionEnemyId = areas[0].enemies[0]?.id || '';
+    }
+    const dungeons = eligibleDungeons(EXT_CATALOG, draft.playerLevel, region);
+    if (dungeons.length && !dungeons.some(d => d.id === draft.dungeonId)) {
+      draft.dungeonId = dungeons[0].id;
+    }
+  }
+
+  function validateDraftPreview() {
+    try {
+      return { ok: true, config: normalizeExtConfig(draft, EXT_CATALOG) };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Configuración no válida.' };
+    }
+  }
+
+  function closeDashboard() {
+    if (onEscHandler) {
+      window.removeEventListener('keydown', onEscHandler);
+      onEscHandler = null;
+    }
+    hostEl?.remove();
+    hostEl = null;
+  }
+
+  function applyDraftAndSave(rerenderFn) {
+    const check = validateDraftPreview();
+    if (!check.ok) {
+      statusBanner = { kind: 'error', text: check.error };
+      rerenderFn();
+      return;
+    }
+    try {
+      const storageKey = extConfigStorageKey(host, accountName);
+      applyHotConfig(BUILD_CONFIG, state, draft, EXT_CATALOG, localStorage, storageKey, log);
+      state.blockedMarketSellers = [...new Set(draftSellersText.split(/\r?\n/).map(s => s.trim()).filter(Boolean))];
+      save();
+      initialSnapshot = JSON.stringify(toInputConfig(BUILD_CONFIG, EXT_CATALOG));
+      initialSellersText = draftSellersText;
+      if (typeof window.__GLADIBOT_SYNC_PANEL__ === 'function') window.__GLADIBOT_SYNC_PANEL__();
+      statusBanner = { kind: 'ok', text: 'Configuración aplicada en vivo y guardada para ' + accountName + '.' };
+      rerenderFn();
+    } catch (err) {
+      statusBanner = { kind: 'error', text: err?.message || 'No se pudo aplicar la configuración.' };
+      rerenderFn();
+    }
+  }
+
+  function openDashboard() {
+    if (hostEl) {
+      closeDashboard();
+      return;
+    }
+    cloneDraft();
+    hostEl = document.createElement('div');
+    hostEl.id = 'gladibot-dashboard-host';
+    const sRoot = hostEl.attachShadow({ mode: 'open' });
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove', 'pointerup', 'mousedown', 'mouseup', 'click']) {
+      sRoot.addEventListener(type, e => e.stopPropagation());
+    }
+
+    const style = document.createElement('style');
+    style.textContent = DASHBOARD_STYLE;
+    const backdrop = makeEl('div', 'backdrop');
+    backdrop.addEventListener('click', e => {
+      if (e.target === backdrop) closeDashboard();
+    });
+    const dialog = makeEl('div', 'dialog');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', 'Dashboard de configuración');
+    backdrop.append(dialog);
+    sRoot.append(style, backdrop);
+    document.body.append(hostEl);
+
+    onEscHandler = e => {
+      if (e.key === 'Escape') closeDashboard();
+    };
+    window.addEventListener('keydown', onEscHandler);
+
+    async function ensureEventsLoaded(force = false) {
+      if (!window.__GLADIBOT_EVENTS__ || eventsState.loading) return;
+      if (!force && !eventsState.data) {
+        const cached = window.__GLADIBOT_EVENTS__.readCachedEvents();
+        if (cached) {
+          eventsState = { loading: false, error: '', data: cached };
+          if (hostEl && activeTab === 'eventos') render();
+          return;
+        }
+      }
+      eventsState = { ...eventsState, loading: true, error: '' };
+      if (hostEl && activeTab === 'eventos') render();
+      try {
+        const data = await window.__GLADIBOT_EVENTS__.fetchForumEvents(force);
+        eventsState = {
+          loading: false,
+          error: data.events?.length || data.threads?.length ? '' : 'No se pudieron leer eventos del foro (revisa permisos o conexión).',
+          data,
+        };
+      } catch {
+        eventsState = { loading: false, error: 'Error al consultar el foro oficial.', data: eventsState.data };
+      }
+      if (hostEl && activeTab === 'eventos') render();
+    }
+
+    function render() {
+      dialog.replaceChildren();
+      const liveLevel = readLiveCharacterLevel(document, draft.playerLevel);
+      const hpText = (document.querySelector('#header_values_hp_percent')?.textContent || '—').trim();
+      const goldVal = typeof goldBalance === 'function' ? goldBalance() : null;
+      const stats = typeof sessionStats === 'function' ? sessionStats() : { wins: 0, losses: 0, combatGold: 0, missionGold: 0 };
+      const versionStr = extVersionLabel();
+
+      // Sidebar
+      const sidebar = makeEl('aside', 'sidebar');
+      const brand = makeEl('div', 'brand');
+      const heroUrl = extAssetUrl('assets/dashboard-hero.png');
+      if (heroUrl) {
+        const bgImg = document.createElement('img');
+        bgImg.className = 'brand-hero-bg';
+        bgImg.src = heroUrl;
+        bgImg.alt = '';
+        bgImg.onerror = () => bgImg.remove();
+        brand.append(bgImg);
+      }
+      const seal = makeEl('div', 'brand-seal');
+      const sealUrl = extAssetUrl('assets/emblem-seal.png');
+      if (sealUrl) {
+        const sImg = document.createElement('img');
+        sImg.src = sealUrl;
+        sImg.alt = 'Los Dioses';
+        sImg.onerror = () => { sImg.remove(); seal.textContent = '✳'; };
+        seal.append(sImg);
+      } else {
+        seal.textContent = '✳';
+      }
+      const brandText = makeEl('div', 'brand-text');
+      brandText.append(
+        makeEl('div', 'brand-name', 'Los Dioses Te Sonríen'),
+        makeEl('div', 'brand-meta', `Extensión PC · v${versionStr}`)
+      );
+      brand.append(seal, brandText);
+
+      const charPill = makeEl('div', 'char-pill');
+      const charRow = makeEl('div', 'char-row');
+      charRow.append(
+        makeEl('span', 'char-name', accountName || 'Sin identificar'),
+        makeEl('span', 'badge ' + (captcha() ? 'warn' : state.running ? 'on' : ''), captcha() ? 'CAPTCHA' : state.running ? 'Activo' : 'Pausado')
+      );
+      charPill.append(charRow, makeEl('div', 'char-sub', `${host.split('.')[0]} · Nv ${liveLevel} · HP ${hpText}`));
+
+      const nav = makeEl('nav', 'nav');
+      nav.setAttribute('aria-label', 'Secciones de configuración');
+      for (const tab of TABS) {
+        const b = makeEl('button', 'nav-btn' + (activeTab === tab.id ? ' active' : ''));
+        b.type = 'button';
+        if (activeTab === tab.id) b.setAttribute('aria-current', 'page');
+        b.append(navIcon(tab.id), makeEl('span', '', tab.label));
+        b.onclick = () => {
+          activeTab = tab.id;
+          render();
+          if (tab.id === 'eventos' && !eventsState.data && !eventsState.loading) {
+            void ensureEventsLoaded(false);
+          }
+        };
+        nav.append(b);
+      }
+
+      const foot = makeEl('div', 'sidebar-foot', 'Sin rubíes ni reducción de tiempo. Los cambios se aplican en caliente sin recargar el bot.');
+      sidebar.append(brand, charPill, nav, foot);
+
+      // Main pane
+      const main = makeEl('section', 'main');
+      const tabInfo = TABS.find(t => t.id === activeTab) || TABS[0];
+      const mainHead = makeEl('header', 'main-head');
+      const headText = makeEl('div');
+      headText.append(makeEl('div', 'main-title', tabInfo.label), makeEl('div', 'main-desc', tabInfo.desc));
+      const closeBtn = makeEl('button', 'close-btn', '×');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Cerrar dashboard');
+      closeBtn.onclick = closeDashboard;
+      mainHead.append(headText, closeBtn);
+
+      const scroll = makeEl('div', 'scroll');
+
+      if (statusBanner) {
+        scroll.append(makeEl('div', 'alert ' + statusBanner.kind, statusBanner.text));
+      } else {
+        const previewCheck = validateDraftPreview();
+        if (!previewCheck.ok) {
+          scroll.append(makeEl('div', 'alert error', previewCheck.error));
+        }
+      }
+
+      if (activeTab === 'resumen') {
+        const welcome = makeEl('div', 'welcome');
+        const bannerUrl = extAssetUrl('assets/arena-banner-v2.png');
+        if (bannerUrl) {
+          const art = document.createElement('img');
+          art.className = 'welcome-art'; art.src = bannerUrl; art.alt = '';
+          art.onerror = () => art.remove(); welcome.append(art);
+        }
+        const welcomeCopy = makeEl('div', 'welcome-copy');
+        welcomeCopy.append(makeEl('div', 'welcome-eyebrow', 'CENTRO DE MANDO'), makeEl('div', 'welcome-title', 'Tu gladiador, de un vistazo'), makeEl('div', 'welcome-sub', 'Consulta el estado y ajusta tus módulos desde un solo lugar.'));
+        welcome.append(welcomeCopy); scroll.append(welcome);
+        const kpis = makeEl('div', 'kpi-grid');
+        const totalGold = (stats.combatGold || 0) + (stats.missionGold || 0);
+        const kpiData = [
+          ['Estado del bot', state.running ? 'Ejecutando' : 'Pausado', state.message || 'Listo'],
+          ['Oro actual', goldVal != null ? goldVal.toLocaleString('es-ES') : '—', 'Saldo en personaje'],
+          ['Sesión', `${stats.wins}V / ${stats.losses}D`, `${totalGold.toLocaleString('es-ES')} oro ganado`],
+          ['Puntos PvE', `${(document.querySelector('#expeditionpoints_value')?.textContent || '—').trim()} Exp`, `${(document.querySelector('#dungeonpoints_value')?.textContent || '—').trim()} Maz`],
+        ];
+        for (const [label, val, sub] of kpiData) {
+          const k = makeEl('div', 'kpi');
+          k.append(makeEl('div', 'kpi-label', label), makeEl('div', 'kpi-val', val), makeEl('div', 'kpi-sub', sub));
+          kpis.append(k);
+        }
+
+        const cdCard = makeEl('div', 'card');
+        cdCard.append(makeEl('div', 'card-title', 'Tiempos y colas en vivo'));
+        const cdStrip = makeEl('div', 'cd-strip');
+        const cdSelectors = [
+          ['Arena', '#cooldown_bar_arena'],
+          ['Circo Turma', '#cooldown_bar_ct'],
+          ['Expedición', '#cooldown_bar_expedition'],
+          ['Mazmorra', '#cooldown_bar_dungeon'],
+        ];
+        for (const [label, sel] of cdSelectors) {
+          const pill = makeEl('div', 'cd-pill');
+          const txt = (document.querySelector(sel)?.textContent || 'No disponible').trim();
+          pill.append(makeEl('small', '', label), makeEl('b', '', txt));
+          cdStrip.append(pill);
+        }
+        cdCard.append(cdStrip);
+
+        const ctrlCard = makeEl('div', 'card');
+        const ctrlHead = makeEl('div', 'card-head');
+        const ctrlText = makeEl('div');
+        ctrlText.append(makeEl('div', 'card-title', 'Control rápido de módulos'), makeEl('div', 'card-sub', 'Inicia o pausa el bot y activa sus módulos principales.'));
+        const toggleBotBtn = makeEl('button', 'btn ' + (state.running ? '' : 'primary'), state.running ? 'Detener bot' : 'Activar bot');
+        toggleBotBtn.type = 'button';
+        toggleBotBtn.onclick = () => {
+          const panelToggle = document.querySelector('#axel-evento-panel')?.shadowRoot?.querySelector('.toggle');
+          if (panelToggle) panelToggle.click();
+          render();
+        };
+        ctrlHead.append(ctrlText, toggleBotBtn);
+        ctrlCard.append(ctrlHead);
+
+        for (const [key, title, desc] of MODULE_META) {
+          ctrlCard.append(makeSwitchRow(title, desc, draft.modules[key] === true, val => {
+            draft.modules[key] = val;
+            if (key === 'foodMarket' && val && !draft.modules.healing) {
+              draft.modules.healing = true;
+            }
+            render();
+          }));
+        }
+
+        const logCard = makeEl('div', 'card');
+        logCard.append(makeEl('div', 'card-title', 'Actividad reciente'));
+        const recentLogs = Array.isArray(state.logs) ? state.logs.slice(0, 6) : [];
+        if (recentLogs.length) {
+          const lList = makeEl('div', 'log-list');
+          for (const item of recentLogs) {
+            const row = makeEl('div', 'log-row');
+            const tStr = new Date(item.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+            row.append(makeEl('span', 'log-time', tStr), makeEl('span', 'log-msg', item.message));
+            lList.append(row);
+          }
+          logCard.append(lList);
+        } else {
+          logCard.append(makeEl('p', 'muted', 'Todavía no hay actividad registrada en esta sesión.'));
+        }
+
+        scroll.append(kpis, cdCard, ctrlCard, logCard);
+      } else if (activeTab === 'pve') {
+        const pvpCard = makeEl('div', 'card');
+        pvpCard.append(makeEl('div', 'card-title', 'Combate PvP y Misiones'));
+        pvpCard.append(makeSwitchRow('Activar módulo Arena / Circo', 'Habilita el bloque de combates contra jugadores.', draft.modules.arenaCircus, val => {
+          draft.modules.arenaCircus = val;
+          if (val && !draft.pvp.arena && !draft.pvp.turma) draft.pvp = { arena: true, turma: true };
+          render();
+        }));
+        if (draft.modules.arenaCircus) {
+          pvpCard.append(makeSwitchRow('Arena Provinciarum', 'Combates individuales.', draft.pvp.arena, val => {
+            draft.pvp.arena = val;
+            render();
+          }));
+          pvpCard.append(makeSwitchRow('Circo Turma Provinciarum', 'Combates en equipo con comprobación de participación.', draft.pvp.turma, val => {
+            draft.pvp.turma = val;
+            render();
+          }));
+        }
+        pvpCard.append(makeSwitchRow('Misiones del Panteón', 'Gestiona misiones durante las esperas.', draft.modules.missions, val => {
+          draft.modules.missions = val;
+          render();
+        }));
+
+        const levelCard = makeEl('div', 'card');
+        levelCard.append(makeEl('div', 'card-title', 'Nivel y Región PvE compartida'));
+        const fGrid = makeEl('div', 'field-grid');
+
+        const lvlField = makeEl('div', 'field');
+        lvlField.append(makeEl('label', '', 'Nivel de catálogo (1–104)'));
+        const lvlRow = makeEl('div', 'inline-row');
+        const lvlInput = makeEl('input', 'input');
+        lvlInput.type = 'number';
+        lvlInput.min = '1';
+        lvlInput.max = '104';
+        lvlInput.style.width = '90px';
+        lvlInput.value = String(draft.playerLevel);
+        lvlInput.onchange = () => {
+          const v = Number(lvlInput.value);
+          if (Number.isInteger(v) && v >= 1 && v <= 104) {
+            draft.playerLevel = v;
+            syncRegionTargets(draft.campaignRegion);
+          }
+          render();
+        };
+        const syncLvlBtn = makeEl('button', 'btn', `Usar nivel real (${liveLevel})`);
+        syncLvlBtn.type = 'button';
+        syncLvlBtn.onclick = () => {
+          draft.playerLevel = liveLevel;
+          syncRegionTargets(draft.campaignRegion);
+          render();
+        };
+        lvlRow.append(lvlInput, syncLvlBtn);
+        lvlField.append(lvlRow);
+
+        const regField = makeEl('div', 'field');
+        regField.append(makeEl('label', '', 'Región PvE (expedición y mazmorra)'));
+        const regSel = makeEl('select', 'select');
+        for (const r of EXT_CATALOG.scope.regions) {
+          const opt = document.createElement('option');
+          opt.value = r;
+          opt.textContent = r;
+          if (r === draft.campaignRegion) opt.selected = true;
+          regSel.append(opt);
+        }
+        regSel.onchange = () => {
+          syncRegionTargets(regSel.value);
+          render();
+        };
+        regField.append(regSel);
+        fGrid.append(lvlField, regField);
+        levelCard.append(fGrid);
+
+        // Expedición
+        const expCard = makeEl('div', 'card');
+        expCard.append(makeSwitchRow('Expedición', 'Ataca automáticamente la posición elegida.', draft.modules.expedition, val => {
+          draft.modules.expedition = val;
+          syncRegionTargets(draft.campaignRegion);
+          render();
+        }));
+        const areas = eligibleExpeditions(EXT_CATALOG, draft.playerLevel, draft.campaignRegion);
+        if (areas.length) {
+          const areaSel = makeEl('select', 'select');
+          for (const a of areas) {
+            const opt = document.createElement('option');
+            opt.value = a.id;
+            opt.textContent = `${a.name} (acceso Nv ${a.entryLevel})`;
+            if (a.id === draft.expeditionAreaId) opt.selected = true;
+            areaSel.append(opt);
+          }
+          areaSel.onchange = () => {
+            draft.expeditionAreaId = areaSel.value;
+            const picked = areas.find(a => a.id === areaSel.value) || areas[0];
+            draft.expeditionEnemyId = picked.enemies[0]?.id || '';
+            render();
+          };
+          expCard.append(areaSel);
+
+          const chosenArea = areas.find(a => a.id === draft.expeditionAreaId) || areas[0];
+          const gallery = makeEl('div', 'gallery');
+          for (const enemy of chosenArea.enemies) {
+            const btn = makeEl('button', 'pick-card' + (enemy.id === draft.expeditionEnemyId ? ' selected' : ''));
+            btn.type = 'button';
+            const tw = makeEl('div', 'thumb-wrap');
+            if (enemy.image) {
+              const img = document.createElement('img');
+              img.src = ASSET_BASE + enemy.image;
+              img.alt = enemy.name;
+              img.loading = 'lazy';
+              tw.append(img);
+            }
+            tw.append(makeEl('span', 'thumb-pos', '#' + enemy.position));
+            if (enemy.boss) tw.append(makeEl('span', 'thumb-boss', 'Jefe'));
+            btn.append(tw, makeEl('div', 'pick-title', enemy.name), makeEl('div', 'pick-meta', `Nv ${enemy.levelMin}–${enemy.levelMax}`));
+            btn.onclick = () => {
+              draft.expeditionAreaId = chosenArea.id;
+              draft.expeditionEnemyId = enemy.id;
+              render();
+            };
+            gallery.append(btn);
+          }
+          expCard.append(gallery);
+        } else {
+          expCard.append(makeEl('p', 'muted', 'No hay zonas desbloqueadas en esta región para el nivel seleccionado.'));
+        }
+
+        // Mazmorra
+        const dungCard = makeEl('div', 'card');
+        dungCard.append(makeSwitchRow('Mazmorra', 'Sigue la ruta hacia el jefe y reinicia tras derrotas consecutivas.', draft.modules.dungeon, val => {
+          draft.modules.dungeon = val;
+          syncRegionTargets(draft.campaignRegion);
+          render();
+        }));
+        const dungeons = eligibleDungeons(EXT_CATALOG, draft.playerLevel, draft.campaignRegion);
+        if (dungeons.length) {
+          const lossField = makeEl('div', 'field');
+          lossField.append(makeEl('label', '', 'Derrotas seguidas antes de reiniciar (1–10)'));
+          const lossInput = makeEl('input', 'input');
+          lossInput.type = 'number';
+          lossInput.min = '1';
+          lossInput.max = '10';
+          lossInput.style.width = '110px';
+          lossInput.value = String(draft.dungeonLossLimit ?? 3);
+          lossInput.onchange = () => {
+            draft.dungeonLossLimit = Number(lossInput.value);
+            render();
+          };
+          lossField.append(lossInput);
+          dungCard.append(lossField);
+
+          const dGrid = makeEl('div', 'dungeon-grid');
+          for (const d of dungeons) {
+            const btn = makeEl('button', 'pick-card d-card' + (d.id === draft.dungeonId ? ' selected' : ''));
+            btn.type = 'button';
+            const tw = makeEl('div', 'd-thumb');
+            if (d.image) {
+              const img = document.createElement('img');
+              img.src = ASSET_BASE + d.image;
+              img.alt = d.boss;
+              img.loading = 'lazy';
+              tw.append(img);
+            }
+            const info = makeEl('div');
+            const diffLabel = d.difficulty === 'advanced' ? 'Avanzada' : 'Normal';
+            info.append(
+              makeEl('div', 'pick-title', `${d.name} · ${d.boss}`),
+              makeEl('div', 'pick-meta', `${diffLabel} · Nv ${d.entryLevel}+ (${d.levelMin}–${d.levelMax})`)
+            );
+            btn.append(tw, info);
+            btn.onclick = () => {
+              draft.dungeonId = d.id;
+              render();
+            };
+            dGrid.append(btn);
+          }
+          dungCard.append(dGrid);
+        } else {
+          dungCard.append(makeEl('p', 'muted', 'No hay mazmorras desbloqueadas en esta región para ese nivel.'));
+        }
+
+        scroll.append(pvpCard, levelCard, expCard, dungCard);
+      } else if (activeTab === 'mercado') {
+        const healCard = makeEl('div', 'card');
+        healCard.append(makeEl('div', 'card-title', 'Curación y Oro de alianza'));
+        healCard.append(makeSwitchRow('Curación y recogida', 'Usa comida al 40 % o menos y mueve utilizables desde paquetes.', draft.modules.healing, val => {
+          draft.modules.healing = val;
+          if (!val) draft.modules.foodMarket = false;
+          render();
+        }));
+        healCard.append(makeSwitchRow('Comprar comida en la alianza', 'Compra hasta 3 alimentos asequibles si falta comida (necesita curación).', draft.modules.foodMarket, val => {
+          draft.modules.foodMarket = val;
+          if (val) draft.modules.healing = true;
+          render();
+        }));
+        healCard.append(makeSwitchRow('Paquetes de oro de alianza', 'Compra objetos nivel 1 por >100.000 de oro y los anuncia 24 h.', draft.modules.guildGold, val => {
+          draft.modules.guildGold = val;
+          render();
+        }));
+
+        const sellerCard = makeEl('div', 'card');
+        sellerCard.append(makeEl('div', 'card-title', 'Exclusiones de mercado'));
+        sellerCard.append(makeSwitchRow('Perfil huggin', 'Excluye automáticamente a FanCarrazera, PrefectAcilius, CarrazeraFan, CurioUmbrius y CassianVesper.', draft.marketProfile === 'huggin', val => {
+          draft.marketProfile = val ? 'huggin' : '';
+          render();
+        }));
+        const sField = makeEl('div', 'field');
+        sField.append(makeEl('label', '', 'Vendedores excluidos manuales (uno por línea)'));
+        const ta = makeEl('textarea', 'textarea');
+        ta.value = draftSellersText;
+        ta.placeholder = 'NombreExacto1\nNombreExacto2';
+        ta.oninput = () => {
+          draftSellersText = ta.value;
+        };
+        sField.append(ta);
+        sellerCard.append(sField);
+
+        scroll.append(healCard, sellerCard);
+      } else if (activeTab === 'forja') {
+        const aucCard = makeEl('div', 'card');
+        aucCard.append(makeSwitchRow('Subastas x5', 'Memoriza cierre x5 y puja sin sobrepujar al equipo.', draft.modules.auction, val => {
+          draft.modules.auction = val;
+          render();
+        }));
+        if (draft.modules.auction) {
+          aucCard.append(makeSwitchRow('Pujar Antonius / Lucius', 'Equipo para gladiadores y mercenarios.', draft.auction.antoniusLucius, val => {
+            draft.auction.antoniusLucius = val;
+            render();
+          }));
+          aucCard.append(makeSwitchRow('Pujar comida / utilizables', 'Compra comida y utilizables hasta el límite fijado.', draft.auction.usableFood, val => {
+            draft.auction.usableFood = val;
+            render();
+          }));
+          const aGrid = makeEl('div', 'field-grid');
+          const f1 = makeEl('div', 'field');
+          f1.append(makeEl('label', '', 'Reserva mínima de oro'));
+          const i1 = makeEl('input', 'input');
+          i1.type = 'number';
+          i1.min = '0';
+          i1.step = '5000';
+          i1.value = String(draft.auction.goldReserve ?? 50000);
+          i1.onchange = () => { draft.auction.goldReserve = Number(i1.value); };
+          f1.append(i1);
+
+          const f2 = makeEl('div', 'field');
+          f2.append(makeEl('label', '', 'Tope comida en paquetes (0 = sin límite)'));
+          const i2 = makeEl('input', 'input');
+          i2.type = 'number';
+          i2.min = '0';
+          i2.max = '100';
+          i2.value = String(draft.auction.packageFoodLimit ?? 20);
+          i2.onchange = () => { draft.auction.packageFoodLimit = Number(i2.value); };
+          f2.append(i2);
+
+          const f3 = makeEl('div', 'field');
+          f3.append(makeEl('label', '', 'Máx. pujas utilizables por ciclo (1–20)'));
+          const i3 = makeEl('input', 'input');
+          i3.type = 'number';
+          i3.min = '1';
+          i3.max = '20';
+          i3.value = String(draft.auction.usableLimit ?? 10);
+          i3.onchange = () => { draft.auction.usableLimit = Number(i3.value); };
+          f3.append(i3);
+
+          aGrid.append(f1, f2, f3);
+          aucCard.append(aGrid);
+        }
+
+        const forgeCard = makeEl('div', 'card');
+        forgeCard.append(makeEl('div', 'card-title', 'Fundición y Reparación (requiere Crazy Addon)'));
+        forgeCard.append(makeSwitchRow('Fundición automática', 'Funde equipo verde/azul en baúl II; protege épicos/bienes de forja.', draft.modules.smelting, val => {
+          draft.modules.smelting = val;
+          render();
+        }));
+        if (draft.modules.smelting) {
+          const pField = makeEl('div', 'field');
+          pField.append(makeEl('label', '', 'Prioridad de fundición'));
+          const pSel = makeEl('select', 'select');
+          for (const [val, label] of [['crystal', 'Cristal'], ['stamina', 'Tintura de la resistencia'], ['green-blue', 'Equipo verde o azul']]) {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = label;
+            if (draft.smeltingPriority === val) opt.selected = true;
+            pSel.append(opt);
+          }
+          pSel.onchange = () => { draft.smeltingPriority = pSel.value; };
+          pField.append(pSel);
+          forgeCard.append(pField);
+        }
+        forgeCard.append(makeSwitchRow('Refinar equipo del personaje', 'Repara piezas al 50 % o menos desde baúl III.', draft.modules.repair, val => {
+          draft.modules.repair = val;
+          render();
+        }));
+
+        scroll.append(aucCard, forgeCard);
+      } else if (activeTab === 'eventos') {
+        const evtHeadCard = makeEl('div', 'card');
+        const eRow = makeEl('div', 'card-head');
+        const eInfo = makeEl('div');
+        const updatedStr = eventsState.data?.at
+          ? 'Actualizado: ' + new Date(eventsState.data.at).toLocaleString('es-ES', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
+          : 'Sin caché local aún';
+        eInfo.append(makeEl('div', 'card-title', 'Microeventos del foro oficial (UTC)'), makeEl('div', 'card-sub', updatedStr));
+        const refreshBtn = makeEl('button', 'btn', eventsState.loading ? 'Consultando...' : '↻ Actualizar foro');
+        refreshBtn.type = 'button';
+        refreshBtn.disabled = eventsState.loading;
+        refreshBtn.onclick = () => void ensureEventsLoaded(true);
+        eRow.append(eInfo, refreshBtn);
+        evtHeadCard.append(eRow);
+        if (eventsState.error) evtHeadCard.append(makeEl('div', 'alert error', eventsState.error));
+        scroll.append(evtHeadCard);
+
+        const now = Date.now();
+        const evts = eventsState.data?.events || [];
+        const activeNow = evts.filter(ev => ev.start <= now && ev.end >= now);
+        const upcoming = evts.filter(ev => ev.start > now).slice(0, 12);
+
+        if (activeNow.length) {
+          const liveCard = makeEl('div', 'card');
+          liveCard.append(makeEl('div', 'card-title', 'Activos ahora'));
+          for (const ev of activeNow) {
+            const ec = makeEl('div', 'event-card live');
+            const top = makeEl('div', 'event-top');
+            top.append(
+              makeEl('span', 'event-dates', `${new Date(ev.start).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} → ${new Date(ev.end).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`),
+              makeEl('span', 'badge on', ev.serverClass === 'ALL' ? 'Todos los servidores' : ev.serverClass === 'NEW' ? 'Servidores nuevos' : 'Servidores antiguos')
+            );
+            const ul = makeEl('ul', 'event-bonuses');
+            for (const b of ev.bonuses) ul.append(makeEl('li', '', '• ' + b));
+            ec.append(top, ul);
+            liveCard.append(ec);
+          }
+          scroll.append(liveCard);
+        }
+
+        const upCard = makeEl('div', 'card');
+        upCard.append(makeEl('div', 'card-title', 'Próximos microeventos'));
+        if (upcoming.length) {
+          for (const ev of upcoming) {
+            const ec = makeEl('div', 'event-card');
+            const top = makeEl('div', 'event-top');
+            top.append(
+              makeEl('span', 'event-dates', `${new Date(ev.start).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} → ${new Date(ev.end).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`),
+              makeEl('span', 'badge gold', ev.serverClass === 'ALL' ? 'Todos' : ev.serverClass === 'NEW' ? 'Nuevos' : 'Antiguos')
+            );
+            const ul = makeEl('ul', 'event-bonuses');
+            for (const b of ev.bonuses) ul.append(makeEl('li', '', '• ' + b));
+            ec.append(top, ul);
+            upCard.append(ec);
+          }
+        } else {
+          upCard.append(makeEl('p', 'muted', eventsState.loading ? 'Leyendo hilo de microeventos...' : 'No hay próximos microeventos listados.'));
+        }
+        scroll.append(upCard);
+
+        const threads = eventsState.data?.threads || [];
+        if (threads.length) {
+          const newsCard = makeEl('div', 'card');
+          newsCard.append(makeEl('div', 'card-title', 'Últimos anuncios del foro'));
+          const lList = makeEl('div', 'link-list');
+          for (const th of threads.slice(0, 6)) {
+            const a = makeEl('a', 'link-item', th.title);
+            a.href = th.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.append(makeEl('span', '', '↗'));
+            lList.append(a);
+          }
+          newsCard.append(lList);
+          scroll.append(newsCard);
+        }
+      } else if (activeTab === 'rivales') {
+        const rivCard = makeEl('div', 'card');
+        const rHead = makeEl('div', 'card-head');
+        const rText = makeEl('div');
+        rText.append(
+          makeEl('div', 'card-title', 'Historial de rivales en Circo'),
+          makeEl('div', 'card-sub', `${state.records?.length || 0} combates registrados en este navegador.`)
+        );
+        const expBtn = makeEl('button', 'btn', 'Exportar historial JSON');
+        expBtn.type = 'button';
+        expBtn.disabled = !state.records?.length;
+        expBtn.onclick = () => {
+          const blob = new Blob([JSON.stringify({ version: 1, records: state.records || [] }, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `historial-rivales-${accountName || 'bot'}.json`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+        rHead.append(rText, expBtn);
+        rivCard.append(rHead);
+
+        const items = typeof rivals === 'function' ? rivals() : [];
+        if (items.length && typeof rivalIndex !== 'undefined') {
+          rivalIndex.sync(state.records || []);
+          for (const r of items) {
+            const c = rivalIndex.combat(r);
+            const total = c.wins + c.losses;
+            const wr = total ? Math.round((c.wins / total) * 100) : null;
+            const row = makeEl('div', 'rival-row');
+            const left = makeEl('div');
+            left.append(makeEl('div', 'rival-name', r.name), makeEl('div', 'rival-meta', `Nivel ${r.rivalLevel} · ${r.server}`));
+            const right = makeEl('div', 'rival-stats');
+            right.append(
+              makeEl('span', 'badge ' + (wr != null && wr >= 60 ? 'on' : wr != null && wr < 40 ? 'warn' : ''), total ? `${c.wins}V / ${c.losses}D (${wr}%)` : 'Sin datos')
+            );
+            if (c.damage != null) right.append(makeEl('span', 'badge gold', `Daño ~${Math.round(c.damage)}`));
+            row.append(left, right);
+            rivCard.append(row);
+          }
+        } else {
+          rivCard.append(makeEl('p', 'muted', 'Abre Circo Turma o Circo Provinciarum en el juego para capturar la lista actual de rivales.'));
+        }
+        scroll.append(rivCard);
+      } else {
+        const netCard = makeEl('div', 'card');
+        netCard.append(makeEl('div', 'card-title', 'Navegador y Red (servicio de extensión)'));
+        netCard.append(makeSwitchRow('Auto-recarga en errores 5xx / 404', 'Recarga la pestaña si Gameforge devuelve error de servidor.', netPrefs.autoReload5xx, val => {
+          saveNetPrefs({ autoReload5xx: val });
+          render();
+        }));
+        netCard.append(makeSwitchRow('Bloquear anuncios de Gameforge', 'Bloquea ads-delivery.gameforge.com para aligerar páginas.', netPrefs.blockAds, val => {
+          saveNetPrefs({ blockAds: val });
+          render();
+        }));
+        netCard.append(makeSwitchRow('Bloquear chat del juego', 'Desactiva el socket de chat para cuentas automatizadas.', netPrefs.blockChat, val => {
+          saveNetPrefs({ blockChat: val });
+          render();
+        }));
+
+        const rcCard = makeEl('div', 'card');
+        rcCard.append(makeEl('div', 'card-title', 'Control remoto y Telemetría IA'));
+        rcCard.append(makeSwitchRow('Enlazar con gestor-sesiones (127.0.0.1:47631)', 'Envía telemetría local y permite a la IA configurar y controlar el bot desde el chat.', draft.remoteControl, val => {
+          draft.remoteControl = val;
+          render();
+        }));
+
+        const ioCard = makeEl('div', 'card');
+        ioCard.append(makeEl('div', 'card-title', 'Respaldo e importación de configuración'));
+        ioCard.append(makeEl('p', 'muted', 'La Taberna y el chat IA están deshabilitados en la extensión PC. Puedes exportar, importar o restaurar los ajustes de este personaje.'));
+        const btnRow = makeEl('div', 'inline-row');
+        const expBtn = makeEl('button', 'btn', 'Descargar JSON');
+        expBtn.type = 'button';
+        expBtn.onclick = () => {
+          const blob = new Blob([JSON.stringify(toInputConfig(draft, EXT_CATALOG), null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `gladibot-${host.split('.')[0]}-${accountName || 'config'}.json`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = '.json,application/json';
+        fileInput.style.display = 'none';
+        fileInput.onchange = async () => {
+          const file = fileInput.files?.[0];
+          if (!file) return;
+          try {
+            const parsed = JSON.parse(await file.text());
+            const merged = mergeConfigPatch(draft, parsed, EXT_CATALOG);
+            normalizeExtConfig(merged, EXT_CATALOG);
+            draft = merged;
+            statusBanner = { kind: 'ok', text: 'JSON importado al borrador. Pulsa "Guardar y aplicar" para activarlo.' };
+          } catch (err) {
+            statusBanner = { kind: 'error', text: 'JSON no válido: ' + (err?.message || 'revisa el formato') };
+          }
+          render();
+        };
+        const impBtn = makeEl('button', 'btn', 'Importar JSON');
+        impBtn.type = 'button';
+        impBtn.onclick = () => fileInput.click();
+
+        const resetDefBtn = makeEl('button', 'btn danger', 'Restaurar por defecto');
+        resetDefBtn.type = 'button';
+        resetDefBtn.onclick = () => {
+          draft = toInputConfig(DEFAULT_CONFIG, EXT_CATALOG);
+          draft.playerLevel = liveLevel;
+          syncRegionTargets(draft.campaignRegion);
+          statusBanner = { kind: 'ok', text: 'Borrador restaurado a valores por defecto. Pulsa "Guardar y aplicar" para confirmarlo.' };
+          render();
+        };
+        btnRow.append(expBtn, impBtn, fileInput, resetDefBtn);
+        ioCard.append(btnRow);
+
+        scroll.append(netCard, rcCard, ioCard);
+      }
+
+      const footer = makeEl('footer', 'footer');
+      const footNote = makeEl('div', 'footer-note', 'Datos aislados por servidor y personaje.');
+      if (hasUnsavedChanges()) {
+        footNote.append(makeEl('span', 'badge warn', 'Cambios sin guardar'));
+      }
+      const fActions = makeEl('div', 'footer-actions');
+      const cancelBtn = makeEl('button', 'btn', 'Cerrar');
+      cancelBtn.type = 'button';
+      cancelBtn.onclick = closeDashboard;
+      const saveBtn = makeEl('button', 'btn primary', 'Guardar y aplicar');
+      saveBtn.type = 'button';
+      saveBtn.onclick = () => applyDraftAndSave(render);
+      fActions.append(cancelBtn, saveBtn);
+      footer.append(footNote, fActions);
+
+      main.append(mainHead, scroll);
+      dialog.append(sidebar, main, footer);
+    }
+
+    render();
+    void loadNetPrefs().then(() => {
+      if (hostEl && activeTab === 'sistema') render();
+    });
+  }
+
+  window.__GLADIBOT_OPEN_DASHBOARD__ = openDashboard;
+})();

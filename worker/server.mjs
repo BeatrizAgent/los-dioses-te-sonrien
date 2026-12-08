@@ -8,7 +8,7 @@ const catalog = JSON.parse(await readFile('src/data/catalog.json', 'utf8'));
 const names = ['00-bootstrap.js','10-core-and-missions.js','20-healing.js','30-guild-market.js','40-popup-and-pve.js','50-combat-and-arena.js','60-panel-theme.js','60-panel.js'];
 const fragments = await Promise.all(names.map(name => readFile(`src/bot/${name}`, 'utf8')));
 const handler = createHandler(catalog, fragments);
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.xpi': 'application/x-xpinstall', '.zip': 'application/zip', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon' };
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');

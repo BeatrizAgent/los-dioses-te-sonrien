@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Los Dioses Te Sonríen</title>
+    <style>
+      :root {
+        --bg: #0e1014;
+        --card: #161920;
+        --border: rgba(255, 255, 255, 0.1);
+        --gold: #d4af6a;
+        --gold-dim: rgba(212, 175, 106, 0.18);
+        --text: #f3efe6;
+        --muted: #9aa3b2;
+        --ok: #34d399;
+        --warn: #fbbf24;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        width: 340px;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+        padding: 14px;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      .head img { width: 34px; height: 34px; border-radius: 50%; }
+      .title { font-size: 14px; font-weight: 700; color: var(--text); }
+      .sub { font-size: 11px; color: var(--muted); }
+      .badge {
+        margin-left: auto;
+        font-size: 10px;
+        font-weight: 700;
+        color: var(--gold);
+        background: var(--gold-dim);
+        border: 1px solid rgba(212, 175, 106, 0.35);
+        padding: 3px 7px;
+        border-radius: 999px;
+      }
+      .card {
+        margin-top: 12px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 11px 12px;
+      }
+      .card h2 {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--gold);
+        margin-bottom: 8px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 0;
+      }
+      .row + .row { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+      .label b { display: block; font-size: 12px; font-weight: 600; }
+      .label small { display: block; font-size: 11px; color: var(--muted); }
+      input[type="checkbox"] {
+        width: 17px;
+        height: 17px;
+        accent-color: var(--gold);
+        cursor: pointer;
+      }
+      .perm-box {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .perm-status { font-size: 12px; color: var(--muted); }
+      .perm-status.ok { color: var(--ok); }
+      .perm-status.warn { color: var(--warn); }
+      .btn {
+        width: 100%;
+        border: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font: 600 12px/1.2 inherit;
+        cursor: pointer;
+        text-align: center;
+        text-decoration: none;
+        display: inline-block;
+      }
+      .btn.primary {
+        background: var(--gold);
+        border-color: var(--gold);
+        color: #19140e;
+      }
+      .btn:hover { filter: brightness(1.08); }
+      .hint {
+        margin-top: 10px;
+        font-size: 11px;
+        color: var(--muted);
+        text-align: center;
+      }
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <header class="head">
+      <img src="icons/icon-48.png" alt="Los Dioses Te Sonríen" />
+      <div>
+        <div class="title">Los Dioses Te Sonríen</div>
+        <div class="sub">Extensión PC · Configuración in-game</div>
+      </div>
+      <span class="badge" id="ext-version">v0.12.100</span>
+    </header>
+
+    <section class="card perm-box">
+      <h2>Acceso a Gladiatus</h2>
+      <p class="perm-status" id="perm-status">Comprobando permisos...</p>
+      <button type="button" class="btn primary hidden" id="grant-perm">Activar permiso en Gladiatus</button>
+    </section>
+
+    <section class="card">
+      <h2>Red y estabilidad</h2>
+      <label class="row">
+        <span class="label"><b>Auto-recarga 5xx / 404</b><small>Recupera pestañas caídas tras 20 s</small></span>
+        <input type="checkbox" id="pref-reload" checked />
+      </label>
+      <label class="row">
+        <span class="label"><b>Bloquear anuncios</b><small>Evita ads-delivery.gameforge.com</small></span>
+        <input type="checkbox" id="pref-ads" />
+      </label>
+      <label class="row">
+        <span class="label"><b>Bloquear chat del juego</b><small>Aligera bots sin uso de chat</small></span>
+        <input type="checkbox" id="pref-chat" />
+      </label>
+    </section>
+
+    <section class="card">
+      <a class="btn" href="https://gladibot.yampi.eu/los-dioses-te-sonrien/" target="_blank" rel="noopener">Abrir web del proyecto ↗</a>
+      <p class="hint">Entra en Gladiatus y pulsa <b>Dashboard</b> en el panel del bot para configurar módulos y objetivos.</p>
+    </section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

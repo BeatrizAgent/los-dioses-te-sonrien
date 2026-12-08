@@ -1,9 +1,12 @@
 ---
+import { existsSync } from 'node:fs';
 import catalog from '../data/catalog.json';
 import bootstrap from '../bot/00-bootstrap.js?raw';
+import { EXTENSION_VERSION } from '../lib/build-extension.mjs';
 const base = import.meta.env.BASE_URL;
 const releaseVersion = bootstrap.match(/^\/\/\s*@version\s+(\S+)/m)?.[1];
 if (!releaseVersion) throw new Error('No se encontró la versión del userscript.');
+const hasSignedXpi = existsSync(new URL('../../public/extension/los-dioses-te-sonrien.xpi', import.meta.url));
 const expeditionCount = catalog.expeditions.reduce((sum, area) => sum + area.enemies.length, 0);
 const dungeonCount = catalog.dungeons.length;
 ---
@@ -191,6 +194,29 @@ const dungeonCount = catalog.dungeons.length;
 
       <section class="install-section wrap" id="instalacion" aria-labelledby="install-title">
         <div class="section-head install-head"><div><p class="overline"><span class="rule"></span> INSTALACIÓN</p><h2 id="install-title">Del archivo<br /><i>al navegador.</i></h2></div><p>El bot principal admite mundos españoles y s35-pt con interfaz española; s35-pt sigue pendiente de validación instalada.</p></div>
+        <article class="install-route ext-install-card" id="extension-pc">
+          <span class="platform-label">NUEVO · EXTENSIÓN PC (FIREFOX + CHROME DEV) · v{EXTENSION_VERSION}</span>
+          <h3>Extensión con Dashboard in-game</h3>
+          <p>Usa exactamente el mismo motor del bot, pero con <b>configuración en vivo dentro del juego</b> mediante un Dashboard completo, bloqueo opcional de anuncios/chat y auto-recarga ante errores 5xx/404. No requiere volver al generador web cada vez que cambias de zona o módulo.</p>
+          <div class="ext-install-actions">
+            {hasSignedXpi ? (
+              <a class="download-link" style="color:#fff9ed" href={`${base}extension/los-dioses-te-sonrien.xpi`}>Instalar extensión Firefox (.xpi) <span aria-hidden="true">↗</span></a>
+            ) : (
+              <a class="download-link" style="color:#fff9ed" href={`${base}extension/los-dioses-te-sonrien-firefox.zip`} download="los-dioses-te-sonrien-firefox.zip">Descargar extensión Firefox (pruebas .zip) <span aria-hidden="true">↓</span></a>
+            )}
+            <a class="download-link ext-chrome-link" style="color:#fff9ed" href={`${base}extension/los-dioses-te-sonrien-chrome.zip`} download="los-dioses-te-sonrien-chrome.zip">Descargar extensión Chrome (descomprimida .zip) <span aria-hidden="true">↓</span></a>
+          </div>
+          <ol>
+            {hasSignedXpi ? (
+              <li>En <b>Firefox</b>, pulsa <b>Instalar extensión Firefox (.xpi)</b> y acepta el aviso del navegador. Las actualizaciones llegan solas desde esta web.</li>
+            ) : (
+              <li>En <b>Firefox</b> (modo pruebas antes de firma AMO): descarga el <code>.zip</code> de Firefox, abre <code>about:debugging#/runtime/this-firefox</code>, pulsa <b>Cargar complemento temporal</b> y selecciona el <code>manifest.json</code> (o el <code>.zip</code>).</li>
+            )}
+            <li>En <b>Chrome</b> (desarrollo local): descomprime el <code>.zip</code> de Chrome, abre <code>chrome://extensions</code>, activa <b>Modo de desarrollador</b> y pulsa <b>Cargar descomprimida</b>.</li>
+            <li>Entra en Gladiatus, abre <b>Visión general</b> y pulsa <b>⚙ Configurar</b> en el panel del bot.</li>
+          </ol>
+          <p class="install-note">Para móvil o uso tradicional sigue disponible abajo el generador de userscript para <b>Violentmonkey</b>.</p>
+        </article>
         <div class="install-columns">
           <article class="install-route"><span class="platform-label">01 · PC / MAC</span><h3>Chrome o Firefox</h3><ol><li>Instala <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noreferrer">Violentmonkey</a> desde la tienda oficial de tu navegador.</li><li>Vuelve al configurador, marca los módulos y pulsa <b>Generar userscript</b>.</li><li>En Chrome, abre el panel de Violentmonkey y arrastra allí el archivo <code>.user.js</code>. En Firefox, arrastra el archivo al área de pestañas y pulsa <b>Track external edits</b> para instalarlo.</li><li>Entra en Gladiatus y recarga. Revisa el nombre y la versión en el gestor.</li></ol><p class="install-note">Si ya tienes Axelbot instalado desde el Gist, desactiva la copia antigua antes de activar esta.</p></article>
           <article class="install-route"><span class="platform-label">02 · ANDROID</span><h3>Firefox + Violentmonkey</h3><ol><li>Instala <a href="https://addons.mozilla.org/firefox/addon/violentmonkey/" target="_blank" rel="noreferrer">Firefox para Android y su complemento Violentmonkey</a>.</li><li>Abre esta web en Firefox, selecciona módulos y descarga el archivo generado.</li><li>Abre el panel de Violentmonkey, pulsa <b>+</b> → <b>Install from file</b> y elige el archivo de Descargas.</li><li>Entra en Gladiatus y recarga la pestaña para ver el panel.</li></ol><p class="install-note">Mantén el juego en primer plano: Android puede suspender pestañas y no se ha validado el funcionamiento en un móvil real.</p></article>
@@ -265,6 +291,7 @@ const dungeonCount = catalog.dungeons.length;
   .icon-arena{background-position:0% 0%}.icon-missions{background-position:33.333% 0%}.icon-healing{background-position:66.666% 0%}.icon-expedition{background-position:100% 0%}
   .icon-dungeon{background-position:0% 100%}.icon-gold{background-position:33.333% 100%}.icon-smelting{background-position:66.666% 100%}.icon-repair{background-position:100% 100%}
   .checkmark{width:21px;height:21px}.module-row:focus-within{outline:3px solid #a12d20;outline-offset:2px}
+  .ext-install-card{margin-bottom:20px;border-top:4px solid var(--gold)}.ext-install-card>p{font-size:12px;color:var(--ink-soft);margin:0 0 14px;line-height:1.55}.ext-install-actions{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}.ext-install-actions .download-link{margin-top:0}.ext-chrome-link{background:var(--ink)}.ext-chrome-link:hover{background:#181613}
   /* Mobile-first PvE visual selectors */
   .gallery-hint{margin:10px 0 6px;font-size:12px;font-weight:700;color:#6e563f;letter-spacing:.01em}
   .monster-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 10px}
