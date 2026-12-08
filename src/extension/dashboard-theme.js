@@ -477,4 +477,25 @@ const DASHBOARD_STYLE = String.raw`
     .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .dungeon-grid, .field-grid { grid-template-columns: 1fr; }
   }
+  .nav-art { display:block; width:27px; height:27px; flex-basis:27px; background-size:400% 200%; background-repeat:no-repeat; border-radius:7px; }
+  .module-art { background-size:400% 200%; background-repeat:no-repeat; flex-basis:42px; width:42px; height:42px; }
+  /* Interfaz serena y jerarquía clara, con acentos cálidos. */
+  .dialog { background:#151615; border-radius:20px; border-color:#ffffff20; box-shadow:0 30px 90px #000b; }
+  .sidebar { background:#171817; border-color:#ffffff12; padding:18px 14px; }
+  .brand { background:#20211f; border-color:#ffffff12; border-radius:14px; }
+  .brand-hero-bg { opacity:.2; }
+  .char-pill, .kpi, .card { background:#20211f; border-color:#ffffff12; border-radius:14px; }
+  .nav-btn { border-radius:10px; min-height:40px; color:#bdbfb9; }
+  .nav-btn.active { color:#f2ede1; background:#ffffff12; border-color:#ffffff12; }
+  .main { background:#151615; }
+  .main-head { background:#151615; padding:18px 22px; }
+  .main-title { font-size:17px; letter-spacing:-.025em; }
+  .scroll { padding:20px 22px 26px; }
+  .welcome { min-height:155px; border-radius:16px; border-color:#ffffff18; background:#191816; }
+  .welcome::after { background:linear-gradient(90deg,#121210f5 0%,#121210c7 42%,#12121012 100%); }
+  .welcome-copy { max-width:65%; padding:22px; }
+  .welcome-title { font-size:21px; letter-spacing:-.03em; }
+  .kpi { padding:14px; }.kpi-val { font-size:18px; }
+  .card { padding:16px; }.switch-row { padding:10px 0; }
+  @media(max-width:640px) { .scroll { padding:14px; }.main-head { padding:14px; }.welcome { min-height:130px; }.welcome-copy { max-width:75%; padding:16px; }.welcome-title { font-size:18px; } }
 `;

@@ -54,6 +54,16 @@
   };
 
   function navIcon(id) {
+    const index = ['resumen', 'pve', 'mercado', 'forja', 'eventos', 'rivales', 'sistema'].indexOf(id);
+    const spriteUrl = extAssetUrl('assets/navigation-icons-2026.png');
+    if (index >= 0 && spriteUrl) {
+      const art = document.createElement('span');
+      art.className = 'nav-ico nav-art';
+      art.setAttribute('aria-hidden', 'true');
+      art.style.backgroundImage = 'url("' + spriteUrl + '")';
+      art.style.backgroundPosition = (index % 4 * 100 / 3) + '% ' + (index < 4 ? '0%' : '100%');
+      return art;
+    }
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
@@ -108,7 +118,16 @@
 
   function makeSwitchRow(title, desc, checked, onChange, iconId = '') {
     const row = makeEl('div', 'switch-row');
-    if (iconId) {
+    const iconNames = [ /arena|circo|combate/i, /misiones/i, /curaci[oó]n|comida/i, /expedici[oó]n/i, /mazmorra/i, /oro/i, /fundici[oó]n|forja/i, /refinar|repar/i ];
+    const iconIndex = iconNames.findIndex(pattern => pattern.test(title));
+    const spriteUrl = extAssetUrl('assets/module-icons-2026.png');
+    if (iconIndex >= 0 && spriteUrl) {
+      const icon = makeEl('span', 'module-icon module-art');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.style.backgroundImage = 'url("' + spriteUrl + '")';
+      icon.style.backgroundPosition = (iconIndex % 4 * 100 / 3) + '% ' + (iconIndex < 4 ? '0%' : '100%');
+      row.append(icon);
+    } else if (iconId) {
       const icon = makeEl('span', 'module-icon');
       icon.setAttribute('aria-hidden', 'true');
       icon.append(navIcon(iconId));
@@ -263,7 +282,7 @@
       // Sidebar
       const sidebar = makeEl('aside', 'sidebar');
       const brand = makeEl('div', 'brand');
-      const heroUrl = extAssetUrl('assets/dashboard-hero.png');
+      const heroUrl = extAssetUrl('assets/gladiator-command-2026.png');
       if (heroUrl) {
         const bgImg = document.createElement('img');
         bgImg.className = 'brand-hero-bg';
@@ -343,7 +362,7 @@
 
       if (activeTab === 'resumen') {
         const welcome = makeEl('div', 'welcome');
-        const bannerUrl = extAssetUrl('assets/arena-banner-v2.png');
+        const bannerUrl = extAssetUrl('assets/gladiator-command-2026.png');
         if (bannerUrl) {
           const art = document.createElement('img');
           art.className = 'welcome-art'; art.src = bannerUrl; art.alt = '';
