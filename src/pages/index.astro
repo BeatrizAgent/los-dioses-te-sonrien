@@ -53,9 +53,10 @@ const dungeonCount = catalog.dungeons.length;
           <p class="overline"><span class="rule"></span> TU ASISTENTE PARA GLADIATUS</p>
           <h1 id="builder-title">Prepara tu <i>gladiador.</i></h1>
           <p>Elige tus módulos y genera tu script en unos segundos.</p>
+          <img class="builder-art" src={`${base}images/gladiator-command-2026.png`} alt="Casco y escudo de gladiador en bronce" loading="lazy" />
         </div>
 
-        <form id="bot-form" class="forge-form" style={`--module-icons: url("${base}images/module-icons.png")`}>
+        <form id="bot-form" class="forge-form" style={`--module-icons: url("${base}images/module-icons-2026.png")`}>
           <div class="form-topline"><span>CONFIGURACIÓN DE GENERACIÓN</span><span>EXCLUSIVO ALIANZA OLD_SCHOOL [TOXIC]</span></div>
           <label class="level-field" for="alliance-member"><span><b>Nombre del personaje</b><small>Solo miembros de la alianza OLD_SCHOOL [TOXIC]</small></span><input id="alliance-member" name="allianceMember" type="text" placeholder="Ej. CassiusFerox" autocomplete="username" required /></label>
           <label class="level-field" for="player-level"><span><b>Nivel de personaje</b><small>1–104 · requisito de acceso</small></span><input id="player-level" name="playerLevel" type="number" min="1" max="104" value="20" required /></label>
@@ -134,7 +135,7 @@ const dungeonCount = catalog.dungeons.length;
           <div class="hero-proof"><b>{expeditionCount}</b><span>enemigos de expedición<br />en 22 zonas</span><b>{dungeonCount}</b><span>mazmorras<br />hasta acceso 102</span></div>
         </div>
         <figure class="hero-illustration">
-          <img src={`${base}images/arena-chibi.png`} alt="Un pequeño gladiador y su búho en la arena romana" />
+          <img src={`${base}images/gladiator-command-2026.png`} alt="Casco y escudo de gladiador en bronce sobre mármol oscuro" />
           <figcaption><span>✦</span> Tu aventura empieza aquí <span>✦</span></figcaption>
         </figure>
       </section>
@@ -343,4 +344,11 @@ const dungeonCount = catalog.dungeons.length;
     .install-url-actions{display:flex;flex-wrap:wrap;gap:8px}.install-url-actions button,.install-url-actions a{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
   }
 
+  /* Sistema visual contemporáneo para el configurador y el arte editorial. */
+  .builder-art{display:block;width:100%;max-width:430px;margin-top:30px;aspect-ratio:1.55;object-fit:cover;border-radius:20px;box-shadow:0 16px 40px #27221e25}
+  .forge-form{border:1px solid #dedbd4;border-radius:20px;background:#fff;box-shadow:0 20px 60px #27221e14}
+  .module-row{border-radius:12px;border-color:#ebe9e4}.module-row:hover{background:#f6f5f2}.module-glyph{border-radius:12px}
+  .level-field input,.target-fields select,.campaign-region select{border:1px solid #d5d4ce;border-radius:9px;background:#fafaf8}
+  .hero-illustration{padding:0;transform:none;border:0;border-radius:20px;overflow:hidden;background:#171716;box-shadow:0 18px 48px #201c1830}.hero-illustration:before{display:none}.hero-illustration img{border:0;border-radius:20px;aspect-ratio:1.35}.hero-illustration figcaption{bottom:0;left:0;width:100%;border:0;background:linear-gradient(transparent,#141312df);text-align:left;padding:30px 20px 18px;color:#fff}
+  @media(max-width:640px){.builder-art{max-width:none;aspect-ratio:1.9;margin-top:18px}.forge-form{border-radius:16px}}
 </style>
