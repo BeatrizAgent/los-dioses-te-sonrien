@@ -187,8 +187,10 @@
   }
   function navigation(link, purpose) {
     if (!visible(link) || captcha() || !verified()) return false;
-    if (Date.now() - (state.lastNavigationAt || 0) < 1500) return false;
-    state.lastNavigationAt = Date.now(); state.message = purpose; save(); link.click(); return true;
+    const now = Date.now();
+    if (state.lastNavigationAt > now + 5000) state.lastNavigationAt = 0;
+    if (now - (state.lastNavigationAt || 0) < 1200) return false;
+    state.lastNavigationAt = now; state.message = purpose; save(); link.click(); return true;
   }
   function renewIdentity() {
     let identity;

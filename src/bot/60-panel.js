@@ -115,6 +115,98 @@
       ['of Fire', /\bfire\b|\bfuego\b/i],
       ['of Earth', /\bearth\b|\btierra\b/i],
     ];
+    function resolveCdnImg(raw) {
+      if (!raw || typeof raw !== 'string') return '';
+      const clean = raw.trim().replace(/^url\(["']?|["']?\)$/g, '');
+      if (!clean || /^data:/i.test(clean)) return '';
+      try {
+        const u = new URL(clean, location.href);
+        if (u.protocol === 'https:' && /\.(?:gfcontent\.com|gameforge\.com|gfsrv\.net)$/i.test(u.hostname)) return u.href;
+      } catch {}
+      return '';
+    }
+    function readElementVisual(el) {
+      if (!el) return { img: '', bgPos: '', bgSize: '' };
+      const nodes = [el, el.querySelector('img'), ...el.querySelectorAll('[style*="background"], .ui-draggable, div, span')].filter(Boolean);
+      for (const node of nodes) {
+        if (node.tagName === 'IMG' && node.src) {
+          const img = resolveCdnImg(node.src);
+          if (img) return { img, bgPos: '', bgSize: '' };
+        }
+        let bg = '', bgPos = '', bgSize = '';
+        try {
+          const cs = getComputedStyle(node);
+          bg = cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : (node.style?.backgroundImage || '');
+          bgPos = cs.backgroundPosition || node.style?.backgroundPosition || '';
+          bgSize = cs.backgroundSize && cs.backgroundSize !== 'auto' ? cs.backgroundSize : (node.style?.backgroundSize || '');
+        } catch {
+          bg = node.style?.backgroundImage || '';
+          bgPos = node.style?.backgroundPosition || '';
+          bgSize = node.style?.backgroundSize || '';
+        }
+        const m = /url\(["']?([^"')]+)["']?\)/i.exec(bg || '');
+        if (m) {
+          const img = resolveCdnImg(m[1]);
+          if (img) return { img, bgPos: bgPos && bgPos !== '0% 0%' && bgPos !== '0px 0px' ? bgPos.slice(0, 32) : '', bgSize: bgSize ? bgSize.slice(0, 32) : '' };
+        }
+      }
+      return { img: '', bgPos: '', bgSize: '' };
+    }
+    function readItemQuality(el, tooltipRows) {
+      const cls = el?.className || '';
+      if (/\bitem-i-red\b/i.test(cls)) return '4';
+      if (/\bitem-i-orange\b/i.test(cls)) return '3';
+      if (/\bitem-i-purple\b/i.test(cls)) return '2';
+      if (/\bitem-i-blue\b/i.test(cls)) return '1';
+      if (/\bitem-i-green\b/i.test(cls)) return '0';
+      if (/\bitem-i-white\b/i.test(cls)) return '-1';
+      const dq = el?.getAttribute?.('data-quality');
+      if (['-1', '0', '1', '2', '3', '4'].includes(String(dq))) return String(dq);
+      const color = String(tooltipRows?.[0]?.[1] || el?.style?.color || '').toLowerCase();
+      if (/red|#ff0000|#f87171/.test(color)) return '4';
+      if (/orange|#ff6a00|#ff8000|#fb923c/.test(color)) return '3';
+      if (/purple|#e303e0|#c084fc/.test(color)) return '2';
+      if (/blue|#5159f7|#60a5fa/.test(color)) return '1';
+      if (/lime|green|#00ff00|#4ade80/.test(color)) return '0';
+      return '-1';
+    }
+    function readTooltipDetails(el) {
+      let rows = null;
+      try { rows = JSON.parse(el?.getAttribute?.('data-tooltip') || 'null')?.[0]; } catch {}
+      const titleRow = Array.isArray(rows?.[0]) ? String(rows[0][0] || '') : '';
+      const name = (titleRow || el?.getAttribute?.('title') || el?.dataset?.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const stats = [];
+      if (Array.isArray(rows)) {
+        for (const row of rows.slice(1)) {
+          const textParts = Array.isArray(row)
+            ? row.filter((x, idx) => typeof x === 'string' && !(idx === row.length - 1 && row.length >= 2 && /^(?:#[0-9a-f]{3,8}|white|black|red|green|blue|lime|yellow|orange|purple|gray|grey|silver|gold|rgb\(.+\))$/i.test(x.trim())))
+            : (typeof row === 'string' ? [row] : []);
+          const line = textParts.join(' ').replace(/\s+/g, ' ').trim();
+          if (!line || /^(?:nivel|level|valor|value)\b/i.test(line)) continue;
+          stats.push(line.slice(0, 64));
+          if (stats.length >= 6) break;
+        }
+      }
+      return { rows, name, stats };
+    }
+    function mapStorageTierCols(table) {
+      const headerRow = table?.querySelector('tr');
+      const headers = headerRow ? [...headerRow.cells || []] : [];
+      const tierMap = new Map();
+      let totalCol = -1;
+      for (let i = 1; i < headers.length; i++) {
+        const h = headers[i];
+        const hint = [h.textContent, h.getAttribute('title'), h.getAttribute('data-tooltip'), h.className, h.getAttribute('style'), ...[...h.querySelectorAll('*')].map(n => [n.getAttribute('title'), n.getAttribute('data-tooltip'), n.className, n.getAttribute('style')].join(' '))].join(' ').toLowerCase();
+        if (/\b(?:total|suma|sum)\b/.test(hint)) { totalCol = i; continue; }
+        if (/\b(?:rojo|red)\b|#ff0000/.test(hint)) tierMap.set(i, 5);
+        else if (/\b(?:naranja|orange)\b|#ff6a00|#ff8000/.test(hint)) tierMap.set(i, 4);
+        else if (/\b(?:p[uú]rpura|morad[oa]|lila|purple)\b|#e303e0/.test(hint)) tierMap.set(i, 3);
+        else if (/\b(?:azul|blue)\b|#5159f7/.test(hint)) tierMap.set(i, 2);
+        else if (/\b(?:verde|green|lime)\b|#00ff00/.test(hint)) tierMap.set(i, 1);
+        else if (/\b(?:normal|blanco|com[uú]n|white)\b/.test(hint)) tierMap.set(i, 0);
+      }
+      return { tierMap, totalCol };
+    }
     function captureLocalPassiveTelemetry() {
       let changed = false;
       if (mod === 'packages' && params.get('f') === '7') {
@@ -154,15 +246,44 @@
         }
         if (sub === 'storage') {
           const mats = [];
-          for (const row of document.querySelectorAll('#content table tr')) {
-            const cells = [...row.cells || []];
-            if (cells.length < 2) continue;
-            const name = (cells[0]?.textContent || '').replace(/\s+/g, ' ').trim();
-            if (!name || /^(?:recurso|material|nombre|total)$/i.test(name)) continue;
-            const nums = cells.slice(1).map(c => Number(String(c.textContent || '').replace(/\D/g, ''))).filter(n => Number.isFinite(n));
-            if (!nums.length) continue;
-            const total = nums.reduce((a, b) => a + b, 0);
-            if (total > 0) mats.push({ name: name.slice(0, 50), total, tiers: nums.slice(0, 6) });
+          const seenMats = new Set();
+          for (const table of document.querySelectorAll('#content table')) {
+            const { tierMap, totalCol } = mapStorageTierCols(table);
+            for (const row of table.querySelectorAll('tr')) {
+              const cells = [...row.cells || []];
+              if (cells.length < 2) continue;
+              const name = (cells[0]?.textContent || '').replace(/\s+/g, ' ').trim();
+              if (!name || /^(?:recurso|material|nombre|total)$/i.test(name) || seenMats.has(name.toLowerCase())) continue;
+              const tiers = [0, 0, 0, 0, 0, 0];
+              let parsedAny = false;
+              let fallbackIdx = 0;
+              for (let c = 1; c < cells.length; c++) {
+                if (c === totalCol) continue;
+                const val = Number(String(cells[c]?.textContent || '').replace(/\D/g, ''));
+                if (!Number.isFinite(val)) continue;
+                parsedAny = true;
+                const cellHint = [cells[c].className, cells[c].getAttribute('style'), ...[...cells[c].querySelectorAll('*')].map(n => `${n.className} ${n.getAttribute('style') || ''}`)].join(' ').toLowerCase();
+                let tIdx = tierMap.get(c);
+                if (tIdx === undefined) {
+                  if (/red|#ff0000/.test(cellHint)) tIdx = 5;
+                  else if (/orange|#ff6a00|#ff8000/.test(cellHint)) tIdx = 4;
+                  else if (/purple|#e303e0/.test(cellHint)) tIdx = 3;
+                  else if (/blue|#5159f7/.test(cellHint)) tIdx = 2;
+                  else if (/green|lime|#00ff00/.test(cellHint)) tIdx = 1;
+                  else if (/white/.test(cellHint)) tIdx = 0;
+                  else tIdx = Math.min(5, fallbackIdx);
+                }
+                tiers[tIdx] += val;
+                fallbackIdx++;
+              }
+              if (!parsedAny) continue;
+              const total = tiers.reduce((a, b) => a + b, 0);
+              if (total > 0) {
+                seenMats.add(name.toLowerCase());
+                const vis = readElementVisual(cells[0]);
+                mats.push({ name: name.slice(0, 50), total, tiers, img: vis.img, bgPos: vis.bgPos, bgSize: vis.bgSize });
+              }
+            }
           }
           if (mats.length) {
             state.horreumMaterials = { items: mats.slice(0, 80), at: Date.now() };
@@ -201,36 +322,111 @@
         damage: readText('#char_schaden'),
         hp: readText('#char_leben'),
       };
+      const charBox = document.querySelector('#char');
+      const charRect = (() => { try { return charBox?.getBoundingClientRect?.() || null; } catch { return null; } })();
       const gear = [...document.querySelectorAll('#char .ui-draggable')].slice(0, 20).map(el => {
-        const bg = (() => { try { return getComputedStyle(el).backgroundImage || el.style?.backgroundImage || ''; } catch { return ''; } })();
-        const m = /url\(["']?(https?:\/\/[^"')]+)["']?\)/i.exec(bg);
-        const img = el.querySelector('img')?.src || (m ? m[1] : '');
+        const tip = readTooltipDetails(el);
+        const vis = readElementVisual(el);
+        const quality = readItemQuality(el, tip.rows);
+        const parent = el.closest('[data-container-number]');
+        const slot = parent?.getAttribute('data-container-number') || el.getAttribute('data-container-number') || '';
+        let rect = null;
+        try {
+          if (charRect && charRect.width > 0 && charRect.height > 0) {
+            const r = el.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) {
+              rect = {
+                x: Math.round(((r.left - charRect.left) / charRect.width) * 100),
+                y: Math.round(((r.top - charRect.top) / charRect.height) * 100),
+                w: Math.round((r.width / charRect.width) * 100),
+                h: Math.round((r.height / charRect.height) * 100),
+              };
+            }
+          }
+        } catch {}
         return {
-          name: (el.getAttribute('title') || el.dataset?.name || '').trim().slice(0, 80),
-          quality: el.dataset?.quality || null,
-          level: Number(el.dataset?.level || 0) || null,
+          name: tip.name,
+          quality,
+          level: Number(el.dataset?.level || el.getAttribute('data-level') || 0) || null,
           basis: el.getAttribute('data-basis') || '',
-          img: /^https:\/\/[^"']+\.(?:gfcontent|gameforge)\.com\//i.test(img) ? img : '',
+          slot,
+          img: vis.img,
+          bgPos: vis.bgPos,
+          bgSize: vis.bgSize,
+          stats: tip.stats,
+          rect,
         };
-      }).filter(g => g.name || g.quality || g.img);
-      const mercs = [...document.querySelectorAll('.charmercenary, #avatar a[href*="doll="], #content a[href*="doll="]')].slice(0, 8).map(el => ({
-        label: (el.textContent || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 60),
-        href: (el.getAttribute('href') || '').replace(/([?&]sh=)[^&]+/gi, '$1***'),
-      })).filter(m => m.label);
-      const doll = params.get('doll') || '1';
-      if (/^[2-6]$/.test(doll)) {
-        state.mercSnapshots = state.mercSnapshots || {};
-        state.mercSnapshots[doll] = { doll, label: readText('.playername, #avatar .char_name') || `Mercenario ${doll}`, stats, gear, at: Date.now() };
+      }).filter(g => g.name || g.basis || g.img);
+
+      const detectedDolls = [];
+      for (const tab of document.querySelectorAll('#char .charmercsel, .charmercenary, #avatar a[href*="doll="], #content a[href*="doll="]')) {
+        const pic = tab.querySelector('[class*="doll"]');
+        const picMatch = /\bdoll(\d+)\b/.exec(pic?.className || '');
+        const clickMatch = /selectDoll\(\s*['"]?(\d+)['"]?\s*\)/.exec(tab.getAttribute('onclick') || '');
+        const href = tab.getAttribute('href') || '';
+        const hrefMatch = /[?&]doll=(\d+)/.exec(href);
+        const dollNum = picMatch?.[1] || clickMatch?.[1] || hrefMatch?.[1] || '';
+        if (!/^[1-6]$/.test(dollNum)) continue;
+        const tabLabel = (tab.getAttribute('title') || tab.textContent || tab.querySelector('[title]')?.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        const roleNode = tab.querySelector('.charmercmode, [data-tooltip]');
+        const role = (roleNode?.getAttribute('title') || roleNode?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (!detectedDolls.some(d => d.doll === dollNum)) {
+          detectedDolls.push({ doll: dollNum, label: tabLabel || (dollNum === '1' ? accountName : `Mercenario ${dollNum}`), role, href: href.replace(/([?&]sh=)[^&]+/gi, '$1***') });
+        }
+      }
+
+      const activeTab = document.querySelector('#char .charmercsel.active');
+      const activePic = activeTab?.querySelector('[class*="doll"]');
+      const activeDollMatch = /\bdoll([1-6])\b/.exec(activePic?.className || '');
+      const doll = params.get('doll') || document.querySelector('#plDoll')?.value || activeDollMatch?.[1] || '1';
+      state.dollSnapshots = state.dollSnapshots || {};
+      if (/^[1-6]$/.test(doll)) {
+        const meta = detectedDolls.find(d => d.doll === doll);
+        const label = doll === '1' ? accountName : (meta?.label || readText('.charmercsel.active .charmercname, .playername, #avatar .char_name') || `Mercenario ${doll}`);
+        state.dollSnapshots[doll] = { doll, label, role: meta?.role || '', stats, gear, at: Date.now() };
         try { save(); } catch {}
       }
+
+      const mainSnap = state.dollSnapshots['1'] || { doll: '1', label: accountName, stats, gear };
+      const mergedMercs = [];
+      const seenMercs = new Set();
+      for (const d of detectedDolls) {
+        if (d.doll === '1') continue;
+        seenMercs.add(d.doll);
+        const savedMerc = state.dollSnapshots[d.doll];
+        mergedMercs.push({
+          doll: d.doll,
+          label: savedMerc?.label || d.label || `Mercenario ${d.doll}`,
+          role: savedMerc?.role || d.role || '',
+          href: d.href || `?mod=overview&doll=${d.doll}`,
+          stats: savedMerc?.stats || null,
+          gear: savedMerc?.gear || [],
+          updatedAt: savedMerc?.at || 0,
+        });
+      }
+      for (const [dKey, savedMerc] of Object.entries(state.dollSnapshots)) {
+        if (dKey === '1' || seenMercs.has(dKey)) continue;
+        mergedMercs.push({
+          doll: dKey,
+          label: savedMerc.label || `Mercenario ${dKey}`,
+          role: savedMerc.role || '',
+          href: `?mod=overview&doll=${dKey}`,
+          stats: savedMerc.stats || null,
+          gear: savedMerc.gear || [],
+          updatedAt: savedMerc.at || 0,
+        });
+      }
+      mergedMercs.sort((a, b) => Number(a.doll) - Number(b.doll));
+
       const levelRaw = (document.querySelector('#header_values_level')?.textContent || '').replace(/\D/g, '');
       return {
         botId: remoteCfg.botId,
         character: accountName,
         level: levelRaw ? Number(levelRaw) : null,
-        stats,
-        gear,
-        mercs: [...mercs, ...Object.values(state.mercSnapshots || {}).map(m => ({ label: `${m.label} (doll=${m.doll})`, stats: m.stats, gear: m.gear }))],
+        stats: mainSnap.stats || stats,
+        gear: mainSnap.gear || gear,
+        mercs: mergedMercs,
+        detectedDolls: detectedDolls.map(d => d.doll),
       };
     }
     async function sendOverviewSnapshot(force = false) {
@@ -262,7 +458,30 @@
       const onForge = mod === 'forge' && sub !== 'smeltery' && sub !== 'storage';
       const onSmeltery = mod === 'forge' && sub === 'smeltery';
       const onStorage = mod === 'forge' && sub === 'storage';
-      if ((head === 'packages' && onPackages) || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery) || (head === 'storage' && onStorage)) {
+      const currentDoll = params.get('doll') || document.querySelector('#plDoll')?.value || '1';
+      if (head === 'overview_discover' && mod === 'overview') {
+        const snap = collectOverviewSnapshot();
+        queue.shift();
+        const extraDolls = (snap?.detectedDolls || []).filter(d => /^[2-6]$/.test(d) && d !== currentDoll).map(d => 'doll:' + d);
+        if (extraDolls.length) queue.unshift(...extraDolls, 'doll:1');
+        state.remoteScanQueue = queue;
+        save();
+        if (!queue.length) {
+          void sendOverviewSnapshot(true);
+          void sendRemoteHeartbeat();
+          return false;
+        }
+      } else if (/^doll:[1-6]$/.test(head || '') && mod === 'overview' && currentDoll === head.slice(5)) {
+        collectOverviewSnapshot();
+        queue.shift();
+        state.remoteScanQueue = queue;
+        save();
+        if (!queue.length) {
+          void sendOverviewSnapshot(true);
+          void sendRemoteHeartbeat();
+          return false;
+        }
+      } else if ((head === 'packages' && onPackages) || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery) || (head === 'storage' && onStorage)) {
         queue.shift();
         state.remoteScanQueue = queue;
         save();
@@ -273,13 +492,21 @@
       }
       const next = queue[0];
       const sh = params.get('sh') || (() => { try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href || '', location.href).searchParams.get('sh'); } catch { return ''; } })();
-      if (!sh || Date.now() - (state.lastNavigationAt || 0) < 1800) return true;
+      if (!sh) return true;
+      if (Date.now() - (state.lastNavigationAt || 0) < 1200) { setTimeout(runRemoteScanStep, 600); return true; }
       state.lastNavigationAt = Date.now();
       save();
       if (next === 'packages') location.assign('/game/index.php?mod=packages&sh=' + encodeURIComponent(sh));
       else if (next === 'forge') location.assign('/game/index.php?mod=forge&sh=' + encodeURIComponent(sh));
       else if (next === 'smeltery') location.assign('/game/index.php?mod=forge&submod=smeltery&sh=' + encodeURIComponent(sh));
       else if (next === 'storage') location.assign('/game/index.php?mod=forge&submod=storage&sh=' + encodeURIComponent(sh));
+      else if (next === 'overview_discover') location.assign('/game/index.php?mod=overview&sh=' + encodeURIComponent(sh));
+      else if (/^doll:[1-6]$/.test(next || '')) {
+        const dNum = next.slice(5);
+        const tabBtn = document.querySelector('#char .charmercsel:has(.charmercpic.doll' + dNum + '), #avatar a[href*="doll=' + dNum + '"], #content a[href*="doll=' + dNum + '"]');
+        if (tabBtn && visible(tabBtn)) tabBtn.click();
+        else location.assign('/game/index.php?mod=overview&doll=' + dNum + '&sh=' + encodeURIComponent(sh));
+      }
       return true;
     }
     async function ackRemoteCommand(id, ok, detail) {
@@ -431,6 +658,7 @@
               state.routeCooldownUntil = 0;
               state.pveNavLockUntil = 0;
               state.dungeonCombatUnknown = false;
+              delete state.remoteScanQueue;
               state.message = 'Desatascado por orden remota.';
               log('Desatasco seguro ejecutado desde control remoto.');
               save(); renderStatus(); combatTick();
@@ -449,26 +677,22 @@
               await ackRemoteCommand(cmd.id, true, 'Enviado a rezar al Inframundo (~1 h).');
             }
           } else if (cmd.action === 'snapshot') {
-            if (mod === 'overview') {
-              const ok = await sendOverviewSnapshot(true);
-              await ackRemoteCommand(cmd.id, ok, ok ? 'Volcado de datos enviado.' : 'No se pudo enviar el volcado.');
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
             } else {
               state.remoteSnapshotRequested = true;
+              state.remoteScanQueue = ['overview_discover'];
               save();
-              const ov = document.querySelector('#mainmenu a[href*="mod=overview"]');
-              if (ov && navigation(ov, 'Abriendo Visión general para volcado de datos.')) {
-                await ackRemoteCommand(cmd.id, true, 'Navegando a Visión general para volcar datos.');
-              } else {
-                await ackRemoteCommand(cmd.id, false, 'No se encontró enlace a Visión general.');
-              }
+              await ackRemoteCommand(cmd.id, true, 'Escaneando Gladiador y mercenarios para volcado completo.');
+              runRemoteScanStep();
             }
           } else if (cmd.action === 'scan') {
             if (captcha()) {
               await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
             } else {
-              state.remoteScanQueue = ['packages', 'forge', 'smeltery', 'storage'];
+              state.remoteScanQueue = ['packages', 'forge', 'smeltery', 'storage', 'overview_discover'];
               save();
-              await ackRemoteCommand(cmd.id, true, 'Escaneo de Paquetes, Forja y Fundición iniciado.');
+              await ackRemoteCommand(cmd.id, true, 'Escaneo de Paquetes, Forja, Fundición y Gladiador iniciado.');
               runRemoteScanStep();
             }
           } else if (cmd.action === 'smelt') {
@@ -521,7 +745,7 @@
         remoteBusy = false;
       }
     }
-    setTimeout(() => { captureLocalPassiveTelemetry(); if (!runRemoteScanStep()) { void sendRemoteHeartbeat(); } void pollRemoteCommands(); if (mod === 'overview') void sendOverviewSnapshot(Boolean(state.remoteSnapshotRequested)); }, 1500);
+    setTimeout(() => { captureLocalPassiveTelemetry(); if (!runRemoteScanStep()) { void sendRemoteHeartbeat(); } void pollRemoteCommands(); if (mod === 'overview') void sendOverviewSnapshot(Boolean(state.remoteSnapshotRequested)); }, 220);
     setInterval(() => { void sendRemoteHeartbeat(); }, 20000);
     setInterval(() => { void pollRemoteCommands(); }, 6000);
   }
@@ -963,7 +1187,7 @@
     if (document.visibilityState === 'visible' && ownerActive) { combatTick(); renderStatus(); }
   });
   let panelTick=0;
-  captureRivals(); renderStatus(); setTimeout(combatTick, 400); setInterval(() => {
+  captureRivals(); renderStatus(); setTimeout(combatTick, 250); setInterval(() => {
     let failed=false;
     try {combatTick();} catch (error) {
       failed=true;

@@ -60,6 +60,8 @@
   let stallObservation=null;
   function stallRecoveryTick(force=false) {
     if (!ownerActive || !state.running || captcha() || !verified()) {stallObservation=null;return false;}
+    const now=Date.now();
+    if (Number.isFinite(state.lastNavigationAt) && state.lastNavigationAt > now + 5000) { state.lastNavigationAt = now; save(); }
     const hp=healthReading();
     if (BUILD_CONFIG.modules.healing && hp && hp.current<=hp.maximum*.4) {stallObservation=null;return false;}
     const txKeys=['goldTx','foodBuyTx','smeltTx','repairTx'];
@@ -67,16 +69,28 @@
     const pending=pendingKeys.some(k=>!!state[k]) || txKeys.some(k=>!!state[k]) || !!state.packageCollectTrip || !!state.packageFoodTrip;
     const readyBar=selector=>cooldownSeconds(document.querySelector(selector)?.textContent)===0;
     const pveReady=(BUILD_CONFIG.modules.expedition && readyBar('#cooldown_bar_expedition') && Number((document.querySelector('#expeditionpoints_value')?.textContent||'').trim().split('/')[0])>0) || (BUILD_CONFIG.modules.dungeon && readyBar('#cooldown_bar_dungeon') && Number((document.querySelector('#dungeonpoints_value')?.textContent||'').trim().split('/')[0])>0);
-    const pvpReady=BUILD_CONFIG.modules.arenaCircus && ((BUILD_CONFIG.pvp?.arena!==false && readyBar('#cooldown_bar_arena')) || (BUILD_CONFIG.pvp?.turma!==false && state.turmaParticipation?.status!=='pasivo' && Date.now()>=(state.turmaSkipUntil||0) && readyBar('#cooldown_bar_ct')));
+    const pvpReady=BUILD_CONFIG.modules.arenaCircus && ((BUILD_CONFIG.pvp?.arena!==false && readyBar('#cooldown_bar_arena')) || (BUILD_CONFIG.pvp?.turma!==false && state.turmaParticipation?.status!=='pasivo' && now>=(state.turmaSkipUntil||0) && readyBar('#cooldown_bar_ct')));
     if (!force && !pending && !pveReady && !pvpReady) {stallObservation=null;return false;}
     const signature=JSON.stringify([mod,sub,params.get('loc'),params.get('page'),params.get('p'),state.pveTarget,state.lastAction,state.lastPveAt,state.lastFightMode,...txKeys.map(k=>[state[k]?.stage,state[k]?.blocked,state[k]?.at,state[k]?.scan?.pages?.length,state[k]?.packageScan?.pages?.length,state[k]?.saleScan?.pages?.length]),...pendingKeys.map(k=>[state[k]?.kind,state[k]?.mode,state[k]?.at]),state.packageScan?.pages?.length]);
-    const now=Date.now();
-    const repeatedExpedition=mod==='location' && BUILD_CONFIG.modules.expedition && pveReady && !pending && Number.isFinite(state.expeditionMismatchSince) && now-state.expeditionMismatchSince>=90000;
+    const repeatedExpedition=mod==='location' && BUILD_CONFIG.modules.expedition && pveReady && !pending && Number.isFinite(state.expeditionMismatchSince) && now-state.expeditionMismatchSince>=45000;
     if (!repeatedExpedition) {
       if (!stallObservation || stallObservation.signature!==signature) {stallObservation={signature,since:now};return false;}
-      if (now-stallObservation.since<90000) return false;
+      if (now-stallObservation.since<45000) return false;
     }
-    if (now-(state.stallRecoveryAt||0)<300000) return false;
+    // Nivel 1: limpiar bloqueos transitorios caducados sin recargar la página si es posible.
+    let clearedLock = false;
+    if (state.pveEntryAt && now - state.pveEntryAt >= 20000) { delete state.pveEntryAt; clearedLock = true; }
+    if (state.pendingLoot && now - (state.pendingLoot.at || 0) >= 25000) { state.pendingLoot = null; clearedLock = true; }
+    if (state.packageFoodTrip && !state.pendingPackageFood && now - (state.packageWaitAt || state.packageCollectAt || 0) >= 45000) { state.packageFoodTrip = false; delete state.packageWaitAt; clearedLock = true; }
+    if (state.auctionTx && now - (state.auctionTx.at || 0) >= 45000) { delete state.auctionTx; clearedLock = true; }
+    if (clearedLock) {
+      stallObservation = null;
+      state.message = 'Desbloqueo automático de estado transitorio caducado.';
+      log(state.message, 'warn'); save(); return true;
+    }
+    if (now-(state.stallRecoveryAt||0)<90000) return false;
+    if (now-(state.stallRecoveryWindowAt||0)>=600000) { state.stallRecoveryWindowAt=now; state.stallRecoveryCount=0; }
+    if ((state.stallRecoveryCount||0)>=3) return false;
     const allowed={overview:['mod','doll','sh'],location:['mod','loc','sh'],map:['mod','submod','sh'],arena:['mod','submod','aType','sh'],packages:['mod','f','fq','qry','page','sh'],guildMarket:['mod','fl','fq','f','qry','seller','s','p','sh'],forge:['mod','submod','sh'],quests:['mod','sh'],reports:['mod','submod','t','reportId','sh'],auction:['mod','ttype','sh'],inventory:['mod','sub','subsub','sh'],guildTemple:['mod','submod','sh']};
     let url;try {url=new URL(location.href);} catch {return false;}
     if (!allowed[mod] || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.getAll('mod').length!==1 || url.searchParams.get('mod')!==mod || [...url.searchParams.keys()].some(k=>!allowed[mod].includes(k)) || allowed[mod].some(k=>url.searchParams.getAll(k).length>1)) return false;
@@ -84,7 +98,20 @@
     if (mod==='arena' && !['grouparena','serverArena'].includes(sub)) return false;
     if (mod==='reports' && (sub!=='showCombatReport' || !/^\d+$/.test(params.get('reportId')||'') || !['0','1','2','3'].includes(params.get('t')))) return false;
     if (mod==='forge' && !['forge','smeltery','workbench','storage'].includes(sub)) return false;
-    state.stallRecoveryAt=now;state.message='Sin avance; recargando la página para recuperar la cola.';log(state.message,'warn');save();stallObservation=null;location.assign(url.href);return true;
+    // Nivel 2: si estamos en una página auxiliar sin transacción activa o es un atasco repetido, volver a overview.
+    const offRoute = ['reports','packages','guildMarket','forge','quests','auction'].includes(mod);
+    const shouldResetToOverview = (!pending && offRoute) || ((state.stallRecoveryCount || 0) >= 1 && now - (state.stallRecoveryAt || 0) < 300000);
+    let targetUrl = url.href;
+    if (shouldResetToOverview) {
+      const overviewLink = document.querySelector('#mainmenu a[href*="mod=overview"]');
+      try {
+        const ov = new URL(overviewLink?.getAttribute('href'), location.href);
+        if (ov.origin === location.origin && ov.pathname === '/game/index.php' && ov.searchParams.get('mod') === 'overview') targetUrl = ov.href;
+      } catch {}
+    }
+    state.stallRecoveryAt=now; state.stallRecoveryCount=(state.stallRecoveryCount||0)+1;
+    state.message = targetUrl !== url.href ? 'Sin avance; volviendo a Visión general para recuperar la rutina.' : 'Sin avance; recargando la página para recuperar la cola.';
+    log(state.message,'warn');save();stallObservation=null;location.assign(targetUrl);return true;
   }
   function combatTick() {
     if (!ownerActive || (!state.running && !state.remoteTask && !state.preparingSleep)) return;
@@ -111,6 +138,7 @@
     }
     if (!state.running) return;
     if (typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) return;
+    if (Array.isArray(state.remoteScanQueue) && state.remoteScanQueue.length) return;
     if (!state.repairTx && lootTick()) return;
     const levelDialog=document.querySelector('#blackoutDialognotification');
     if (levelDialog && !visible(levelDialog)) noticeAttempts.delete(levelDialog);
@@ -248,8 +276,17 @@
     if (state.packageFoodTrip && mod === 'packages') return packageFoodTick();
     if (state.pendingHeal || state.packageFoodTrip || state.pendingPackageFood || (BUILD_CONFIG.modules.healing && healthPercent <= 40 && Date.now() >= (state.healSkipUntil || 0))) return healTick(current, maximum);
     if (state.smeltTx && safeSmeltingTick()) return;
-    if (BUILD_CONFIG.modules.repair && safeRepairTick()) return;
-    if (BUILD_CONFIG.modules.guildGold && BUILD_CONFIG.modules.foodMarket && !state.goldTx && !state.goldPreviousReview) {
+    const hasCooldownFn = typeof cooldownSeconds === 'function';
+    const readPointsNow = sel => { const raw = (document.querySelector(sel)?.textContent || '').trim(); const m = /^(\d+)\s*\//.exec(raw); return m ? Number(m[1]) : null; };
+    const expReadyNow = BUILD_CONFIG.modules.expedition && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_expedition')?.textContent) === 0 && (readPointsNow('#expeditionpoints_value') || 0) > 0;
+    const dungReadyNow = BUILD_CONFIG.modules.dungeon && !state.dungeonCombatUnknown && Date.now() >= (state.dungeonRouteRetryAt || 0) && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_dungeon')?.textContent) === 0 && (readPointsNow('#dungeonpoints_value') || 0) > 0;
+    const arenaReadyNow = BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.arena !== false && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_arena')?.textContent) === 0;
+    const turmaReadyNow = BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma !== false && state.turmaParticipation?.status !== 'pasivo' && Date.now() >= (state.turmaSkipUntil || 0) && hasCooldownFn && cooldownSeconds(document.querySelector('#cooldown_bar_ct')?.textContent) === 0;
+    const combatReadyNow = expReadyNow || dungReadyNow || arenaReadyNow || turmaReadyNow;
+    const auctionSnipeNow = BUILD_CONFIG.modules.auction && typeof auctionWatchUrgency === 'function' && auctionWatchUrgency() === 'snipe' && typeof auctionDue === 'function' && auctionDue();
+    if (auctionSnipeNow && auctionTick(false)) return;
+    if ((!combatReadyNow || mod === 'forge') && BUILD_CONFIG.modules.repair && safeRepairTick()) return;
+    if ((!combatReadyNow || mod === 'guildMarket') && BUILD_CONFIG.modules.guildGold && BUILD_CONFIG.modules.foodMarket && !state.goldTx && !state.goldPreviousReview) {
       const balance=goldBalance();
       if (Number.isSafeInteger(balance) && balance<=200000 && state.goldSupportSweepDone) {state.goldSupportSweepDone=false;save();}
       if (Number.isSafeInteger(balance) && balance>200000 && !state.goldSupportSweepDone && !state.foodSupportNeeded) {state.foodSupportNeeded=true;state.foodSupportCount=0;save();}
@@ -257,14 +294,13 @@
     }
     // Una búsqueda de apoyo aplazada no debe bloquear el ciclo de oro; una
     // compra incierta sigue protegida por foodBuyTx dentro de goldTick.
-    if (!BUILD_CONFIG.modules.foodMarket || !state.foodSupportNeeded || Date.now()<(state.foodBuyRetryAt||0)) { if (BUILD_CONFIG.modules.guildGold && goldTick()) return; }
-    if (BUILD_CONFIG.modules.healing && healthPercent>40 && !state.goldTx && !state.smeltTx && !state.repairTx && !state.auctionTx && Date.now()>=(state.packageCollectAt||0)) {
+    if ((!combatReadyNow || mod === 'guildMarket') && (!BUILD_CONFIG.modules.foodMarket || !state.foodSupportNeeded || Date.now()<(state.foodBuyRetryAt||0))) { if (BUILD_CONFIG.modules.guildGold && goldTick()) return; }
+    if ((!combatReadyNow || mod === 'packages') && BUILD_CONFIG.modules.healing && healthPercent>40 && !state.goldTx && !state.smeltTx && !state.repairTx && !state.auctionTx && Date.now()>=(state.packageCollectAt||0)) {
       state.packageCollectTrip=true; state.packageCollectAt=Date.now()+300000; delete state.packageScan; delete state.packageWaitAt; save();
       if (packageFoodTick()) return;
     }
-    if (BUILD_CONFIG.modules.smelting && safeSmeltingTick()) return;
-    if (BUILD_CONFIG.modules.auction && auctionTick(true)) return;
-    if (BUILD_CONFIG.modules.auction && auctionWatchUrgency()==='snipe' && auctionDue() && auctionTick(false)) return;
+    if ((!combatReadyNow || mod === 'forge') && BUILD_CONFIG.modules.smelting && safeSmeltingTick()) return;
+    if ((!combatReadyNow || mod === 'auction') && BUILD_CONFIG.modules.auction && auctionTick(true)) return;
     if (mod === 'quests' && BUILD_CONFIG.modules.missions && (state.pending || Date.now() - (state.lastQuestVisit || 0) >= 30000)) {
       questTick();
       if (!state.running) return;

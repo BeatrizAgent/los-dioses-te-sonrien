@@ -108,7 +108,7 @@
       if (busy || healthPercent<=40) {if(previous && !previous.pausedAt){previous.pausedAt=now;changed=true;}continue;}
       if (previous?.pausedAt) {previous.since+=Math.max(0,now-previous.pausedAt);delete previous.pausedAt;changed=true;}
       if (!previous || !Number.isFinite(previous.since) || points<previous.points) {watches[mode]={points,since:now};changed=true;continue;}
-      if (now-previous.since>=300000 && now-(state.pveStallRecoveryAt||0)>=300000) stalled=stalled||mode;
+      if (now-previous.since>=120000 && now-(state.pveStallRecoveryAt||0)>=120000) stalled=stalled||mode;
     }
     if(changed)save();
     if (!stalled || captcha() || !verified()) return false;
@@ -116,7 +116,7 @@
     try {url=new URL(link?.getAttribute('href'),location.href);} catch {return false;}
     if(!visible(link) || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='overview' || [...url.searchParams.keys()].some(k=>!['mod','sh'].includes(k))) return false;
     if(!navigation(link,'Recuperando '+(stalled==='expedition'?'expedición':'mazmorra')+' sin avance; vuelvo a comprobar el juego.')) return false;
-    state.pveStallRecoveryAt=now;state.pveWatch={};state.pveTarget=null;delete state.pveRouteGuard;log('PvE sin avance durante cinco minutos: reinicio seguro de navegación.','warn');save();return true;
+    state.pveStallRecoveryAt=now;state.pveWatch={};state.pveTarget=null;delete state.pveRouteGuard;log('PvE sin avance durante dos minutos: reinicio seguro de navegación.','warn');save();return true;
   }
   function pveTick() {
     function deferDungeon(message,uncertain=false) {
@@ -141,9 +141,9 @@
       const arenaReady=BUILD_CONFIG.modules.arenaCircus && ((BUILD_CONFIG.pvp?.arena!==false && cooldownSeconds(document.querySelector('#cooldown_bar_arena')?.textContent)===0) || (BUILD_CONFIG.pvp?.turma!==false && state.turmaParticipation?.status!=='pasivo' && Date.now()>=(state.turmaSkipUntil||0) && cooldownSeconds(document.querySelector('#cooldown_bar_ct')?.textContent)===0));
       if (arenaReady && state.lastAction==='pve') {
         if (!state.pvpWaitSince) {state.pvpWaitSince=Date.now();save();}
-        if (Date.now()-state.pvpWaitSince<30000) return false;
+        if (Date.now()-state.pvpWaitSince<12000) return false;
       } else if (state.pvpWaitSince) {delete state.pvpWaitSince;save();}
-      if (Date.now()-(state.lastPveAt||0)<20000) return false;
+      if (Date.now()-(state.lastPveAt||0)<4000) return false;
       const options=choices.filter(ready);
       selected=options.find(x=>x!==state.lastPveMode) || options[0];
       if (!selected) return false;
