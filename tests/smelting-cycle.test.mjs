@@ -20,6 +20,29 @@ test('confirma fundición solo con hueco en marcha y baúl correcto',()=>{
  const x=setup({stage:'rent',slot:2,hash:'opaque',name:'Guantes',at:Date.now(),actionAt:Date.now()-21000},{inventoryItemByHash:()=>({})});x.c.smeltingTick();assert.equal(x.state.smeltTx.blocked,true);
 });
 test('operación ya bloqueada no se repite',()=>{const {c,state}=setup({stage:'rent',blocked:true,at:Date.now()});assert.equal(c.smeltingTick(),false);assert.equal(state.smeltTx.blocked,true);});
+test('recupera vista previa bloqueada solo si objeto y hueco se verifican de nuevo',()=>{
+ let now=1000000,drags=0;
+ const clock=class extends Date {static now(){return now;}};
+ const good=item('1',['item-i-blue'],'5','Guantes Servius');
+ const tx={stage:'place',slot:2,hash:'opaque',name:'Guantes Servius',basis:'5-7',quality:'blue',at:now-130000,dragAt:now-130000,blocked:true,problem:'Coste, saldo o vista previa no verificables.'};
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===2 && ['tabActive','forge_closed'].includes(s)}}));
+ const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};
+ const target={querySelector:()=>null};
+ const doc={querySelectorAll:s=>s==='#forge_nav > div'?slots:[],querySelector:s=>s.includes('data-bag-number')?bag:s==='#inv'?{querySelectorAll:()=>[good]}:s==='#slot-closed #itembox'?target:null};
+ const x=setup(tx,{Date:clock,document:doc,inventoryItemByHash:()=>good,dragFood:()=>{drags++;return true;},parseGold:()=>1,goldBalance:()=>100000});
+ x.c.smeltingTick();assert.equal(drags,1);assert.equal(tx.blocked,false);assert.equal(tx.stage,'place');
+});
+test('recuperación no arrastra si el objeto ya no está en baúl y nunca reinicia pagos inciertos',()=>{
+ let drags=0;const now=Date.now();
+ const tx={stage:'place',slot:2,hash:'opaque',name:'Guantes Servius',basis:'5-7',quality:'blue',at:now-130000,dragAt:now-130000,blocked:true,problem:'Coste, saldo o vista previa no verificables.'};
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===2 && ['tabActive','forge_closed'].includes(s)}}));
+ const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};
+ const doc={querySelectorAll:()=>slots,querySelector:s=>s.includes('data-bag-number')?bag:s==='#inv'?{querySelectorAll:()=>[]}:s==='#slot-closed #itembox'?{querySelector:()=>null}:null};
+ const x=setup(tx,{document:doc,inventoryItemByHash:()=>null,dragFood:()=>{drags++;}});
+ x.c.smeltingTick();assert.equal(drags,0);assert.equal(tx.blocked,true);assert.ok(tx.retryAt>now);
+ const rent={stage:'rent',blocked:true,problem:'Inicio de fundición sin confirmar; no repetiré el pago.',at:now-130000};
+ assert.equal(setup(rent).c.smeltingTick(),false);assert.equal(rent.blocked,true);
+});
 test('usa equipo apto del baúl II antes de buscar paquetes y protege duplicados',()=>{
  const good=item('1',['item-i-blue'],'5','Guantes Servius');const duplicate=item('1',['item-i-blue'],'5','Guantes Servius');
  let inventory=[good];const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};

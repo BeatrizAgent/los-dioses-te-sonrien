@@ -27,6 +27,136 @@
     return {name,owner,soul:soul || null,basis,level:Number(level),usable,width,height};
   }
   function goldSame(a,b) { return !!a && !!b && ['name','owner','soul','basis'].every(k=>a[k]===b[k]) && (b.level==null || a.level===b.level) && (b.width==null || (a.width===b.width && a.height===b.height)); }
+  // Solo alimentos identificables y sin vinculación ni reserva explícita.
+  // El candidato se vuelve a validar inmediatamente antes de anunciarlo.
+  function foodSaleCandidate(el) {
+    if (!el || el.getAttribute('data-content-type')!=='64' || !/^7-\d+$/.test(el.getAttribute('data-basis')||'')) return null;
+    if (el.getAttribute('data-soulbound-to') || el.getAttribute('data-reserved')==='true') return null;
+    const hash=el.getAttribute('data-hash');
+    if (!validItemHash(hash)) return null;
+    let rows; try { rows=JSON.parse(el.getAttribute('data-tooltip'))?.[0]; } catch { return null; }
+    if (!Array.isArray(rows) || !Array.isArray(rows[0]) || typeof rows[0][0]!=='string') return null;
+    const name=rows[0][0].trim(), texts=rows.flat(Infinity).filter(x=>typeof x==='string');
+    if (!name || texts.some(t=>/vinculado al alma|pergamino|receta|herramienta|material(?:es)? de forja|tintura|poci[oó]n(?:es)? de percepci[oó]n/i.test(t))) return null;
+    if (!texts.some(t=>/^En uso:\s*Cura\s+[\d.\s\u00a0]+\s+punto\(s\) de vida$/i.test(t.trim()))) return null;
+    return {hash,name,basis:el.getAttribute('data-basis')};
+  }
+  function foodSaleCapacity(limit, own) {
+    if (!Number.isSafeInteger(limit) || limit<1 || limit>100 || !Number.isSafeInteger(own) || own<0) return null;
+    return Math.max(0,limit-own);
+  }
+  // La venta conserva una referencia antes de enviar el formulario. Nunca
+  // vuelve a enviar una operación cuya aceptación sea desconocida.
+  function safeFoodSaleTick() {
+    try {return foodSaleTick();} catch (error) {
+      const tx=state.foodSaleTx;
+      if (tx && ['drop','verify'].includes(tx.stage)) {tx.blocked=true;tx.retryAt=Date.now()+120000;}
+      else {state.foodSaleTx=null;state.foodSaleNextAt=Date.now()+120000;}
+      state.message='Venta de alimentos aplazada por '+(/^[A-Za-z]+Error$/.test(error?.name||'')?error.name:'error')+'.';log(state.message,'warn');save();return false;
+    }
+  }
+  function foodSaleTick() {
+    const now=Date.now(); let tx=state.foodSaleTx;
+    const defer=(message,uncertain=false)=>{
+      state.message='Venta de alimentos: '+message;
+      log(state.message,'warn');
+      if (uncertain && tx) {tx.blocked=true;tx.retryAt=now+120000;}
+      else {state.foodSaleTx=null;state.foodSaleNextAt=now+120000;}
+      save(); return false;
+    };
+    if (tx?.blocked) {
+      if (now<(tx.retryAt||0)) return false;
+      tx.blocked=false;tx.at=now;delete tx.scan;save();
+    }
+    if (!tx) {
+      if (!BUILD_CONFIG.modules.foodSale || now<(state.foodSaleNextAt||0)) return false;
+      if (mod!=='packages') {
+        if (now-(state.lastNavigationAt||0)<1200) return true;
+        if (!goldNav('#menue_packages','packages','Buscando alimentos para vender.')) return defer('ruta a paquetes no verificable.');
+        return true;
+      }
+      const bag=goldBag(false);
+      if (!bag) {
+        state.foodSaleBagWaitAt ||= now;save();
+        if (now-state.foodSaleBagWaitAt<15000) return true;
+        delete state.foodSaleBagWaitAt;return defer('baúl I no verificable.');
+      }
+      if(state.foodSaleBagWaitAt){delete state.foodSaleBagWaitAt;save();}
+      const candidates=bag.items.map(el=>({el,item:foodSaleCandidate(el)})).filter(x=>x.item && visible(x.el));
+      const chosen=candidates.find(x=>candidates.filter(y=>y.item.hash===x.item.hash).length===1 && !(state.foodSaleUnknown||[]).includes(x.item.hash));
+      if (!chosen) {
+        if (now<(state.packageCollectAt||0)) return defer('sin alimentos disponibles; revisaré más tarde.');
+        state.foodSaleCollect=true;state.packageCollectTrip=true; state.packageCollectAt=now+300000; delete state.packageScan; save();
+        return packageFoodTick();
+      }
+      tx=state.foodSaleTx={stage:'baseline',item:chosen.item,price:500,at:now,startedAt:now};save();
+    }
+    if (mod!=='guildMarket') {
+      if (now-(state.lastNavigationAt||0)<1200) return true;
+      if (!goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Preparando venta de alimento.')) return defer('ruta al mercado no verificable.',tx.stage==='verify');
+      return true;
+    }
+    if (tx.stage==='baseline' || tx.stage==='verify') {
+      // El servidor puede tardar en actualizar el mercado después del envío.
+      if (tx.stage==='verify' && now-tx.at<10000) return true;
+      if (now-goldPageOpenedAt<5000) return true;
+      const info=goldOfferPage(), table=document.querySelector('#market_item_table');
+      if (!info || !table) return defer('paginación del mercado no verificable.',tx.stage==='verify');
+      const scan=tx.scan ||= {phase:tx.stage,pages:[],total:info.total,own:0,matching:0,fingerprints:{}};
+      if (scan.phase!==tx.stage || scan.total!==info.total) return defer('el mercado cambió durante el recuento.',tx.stage==='verify');
+      const expected=scan.pages.length ? scan.pages[scan.pages.length-1]+1 : 1;
+      if (info.page!==expected) {
+        if (!goldOfferGo(expected)) return defer('página del mercado no verificable.',tx.stage==='verify');
+        return true;
+      }
+      const rows=[...table.querySelectorAll('tr')].slice(1);
+      const fingerprint=rows.map(row=>{const c=row.cells||[];return [c[1]?.textContent.trim(),c[2]?.textContent.trim(),c[0]?.querySelector('[data-basis]')?.getAttribute('data-hash')||''].join('|');}).join('\n');
+      if (fingerprint && Object.values(scan.fingerprints).includes(fingerprint)) return defer('página de mercado repetida.',tx.stage==='verify');
+      if (fingerprint) scan.fingerprints[info.page]=fingerprint;
+      for (const row of rows) {
+        const c=row.cells||[], seller=String(c[1]?.textContent||'').trim().normalize('NFKC').toLocaleLowerCase('es');
+        if (seller!==accountName.normalize('NFKC').trim().toLocaleLowerCase('es')) continue;
+        scan.own++;
+        const el=c[0]?.querySelector('[data-tooltip][data-basis]');let name='';
+        try {name=JSON.parse(el?.getAttribute('data-tooltip'))?.[0]?.[0]?.[0]?.trim()||'';} catch {}
+        if (name===tx.item.name && el?.getAttribute('data-basis')===tx.item.basis && parseGold(c[2]?.textContent)===tx.price) scan.matching++;
+      }
+      scan.pages.push(info.page);tx.at=now;save();
+      if (info.page<info.total) {if(!goldOfferGo(info.page+1)) return defer('no se pudo abrir la página siguiente.',tx.stage==='verify');return true;}
+      if (tx.stage==='verify') {
+        const bag=goldBag(false);
+        if (scan.matching>tx.before && bag && !bag.items.some(el=>el.getAttribute('data-hash')===tx.item.hash)) {state.foodSaleTx=null;state.foodSaleNextAt=now+5000;state.message='Alimento anunciado: '+tx.item.name+'.';log(state.message,'success');save();return false;}
+        return defer('anuncio sin confirmar; no repetiré la venta.',true);
+      }
+      if (foodSaleCapacity(BUILD_CONFIG.foodSaleLimit,scan.own)===0) return defer('límite de anuncios alcanzado.');
+      tx.before=scan.matching;tx.stage='prepare';delete tx.scan;tx.at=now;save();
+    }
+    if (tx.stage==='prepare') {
+      const bag=goldBag(false), target=document.querySelector('#market_sell .ui-droppable');
+      if (!bag || !visible(target) || target.querySelector('[data-basis]')) return defer('baúl o casilla de venta no verificables.');
+      const matches=bag.items.filter(el=>foodSaleCandidate(el)?.hash===tx.item.hash);
+      if (matches.length!==1 || foodSaleCandidate(matches[0])?.name!==tx.item.name) return defer('alimento no identificable de forma única.');
+      tx.stage='drop';tx.at=now;save();
+      if (!dragFood(matches[0],target)) return defer('no se pudo confirmar la colocación del alimento.',true);
+      return true;
+    }
+    if (tx.stage==='drop') {
+      const target=document.querySelector('#market_sell .ui-droppable'),clone=target?.querySelector('[data-tooltip][data-basis]'), form=document.querySelector('#sellForm');
+      let name='';try {name=JSON.parse(clone?.getAttribute('data-tooltip'))?.[0]?.[0]?.[0]?.trim()||'';} catch {}
+      if (!clone || name!==tx.item.name || clone.getAttribute('data-basis')!==tx.item.basis || !form?.querySelector('input[name="sellid"]')?.value) {
+        if(now-tx.at>20000) return defer('alimento colocado sin confirmar.',true);return true;
+      }
+      const price=document.querySelector('#preis'),duration=document.querySelector('#dauer'),fee=document.querySelector('#marktgebuehren'),submit=form.querySelector('input[name="anbieten"]');let url;
+      try {url=new URL(form.getAttribute('action'),location.href);} catch {return defer('formulario no verificable.',true);}
+      if (!price || !duration || !fee || !visible(submit) || submit.disabled || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='guildMarket' || String(form.method).toLowerCase()!=='post' || /rub[ií]|diamant|premium/i.test(submit.outerHTML)) return defer('formulario no verificable.',true);
+      duration.value='3';price.value=String(tx.price);fee.textContent='';
+      for(const [el,type] of [[duration,'change'],[price,'keyup']]) {const event=document.createEvent('Event');event.initEvent(type,true,false);el.dispatchEvent(event);}
+      const cost=parseGold(fee.textContent),balance=goldBalance();
+      if (duration.value!=='3' || !/^24\s*h/i.test(duration.selectedOptions?.[0]?.textContent||'') || price.value!==String(tx.price) || !Number.isSafeInteger(cost) || cost<=0 || !Number.isSafeInteger(balance) || balance<cost) return defer('tarifa o saldo no verificables.',true);
+      tx.stage='verify';tx.at=now;tx.fee=cost;delete tx.scan;save();submit.click();return true;
+    }
+    return defer('etapa desconocida.',true);
+  }
   function goldBalance() { return parseGold(document.querySelector('#sstat_gold_val')?.textContent); }
   function goldBag(requireFree=true) {
     const inv=document.querySelector('#inv'), bag=document.querySelector('#inventory_nav a');
@@ -113,7 +243,7 @@
   // Solo navegación de lectura; no se guarda la URL ni el token de sesión.
   function goldOfferPage() {
     const pages=params.getAll('p'), allowed=['mod','fl','fq','f','qry','seller','s','p','sh'];
-    if (allowed.some(k=>params.getAll(k).length>1) || [...params.keys()].some(k=>!allowed.includes(k)) || params.get('mod')!=='guildMarket' || (params.get('f')||'0')!=='0' || (params.get('fq')||'-1')!=='-1' || (params.get('qry')||'')!=='' || (params.get('seller')||'')!=='') return null;
+    if (allowed.some(k=>params.getAll(k).length>1) || ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(params).some(k=>!allowed.includes(k)) || params.get('mod')!=='guildMarket' || (params.get('f')||'0')!=='0' || (params.get('fq')||'-1')!=='-1' || (params.get('qry')||'')!=='' || (params.get('seller')||'')!=='') return null;
     const page=pages.length ? Number(pages[0]) : 1;
     const labels=[...(document.body?.innerText || document.body?.textContent || '').matchAll(/Página\s+(\d+)\s*\/\s*(\d+)/gi)];
     if (!Number.isSafeInteger(page) || page<1 || labels.length!==1) return null;
@@ -135,7 +265,7 @@
     const now=Date.now(), values=params.getAll('p');
     const page=values.length ? Number(values[0]) : 1;
     const allowed=['mod','fl','fq','f','qry','seller','s','p','sh'];
-    if (values.length>1 || !Number.isSafeInteger(page) || page<1 || [...params.keys()].some(k=>!allowed.includes(k)) || (params.get('f')||'0')!=='0' || (params.get('fq')||'-1')!=='-1' || (params.get('qry')||'')!=='' || (params.get('seller')||'')!=='') { goldReview('Filtro o página del mercado ambiguos.'); return false; }
+    if (values.length>1 || !Number.isSafeInteger(page) || page<1 || ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(params).some(k=>!allowed.includes(k)) || (params.get('f')||'0')!=='0' || (params.get('fq')||'-1')!=='-1' || (params.get('qry')||'')!=='' || (params.get('seller')||'')!=='') { goldReview('Filtro o página del mercado ambiguos.'); return false; }
     const table=document.querySelector('#market_item_table');
     if (!table || now-goldPageOpenedAt<5000) return true;
     const text=document.body?.innerText || document.body?.textContent || '';
@@ -147,7 +277,7 @@
     if (!scan || scan.phase!==phase) scan=tx.saleScan={phase,pages:[],count:0,fingerprints:{}};
     const go=target=>{
       const links=[...document.querySelectorAll('a[href]')];
-      const link=links.find(a=>{try {const u=new URL(a.getAttribute('href'),location.href);const here=new URL(location.href);if(u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='guildMarket'||u.searchParams.getAll('p').length!==1||u.searchParams.get('p')!==String(target)||[...u.searchParams.keys()].some(k=>!allowed.includes(k)))return false;const defaults={fl:'0',fq:'-1',f:'0',qry:'',seller:'',s:''};return Object.keys(defaults).every(k=>(u.searchParams.get(k)??defaults[k])===(here.searchParams.get(k)??defaults[k]));}catch{return false;}});
+      const link=links.find(a=>{try {const u=new URL(a.getAttribute('href'),location.href);const here=new URL(location.href);if(u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='guildMarket'||u.searchParams.getAll('p').length!==1||u.searchParams.get('p')!==String(target)||((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).some(k=>!allowed.includes(k)))return false;const defaults={fl:'0',fq:'-1',f:'0',qry:'',seller:'',s:''};return Object.keys(defaults).every(k=>(u.searchParams.get(k)??defaults[k])===(here.searchParams.get(k)??defaults[k]));}catch{return false;}});
       if (!visible(link)) return false;
       const key='market:'+phase+':'+page+':'+target;
       if (tx.readNav?.key===key) {if(now-tx.readNav.at<10000)return true;delete tx.readNav;save();return false;}
@@ -168,11 +298,33 @@
     if (scan.count>tx.ownBefore) {log('Anuncio confirmado: '+tx.price.toLocaleString('es-ES')+' durante 24 horas.','success');state.goldTx=null;state.goldSupportSweepDone=false;state.goldCheckAt=now+5000;state.message='Paquete anunciado; esperando siguiente revisión.';save();return false;}
     delete tx.saleScan; goldPause('Anuncio no confirmado tras revisar el mercado completo.'); return false;
   }
+  let goldDiagnosticPhase='inicio';
   function goldTick(pendingOnly=false) {
+    const now=Date.now();
+    // Aplazar fallos de lectura sin bloquear otras tareas. Una transacción ya
+    // iniciada mantiene el turno hasta poder comprobarla sin repetir efectos.
+    if (now<(state.goldErrorRetryAt||0)) return !!state.goldTx;
+    try {
+      const result=goldTickImpl(pendingOnly);
+      if (state.goldErrorRetryAt) {delete state.goldErrorRetryAt;save();}
+      return result;
+    } catch (error) {
+      const kind=/^[A-Za-z]+Error$/.test(error?.name || '') ? error.name : 'Error';
+      const known=['baseline','readyBuy','buy','packages','verifyBuy','transfer','market','drop','sell'];
+      const stage=known.includes(state.goldTx?.stage) ? state.goldTx.stage : state.goldTx ? 'pendiente' : goldDiagnosticPhase;
+      state.goldErrorRetryAt=now+60000;
+      state.message='Oro aplazado ('+kind+', '+stage+'); '+(state.goldTx ? 'conservando operación pendiente.' : 'continúan las demás tareas.');
+      try {log(state.message,'warn');save();} catch {}
+      return !!state.goldTx;
+    }
+  }
+  function goldTickImpl(pendingOnly=false) {
+    goldDiagnosticPhase='inicio';
     const sellerBlocked=name=>[...(Array.isArray(state.blockedMarketSellers) ? state.blockedMarketSellers : []), ...(typeof BUILD_CONFIG !== 'undefined' && Array.isArray(BUILD_CONFIG.blockedMarketSellers) ? BUILD_CONFIG.blockedMarketSellers : [])].some(value=>typeof value==='string' && value.trim().normalize('NFKC').toLocaleLowerCase()===String(name||'').trim().normalize('NFKC').toLocaleLowerCase());
     const tx=state.goldTx;
     if (state.goldPreviousReview===true) { state.goldPreviousReview=false; state.message='Operación antigua de oro sin confirmar; continúo sin atribuirle un resultado.'; log(state.message,'warn'); save(); }
-    const now=Date.now(), balance=goldBalance();
+    goldDiagnosticPhase='saldo'; const now=Date.now(), balance=goldBalance();
+    goldDiagnosticPhase='estado';
     const food=state.foodBuyTx;
     if (food && !(['baseline','readyBuy'].includes(food.stage) && (tx || (food.stage==='baseline' && Number.isFinite(food.retryAt) && now<food.retryAt)))) return false;
     // Las operaciones anteriores pueden haberse resuelto fuera del bot.
@@ -215,30 +367,31 @@
         return true;
       }
       if (now-goldPageOpenedAt<5000) { state.message='Esperando a que cargue el baúl I y el mercado.'; save(); return true; }
-      const marketPage=goldOfferPage();
+      goldDiagnosticPhase='paginación'; const marketPage=goldOfferPage();
       if (!marketPage) { state.goldOfferScanPage=1; state.goldCheckAt=now+60000; state.message='Paginación del mercado no verificable; revisaré más tarde.'; save(); return false; }
       const scanPage=Number.isSafeInteger(state.goldOfferScanPage) && state.goldOfferScanPage>=1 && state.goldOfferScanPage<=marketPage.total ? state.goldOfferScanPage : 1;
       if (marketPage.page!==scanPage) { if (!goldOfferGo(scanPage)) return false; return true; }
-      const availableBag=goldBag();
+      goldDiagnosticPhase='baúl'; const availableBag=goldBag();
       if (!availableBag) {
         if (state.goldBagSwitchAt && now-state.goldBagSwitchAt<5000) return true;
         state.goldCheckAt=now+60000; state.message='Baúl I sin espacio verificable; revisaré el oro más tarde.'; save(); return false;
       }
-      let chosen=null, fee=null;
+      goldDiagnosticPhase='ofertas'; let chosen=null, fee=null;
       // La geometría del baúl no cambia durante esta lectura síncrona.
-      const spaceBySize=new Map(), feeByPrice=new Map();
+      // El juego puede sustituir globales del navegador. Evitar Map del ámbito de página.
+      const spaceBySize=Object.create(null), feeByPrice=Object.create(null);
       state.goldSkippedOffers=(Array.isArray(state.goldSkippedOffers)?state.goldSkippedOffers:[]).filter(x=>Number.isFinite(x.until) && x.until>now);
       for (const offer of goldOffers()) {
         if (sellerBlocked(offer.seller)) continue;
         const offerEl=offer.button?.closest?.('tr')?.querySelector('[data-tooltip][data-basis]');
         if (state.goldSkippedOffers.some(x=>x.id===offerEl?.getAttribute('data-item-id') && x.hash===offerEl?.getAttribute('data-hash'))) continue;
         const size=offer.item.width+'x'+offer.item.height;
-        if (!spaceBySize.has(size)) spaceBySize.set(size,goldSpace(availableBag,offer.item));
-        if (!spaceBySize.get(size)) continue;
+        if (!(size in spaceBySize)) spaceBySize[size]=goldSpace(availableBag,offer.item);
+        if (!spaceBySize[size]) continue;
         if (Array.isArray(state.goldUnresolved) && state.goldUnresolved.some(x=>!['baseline','readyBuy'].includes(x.stage) && goldSame(x.item,offer.item))) continue;
         if (balance-offer.price<100000) continue;
-        if (!feeByPrice.has(offer.price)) feeByPrice.set(offer.price,goldFee(offer.price));
-        const cost=feeByPrice.get(offer.price);
+        if (!(offer.price in feeByPrice)) feeByPrice[offer.price]=goldFee(offer.price);
+        const cost=feeByPrice[offer.price];
         if (cost!==null && balance-offer.price-cost>=100000) { chosen=offer; fee=cost; break; }
       }
       if (!chosen) {
@@ -339,7 +492,7 @@
       if (fingerprint) scan.fingerprints[page]=fingerprint;
       const goPage=number=>{
         let u; try { u=new URL(location.href); } catch { return false; }
-        if (u.origin!==location.origin || u.pathname!=='/game/index.php' || u.searchParams.get('mod')!=='packages' || u.searchParams.get('f')!==packageFilter.type || u.searchParams.get('fq')!=='-1' || u.searchParams.get('qry')!==packageFilter.query || [...u.searchParams.keys()].some(k=>!['mod','f','fq','qry','sh','page'].includes(k)) || !Number.isSafeInteger(number) || number<1 || number>2) return false;
+        if (u.origin!==location.origin || u.pathname!=='/game/index.php' || u.searchParams.get('mod')!=='packages' || u.searchParams.get('f')!==packageFilter.type || u.searchParams.get('fq')!=='-1' || u.searchParams.get('qry')!==packageFilter.query || ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).some(k=>!['mod','f','fq','qry','sh','page'].includes(k)) || !Number.isSafeInteger(number) || number<1 || number>2) return false;
         const key='packages:'+tx.stage+':'+packageFilter.type+':'+packageFilter.query+':'+(params.get('page')||'1')+':'+number;
         if (tx.readNav?.key===key) {if(Date.now()-tx.readNav.at<10000)return true;delete tx.readNav;save();return false;}
         tx.readNav={key,at:Date.now()}; u.searchParams.delete('page'); u.searchParams.set('page',String(number)); tx.loadedAt=0; tx.at=Date.now(); state.message='Revisando página '+number+' de paquetes de oro.'; save(); location.assign(u.href); return true;
@@ -452,10 +605,17 @@
     // traslados, pagos ni recogidas de materiales.
     const readOnlyStage=()=>['forge','packages','search'].includes(tx?.stage);
     if (tx?.blocked) {
+      // Un fallo de vista previa ocurre antes de registrar o pulsar el pago.
+      // Volver a comprobar el mismo objeto; nunca reiniciar un pago incierto.
+      if (tx.stage==='place' && tx.problem==='Coste, saldo o vista previa no verificables.') {
+        if (now<(tx.retryAt || (tx.at+120000))) return false;
+        tx.blocked=false; tx.recheckPlace=true; tx.at=now; delete tx.problem; save();
+      } else {
       if (tx.problem!=='Operación sin confirmar; revisión necesaria.' || !readOnlyStage()) return false;
       tx.blocked=false;delete tx.problem;delete tx.pages;
       if (tx.stage==='search') tx.stage='packages';
       tx.at=now;state.message='Reanudando lectura de fundición pendiente.';log(state.message);save();
+      }
     }
     if (!tx) { if (now<(state.smeltNextAt||0)) return false; tx=state.smeltTx={stage:'forge',at:now};save(); }
     if (!Number.isFinite(tx.at)) {smeltBlock('Fecha de operación no verificable.');return false;}
@@ -505,6 +665,18 @@
         if (!slots[tx.slot]?.classList.contains('forge_closed')) {smeltBlock('El hueco cambió antes de fundir.');return false;}
         if (active!==tx.slot) {tx.slotSwitchAt=now;save();slots[tx.slot].click();return true;}
         const target=document.querySelector('#slot-closed #itembox'), item=inventoryItemByHash(tx.hash), displayed=target?.querySelector('[data-hash]');
+        if (tx.recheckPlace) {
+          const safe=smeltItem(item,false);
+          if (!visible(target) || !safe || safe.name!==tx.name || safe.basis!==tx.basis || safe.quality!==tx.quality || (displayed && displayed.getAttribute('data-hash')!==tx.hash) || (!displayed && target.querySelector('[data-basis]'))) {
+            tx.retryAt=now+120000; delete tx.recheckPlace;
+            smeltBlock('Coste, saldo o vista previa no verificables.');return false;
+          }
+          // Si la vista previa desapareció al navegar, solo repetir el arrastre
+          // tras confirmar que el objeto sigue en el baúl y el hueco está vacío.
+          if (!displayed) delete tx.dragAt;
+          else tx.dragAt=now;
+          delete tx.recheckPlace; delete tx.retryAt; save();
+        }
         if (!tx.dragAt) {
           const safe=smeltItem(item,false);
           if (!safe || safe.name!==tx.name || safe.basis!==tx.basis || safe.quality!==tx.quality || !visible(target) || target.querySelector('[data-basis]')) {
@@ -516,7 +688,13 @@
         if (!displayed || displayed.getAttribute('data-hash')!==tx.hash) {if(now-tx.dragAt>20000) smeltBlock('Arrastre a fundición sin confirmar.');return true;}
         const rent=document.querySelector('#slot-closed [data-rent="2"]'),goldIcon=rent?.querySelector('.icon_gold'),cost=parseGold(rent?.textContent),balance=goldBalance();
         const itemName=document.querySelector('#forge_item_name')?.textContent || '';
-        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<20000||!itemName.includes(tx.name)) {if(now-tx.dragAt>15000) smeltBlock('Coste, saldo o vista previa no verificables.');return true;}
+        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<20000||!itemName.includes(tx.name)) {
+          if(now-tx.dragAt>15000) {
+            const reason=!visible(rent)?'botón de oro no visible':!goldIcon?'icono de oro no reconocido':rent.querySelector('.icon_rubies')?'precio premium':!Number.isSafeInteger(cost)||cost<=0?'coste ilegible':!Number.isSafeInteger(balance)?'saldo ilegible':balance-cost<20000?'reserva de oro insuficiente':'nombre de vista previa distinto';
+            tx.retryAt=now+120000; log('Fundición aplazada: '+reason+'.','warn');
+            smeltBlock('Coste, saldo o vista previa no verificables.');
+          } return true;
+        }
         tx.stage='rent';tx.actionAt=now;tx.cost=cost;tx.at=now;save();rent.click();return true;
       }
     }
@@ -646,7 +824,9 @@
     if (state.repairBagSwitchAt || state.repairBagWaitAt) {delete state.repairBagSwitchAt;delete state.repairBagWaitAt;save();}
     return true;
   }
+  let repairDiagnosticPhase='inicio';
   function repairTick() {
+    repairDiagnosticPhase='inicio';
     let tx=state.repairTx; const now=Date.now();
     if (!BUILD_CONFIG.modules.repair && !tx) return false;
     if (tx?.blocked) {
@@ -661,24 +841,25 @@
     }
     if (!tx) {
       if (now<(state.repairNextAt||0) || state.goldTx || state.smeltTx || state.pendingFight || state.pendingPve || state.pending) return false;
+      repairDiagnosticPhase='saldo';
       if (!Number.isSafeInteger(goldBalance()) || goldBalance()<25000) {state.repairNextAt=now+300000;save();return false;}
       if (mod!=='overview' || (params.has('doll')&&!['0','1'].includes(params.get('doll')))) {
         const link=document.querySelector('#mainmenu a[href*="mod=overview"]'); let url;
         try {url=new URL(link?.getAttribute('href'),location.href);} catch {return false;}
-        if (!visible(link)||url.origin!==location.origin||url.pathname!=='/game/index.php'||url.searchParams.get('mod')!=='overview'||url.searchParams.has('doll')||[...url.searchParams.keys()].some(k=>!['mod','sh'].includes(k))) return false;
+        if (!visible(link)||url.origin!==location.origin||url.pathname!=='/game/index.php'||url.searchParams.get('mod')!=='overview'||url.searchParams.has('doll')||((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(url.searchParams).some(k=>!['mod','sh'].includes(k))) return false;
         return navigation(link,'Revisando refinamiento del personaje.');
       }
-      const selection=selectMainGladiator();
+      repairDiagnosticPhase='personaje'; const selection=selectMainGladiator();
       if (selection==='unavailable') {state.repairNextAt=now+300000;state.message='No se puede verificar el gladiador; reparación aplazada.';save();return false;}
       if (selection!=='ready') return true;
-      const bag=document.querySelector('#inventory_nav a[data-bag-number="514"]'), inv=document.querySelector('#inv');
+      repairDiagnosticPhase='baúl'; const bag=document.querySelector('#inventory_nav a[data-bag-number="514"]'), inv=document.querySelector('#inv');
       if (!visible(bag)||bag.getAttribute('data-available')!=='true'||!inv) {state.repairNextAt=now+300000;save();return false;}
       const bagReady=repairBagReady(bag,inv);
       if (bagReady!==true) {if(bagReady===null){state.repairNextAt=now+300000;state.message='Baúl III sin confirmar; reparación aplazada.';save();return false;}return true;}
-      const equipped=[...document.querySelectorAll('#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]')].map(repairItem).filter(Boolean);
+      repairDiagnosticPhase='equipo'; const equipped=[...document.querySelectorAll('#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]')].map(repairItem).filter(Boolean);
       const choice=equipped.find(x=>x.refinement<=50 && /^[2-9]$|^1[01]$/.test(x.el.parentElement?.getAttribute('data-container-number')||''));
       if (!choice) {state.repairNextAt=now+300000;save();return false;}
-      const freeRect=repairFreeRect(inv,choice);
+      repairDiagnosticPhase='espacio'; const freeRect=repairFreeRect(inv,choice);
       if(!freeRect){state.repairNextAt=now+300000;state.message='Sin espacio verificable para reparar en baúl III; lo intentaré después.';save();return false;}
       const slot=choice.el.parentElement.getAttribute('data-container-number');
       tx=state.repairTx={stage:'unequip',at:now,slot,item:{name:choice.name,hash:choice.hash,basis:choice.basis,quality:choice.quality,level:choice.level,owner:choice.owner,width:choice.width,height:choice.height,refinementValue:choice.refinementValue,refinementMax:choice.refinementMax},actionAt:now};
@@ -814,7 +995,7 @@
       const page=Number(params.get('page')||'1'),scan=tx.scan,listed=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')].filter(visible);
       if(!scan||!Number.isSafeInteger(page)||page<1||page>100)return fail('Paginación de paquetes no verificable.');
       const matches=listed.map(repairItem).filter(x=>x&&(tx.cancelled?x.refinementValue===tx.item.refinementValue&&x.refinementMax===tx.item.refinementMax:x.refinement===100)&&repairSame(x,tx.item)&&/^Banco de trabajo\b/i.test((x.el.closest('.packageItem')?.textContent||'').trim()));
-      const go=n=>{let u;try{u=new URL(location.href);}catch{return false;}if(u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('f')!==tx.packageFilter.type||u.searchParams.get('fq')!=='-1'||u.searchParams.get('qry')!==tx.packageFilter.query||[...u.searchParams.keys()].some(k=>!['mod','f','fq','qry','sh','page'].includes(k))||n<1||n>100)return false;const key='repair:'+tx.packageFilter.type+':'+tx.packageFilter.query+':'+page+':'+n;if(tx.readNav?.key===key){if(Date.now()-tx.readNav.at<15000)return true;delete tx.readNav;save();return false;}tx.readNav={key,at:Date.now()};u.searchParams.delete('page');u.searchParams.set('page',String(n));tx.loadedAt=0;tx.at=Date.now();save();location.assign(u.href);return true;};
+      const go=n=>{let u;try{u=new URL(location.href);}catch{return false;}if(u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('f')!==tx.packageFilter.type||u.searchParams.get('fq')!=='-1'||u.searchParams.get('qry')!==tx.packageFilter.query||((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).some(k=>!['mod','f','fq','qry','sh','page'].includes(k))||n<1||n>100)return false;const key='repair:'+tx.packageFilter.type+':'+tx.packageFilter.query+':'+page+':'+n;if(tx.readNav?.key===key){if(Date.now()-tx.readNav.at<15000)return true;delete tx.readNav;save();return false;}tx.readNav={key,at:Date.now()};u.searchParams.delete('page');u.searchParams.set('page',String(n));tx.loadedAt=0;tx.at=Date.now();save();location.assign(u.href);return true;};
       if(!scan.complete){
         const expected=scan.pages.length ? scan.pages.at(-1)+1 : 1;
         if(page!==expected){if(!go(expected))return fail('No se pudo abrir la página necesaria.');return true;}
@@ -871,7 +1052,7 @@
       const kind=/^[A-Za-z]+Error$/.test(error?.name || '') ? error.name : 'Error';
       if (!state.repairTx) {
         state.repairNextAt=Date.now()+300000;
-        state.message='Reparación aplazada por '+kind+' antes de mover ninguna pieza.';
+        state.message='Reparación aplazada por '+kind+' ('+repairDiagnosticPhase+') antes de mover ninguna pieza.';
         log(state.message,'warn');save();return false;
       }
       const stage=/^[A-Za-z]+$/.test(state.repairTx.stage || '') ? state.repairTx.stage : 'desconocida';

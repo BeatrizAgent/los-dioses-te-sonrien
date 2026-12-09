@@ -24,6 +24,7 @@
     ['missions', 'Misiones', 'Acepta, reinicia y cobra tareas compatibles en el Panteón.'],
     ['healing', 'Curación y recogida', 'Cura al 40 % de vida y recoge utilizables de paquetes al baúl I.'],
     ['foodMarket', 'Comprar comida en alianza', 'Compra alimento en el mercado de alianza cuando falta comida. Requiere curación.'],
+    ['foodSale', 'Vender alimentos', 'Anuncia alimentos seguros en el mercado de alianza con un límite configurable.'],
     ['expedition', 'Expedición PvE', 'Ataca el enemigo elegido en la región y zona configuradas.'],
     ['dungeon', 'Mazmorra PvE', 'Avanza en la mazmorra elegida con reinicio tras límite de derrotas.'],
     ['guildGold', 'Paquetes de oro', 'Compra objetos nivel 1 (>100.000) y los anuncia en alianza.'],
@@ -421,6 +422,7 @@
         for (const [label, keys] of [
           ['Combate', ['arenaCircus', 'missions', 'expedition', 'dungeon']],
           ['Subastas', ['auction']],
+          ['Venta de alimentos', ['foodSale']],
           ['Fundición', ['smelting']],
         ]) {
           const enabled = keys.every(key => draft.modules[key] === true);
@@ -435,7 +437,7 @@
         }
         ctrlCard.append(makeEl('div', 'card-sub', 'Combina grupos o ajusta cada función. Guarda los cambios para aplicarlos.'), groups);
 
-        const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado' };
+        const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', foodSale: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado' };
         for (const [key, title, desc] of MODULE_META) {
           ctrlCard.append(makeSwitchRow(title, desc, draft.modules[key] === true, val => {
             draft.modules[key] = val;
@@ -681,6 +683,23 @@
         scroll.append(healCard, sellerCard);
       } else if (activeTab === 'forja') {
         const aucCard = makeEl('div', 'card');
+        aucCard.append(makeSwitchRow('Vender alimentos en alianza', 'Prioriza el ciclo de venta y vuelve después a las demás tareas.', draft.modules.foodSale, val => {
+          draft.modules.foodSale = val;
+          render();
+        }));
+        if (draft.modules.foodSale) {
+          const field = makeEl('div', 'field');
+          const label = makeEl('label', '', 'Máximo de anuncios propios');
+          const input = makeEl('input', 'input');
+          input.type='number'; input.min='1'; input.max='100'; input.step='1';
+          input.value=String(draft.foodSaleLimit ?? 10);
+          input.onchange=()=>{draft.foodSaleLimit=Number(input.value);};
+          field.append(label,input); aucCard.append(field);
+        }
+        const saleProfile = makeEl('button','btn','Usar perfil de venta');
+        saleProfile.type='button';
+        saleProfile.onclick=()=>{for(const key of Object.keys(draft.modules)) draft.modules[key]=key==='foodSale';render();};
+        aucCard.append(saleProfile);
         aucCard.append(makeSwitchRow('Subastas x5', 'Memoriza cierre x5 y puja sin sobrepujar al equipo.', draft.modules.auction, val => {
           draft.modules.auction = val;
           render();

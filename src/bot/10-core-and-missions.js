@@ -20,7 +20,7 @@
   if (needsStatsStart) state.statsStartedAt = Date.now();
   function log(message, type = 'info') { state.logs.unshift({at: Date.now(), message, type}); state.logs = state.logs.slice(0, 40); }
   let tabernaBusyUntil = 0;
-  ownerCanYield = () => !state.running || !((typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) || state.pending || state.pendingFight || state.pendingPve || state.pendingLoot || state.pendingHeal || state.pendingPackageFood || state.foodBuyTx || (state.goldTx && !state.goldTx.blocked) || (state.smeltTx && !state.smeltTx.blocked) || (state.repairTx && !state.repairTx.blocked));
+  ownerCanYield = () => !state.running || !((typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) || state.pending || state.pendingFight || state.pendingPve || state.pendingLoot || state.pendingHeal || state.pendingPackageFood || state.foodBuyTx || (state.foodSaleTx && !state.foodSaleTx.blocked) || (state.goldTx && !state.goldTx.blocked) || (state.smeltTx && !state.smeltTx.blocked) || (state.repairTx && !state.repairTx.blocked));
   const save = () => { if (!ownerActive) return; const serialized=JSON.stringify(state); if (localStorage.getItem(KEY)!==serialized) localStorage.setItem(KEY,serialized); };
   if (needsStatsStart) save();
   if (state.smeltTx?.blocked && ['Coste, saldo o vista previa no verificables.','Objeto o hueco no verificable antes del arrastre.'].includes(state.smeltTx.problem) && state.smeltReserveFixV1290!==true) {
@@ -177,7 +177,7 @@
     const match=handler.match(/^\s*selectDoll\(\s*(['"])([^'"]+)\1\s*\)\s*;?\s*$/);
     try {
       const url=new URL(match?.[2],location.href);
-      if (!visible(button) || !match || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='overview' || url.searchParams.get('doll')!=='1' || [...url.searchParams.keys()].some(k=>!['mod','doll','sh'].includes(k))) return 'unavailable';
+      if (!visible(button) || !match || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='overview' || url.searchParams.get('doll')!=='1' || ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(url.searchParams).some(k=>!['mod','doll','sh'].includes(k))) return 'unavailable';
     } catch { return 'unavailable'; }
     if (state.mainDollRequestedAt) {
       if (Date.now()-state.mainDollRequestedAt<15000) return 'waiting';

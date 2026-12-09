@@ -43,7 +43,7 @@
   function recoverPopup(kind) {
     if (captcha()) { stop('CAPTCHA detectado. Intervención humana requerida.'); return true; }
     const reportId=params.get('reportId'), type=params.get('t');
-    const safeReport=mod==='reports' && sub==='showCombatReport' && /^\d+$/.test(reportId || '') && ['0','1'].includes(type) && [...params.keys()].every(k=>['mod','submod','reportId','t','sh'].includes(k));
+    const safeReport=mod==='reports' && sub==='showCombatReport' && /^\d+$/.test(reportId || '') && ['0','1'].includes(type) && ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(params).every(k=>['mod','submod','reportId','t','sh'].includes(k));
     const key=kind+':' +(safeReport ? type+':'+reportId : 'overview');
     if (state.popupRecovery?.key===key && Date.now()-state.popupRecovery.at<60000) {
       if (!state.popupRecovery.waiting) {state.popupRecovery.waiting=true;state.message='Aviso persistente; volveré a comprobarlo sin repetir acciones.';log(state.message,'warn');save();}
@@ -53,7 +53,7 @@
     if (safeReport) target=location.href;
     else {
       const link=document.querySelector('#mainmenu a[href*="mod=overview"]');
-      try { const u=new URL(link?.getAttribute('href'),location.href); if (visible(link) && u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='overview' && !u.searchParams.has('doll') && [...u.searchParams.keys()].every(k=>['mod','sh'].includes(k))) target=u.href; } catch {}
+      try { const u=new URL(link?.getAttribute('href'),location.href); if (visible(link) && u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='overview' && !u.searchParams.has('doll') && ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).every(k=>['mod','sh'].includes(k))) target=u.href; } catch {}
     }
     if (!target) {
       if (Date.now()>=(state.popupRetryAt||0)) {state.popupRetryAt=Date.now()+60000;state.message='No hay una página segura para recuperar el aviso; volveré a comprobarlo.';log(state.message,'warn');save();}
@@ -118,7 +118,7 @@
     if (!stalled || captcha() || !verified()) return false;
     phase='recuperación'; const link=document.querySelector('#mainmenu a[href*="mod=overview"]'); let url;
     try {url=new URL(link?.getAttribute('href'),location.href);} catch {return false;}
-    if(!visible(link) || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='overview' || [...url.searchParams.keys()].some(k=>!['mod','sh'].includes(k))) return false;
+    if(!visible(link) || url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='overview' || ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(url.searchParams).some(k=>!['mod','sh'].includes(k))) return false;
     if(!navigation(link,'Recuperando '+(stalled==='expedition'?'expedición':'mazmorra')+' sin avance; vuelvo a comprobar el juego.')) return false;
     state.pveStallRecoveryAt=now;state.pveWatch={};state.pveTarget=null;delete state.pveRouteGuard;log('PvE sin avance durante dos minutos: reinicio seguro de navegación.','warn');save();return true;
     } catch (error) {
@@ -190,12 +190,21 @@
       }
     }
     if (!areaLink || areaLoc===null || (selected==='dungeon' && inConfiguredArea && (!dungeonLink || dungeonLoc===null))) {
+      // El juego muestra zonas inaccesibles como SPAN.inactive, sin enlace.
+      // No deducir si es por nivel, rezo o cualquier otra restricción.
+      const unavailable=(!areaLink || areaLoc===null) && [...document.querySelectorAll('#submenu2 .menuitem.inactive')].some(item=>visible(item) && areaMatches(item.textContent));
+      if (unavailable) {
+        state.pveTarget=null;state.lastPveAt=Date.now();
+        if (selected==='dungeon') state.dungeonRouteRetryAt=Date.now()+300000;
+        else state.expeditionRouteRetryAt=Date.now()+300000;
+        state.message='Zona '+area.name+' deshabilitada por el juego; '+(selected==='dungeon'?'mazmorra':'expedición')+' aplazada cinco minutos. Las demás tareas continúan.';log(state.message,'warn');save();return false;
+      }
       // Tras visitar la ciudad, sus enlaces sustituyen el menú de zonas.
       // Volver al territorio solo mediante el enlace GET visible y conocido.
       if ((!areaLink || areaLoc===null) && visible(document.querySelector('#submenuhead1'))) {
         const country=[...document.querySelectorAll('#submenuhead1 a.submenuswitch')].find(a=>{
           if (!visible(a)) return false;
-          try { const u=new URL(a.getAttribute('href'),location.href); return u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='map' && u.searchParams.get('submod')==='country' && [...u.searchParams.keys()].every(k=>['mod','submod','sh'].includes(k)); } catch { return false; }
+          try { const u=new URL(a.getAttribute('href'),location.href); return u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='map' && u.searchParams.get('submod')==='country' && ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).every(k=>['mod','submod','sh'].includes(k)); } catch { return false; }
         });
         if (country) { navigation(country,'Volviendo al territorio para encontrar la zona PvE.'); return true; }
       }
@@ -205,7 +214,7 @@
         const territory=document.querySelector('#cooldown_bar_expedition a');
         try {
           const u=new URL(territory?.getAttribute('href'),location.href);
-          const safe=visible(territory) && u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='location' && /^\d+$/.test(u.searchParams.get('loc')||'') && [...u.searchParams.keys()].every(k=>['mod','loc','sh'].includes(k));
+          const safe=visible(territory) && u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='location' && /^\d+$/.test(u.searchParams.get('loc')||'') && ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).every(k=>['mod','loc','sh'].includes(k));
           if (safe && (mod!=='location' || params.get('loc')!==u.searchParams.get('loc')) && navigation(territory,'Volviendo al territorio para comprobar la zona PvE.')) {
             state.pveTerritoryRetryAt=Date.now()+120000;save();return true;
           }

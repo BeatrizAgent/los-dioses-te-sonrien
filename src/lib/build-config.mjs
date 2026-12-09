@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
+export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
 
 export const DEFAULT_CONFIG = Object.freeze({
   playerLevel: 20,
@@ -8,6 +8,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     missions: true,
     healing: true,
     foodMarket: false,
+    foodSale: false,
     expedition: false,
     dungeon: false,
     guildGold: false,
@@ -93,11 +94,13 @@ export function normalizeBuildConfig(input, catalog) {
   const smeltingPriority = input.smeltingPriority ?? 'crystal';
   if (!['crystal','stamina','green-blue'].includes(smeltingPriority)) throw new TypeError('Prioridad de fundición no válida.');
   const marketProfile = input.marketProfile || '';
+  const foodSaleLimit = input.foodSaleLimit == null ? 10 : Number(input.foodSaleLimit);
+  if (!Number.isSafeInteger(foodSaleLimit) || foodSaleLimit<1 || foodSaleLimit>100) throw new RangeError('El límite de anuncios debe estar entre 1 y 100.');
   if (!['', 'huggin'].includes(marketProfile)) throw new TypeError('Perfil de mercado no válido.');
   const blockedMarketSellers = marketProfile === 'huggin' ? ['FanCarrazera','PrefectAcilius','CarrazeraFan','CurioUmbrius','CassianVesper'] : [];
   const auction = modules.auction ? { antoniusLucius: input.auction?.antoniusLucius !== false, usableFood: input.auction?.usableFood !== false, usableLimit: Number.isInteger(Number(input.auction?.usableLimit)) && Number(input.auction?.usableLimit) > 0 ? Math.max(1, Math.min(20, Number(input.auction.usableLimit))) : 10, packageFoodLimit: input.auction?.packageFoodLimit != null && Number.isInteger(Number(input.auction.packageFoodLimit)) && Number(input.auction.packageFoodLimit) >= 0 ? Math.min(100, Number(input.auction.packageFoodLimit)) : 20, goldReserve: Number.isSafeInteger(Number(input.auction?.goldReserve)) && Number(input.auction?.goldReserve) >= 0 ? Number(input.auction.goldReserve) : 50000 } : null;
   if (modules.auction && !auction.antoniusLucius && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
-  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, marketProfile, blockedMarketSellers, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
+  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
 }
 
 export function buildUserscript(config, fragments) {
