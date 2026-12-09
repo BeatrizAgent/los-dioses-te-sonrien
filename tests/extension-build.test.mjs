@@ -56,6 +56,9 @@ test('genera content-bot.js sintácticamente válido con configuración mutable,
   assert.match(script, /cmd\.action === 'configure'/);
   assert.match(script, /gladibot\.extConfig\.v1\./);
   assert.match(script, /localApiFetch/);
+  assert.match(script, /bot24h/);
+  assert.match(script, /smeltFirst/);
+  assert.match(script, /scrolls:\[/);
   assert.ok(!script.includes('await fetch(`${remoteApiBase}'));
 });
 

@@ -12,7 +12,7 @@ test('genera un userscript completo desde los ocho módulos y sustituye la confi
   const config = normalizeBuildConfig(DEFAULT_CONFIG, catalog);
   const result = buildUserscript(config, fragments);
   assert.match(result, /@name\s+Los Dioses Te Sonríen/);
-  assert.match(result, /@version\s+0\.12\.102/);
+  assert.match(result, /@version\s+0\.12\.104/);
   assert.match(result, /const BUILD_CONFIG = Object\.freeze\(\{"playerLevel":20/);
   assert.ok(result.trimEnd().endsWith('})();'));
   assert.ok(!result.includes('__BUILD_CONFIG__'));
@@ -100,7 +100,7 @@ test('el código generado valida CAPTCHA y no contiene funciones premium añadid
 });
 
 test('los módulos opcionales se limitan según las casillas y preservan las comprobaciones pendientes', () => {
-  assert.match(fragments[5], /BUILD_CONFIG\.modules\.guildGold && goldTick\(\)/);
+  assert.match(fragments[5], /const goldCanRun=BUILD_CONFIG\.modules\.guildGold/);
   assert.match(fragments[5], /mod === 'quests' && BUILD_CONFIG\.modules\.missions/);
   assert.match(fragments[5], /!BUILD_CONFIG\.modules\.arenaCircus/);
   assert.match(fragments[5], /goldTick\(true\)/);

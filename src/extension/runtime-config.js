@@ -30,8 +30,10 @@ function toInputConfig(cfg, catalog) {
     expeditionEnemyId: base.expedition?.enemy?.id || base.expeditionEnemyId || fallbackExp?.enemies?.[0]?.id || 'af-voodoo-temple-cobra',
     dungeonId: base.dungeon?.id || base.dungeonId || fallbackDung?.id || 'dungeon-temple-perdition',
     dungeonLossLimit: Number.isInteger(Number(base.dungeon?.lossLimit)) ? Number(base.dungeon.lossLimit) : (Number.isInteger(Number(base.dungeonLossLimit)) ? Number(base.dungeonLossLimit) : 3),
-    smeltingPriority: ['crystal', 'stamina', 'green-blue'].includes(base.smeltingPriority) ? base.smeltingPriority : 'crystal',
+    smeltingPriority: ['crystal', 'stamina', 'green-blue', 'scrolls'].includes(base.smeltingPriority) ? base.smeltingPriority : 'crystal',
+    smeltFirst: base.smeltFirst === true,
     marketProfile: base.marketProfile === 'huggin' ? 'huggin' : '',
+    foodSaleLimit: base.foodSaleLimit ?? 10,
     auction: {
       antoniusLucius: base.auction?.antoniusLucius !== false,
       usableFood: base.auction?.usableFood !== false,

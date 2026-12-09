@@ -24,6 +24,7 @@
     ['missions', 'Misiones', 'Acepta, reinicia y cobra tareas compatibles en el Panteón.'],
     ['healing', 'Curación y recogida', 'Cura al 40 % de vida y recoge utilizables de paquetes al baúl I.'],
     ['foodMarket', 'Comprar comida en alianza', 'Compra alimento en el mercado de alianza cuando falta comida. Requiere curación.'],
+    ['foodSale', 'Vender alimentos', 'Anuncia alimentos seguros en el mercado de alianza con un límite configurable.'],
     ['expedition', 'Expedición PvE', 'Ataca el enemigo elegido en la región y zona configuradas.'],
     ['dungeon', 'Mazmorra PvE', 'Avanza en la mazmorra elegida con reinicio tras límite de derrotas.'],
     ['guildGold', 'Paquetes de oro', 'Compra objetos nivel 1 (>100.000) y los anuncia en alianza.'],
@@ -37,6 +38,7 @@
     { id: 'pve', icon: '⚔', label: 'Combate y PvE', desc: 'Configura Arena, Circo Turma, Expedición y Mazmorra por nivel.' },
     { id: 'mercado', icon: '⚖', label: 'Curación y Mercado', desc: 'Curación, paquetes de oro y exclusión de vendedores.' },
     { id: 'forja', icon: '⚒', label: 'Subastas y Forja', desc: 'Reglas de subastas x5, prioridad de fundición y refinamiento.' },
+    { id: 'bot24h', icon: '🔥', label: 'Bot 24h', desc: 'Perfil dedicado de fundición continua, pergaminos y materiales.' },
     { id: 'eventos', icon: '✦', label: 'Eventos', desc: 'Microeventos y anuncios oficiales leídos del foro de Gladiatus.' },
     { id: 'rivales', icon: '⚑', label: 'Rivales', desc: 'Rendimiento histórico frente a rivales observados en Circo.' },
     { id: 'sistema', icon: '⚙', label: 'Extensión y Red', desc: 'Reglas de navegador, telemetría IA local y respaldo JSON.' },
@@ -48,6 +50,7 @@
     pve: 'M5 3l14 14 M19 3L5 17 M4 14l6 6 M14 20l6-6 M3 3l3 1-2 2z M21 3l-3 1 2 2z',
     mercado: 'M12 3v18 M4 7h16 M6 7l-3 6h6L6 7z M18 7l-3 6h6l-3-6z M7 21h10',
     forja: 'M4 20h16 M6 17h12l-2-4H8z M7 4l4 4-2 2-4-4z M11 8l7 7 M15 4l3-1 3 3-3 3-3-1-2 2',
+    bot24h: 'M12 2c2 4 6 6 6 11a6 6 0 1 1-12 0c0-3 2-6 3-7 0 2 1 3 2 3-1-3 0-5 1-7z',
     eventos: 'M4 5h16v16H4z M8 3v4 M16 3v4 M4 10h16 M8 14h2 M14 14h2 M8 17h2',
     rivales: 'M5 21V4 M5 4c5-3 9 3 14 0v9c-5 3-9-3-14 0',
     sistema: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6L7 7 M17 17l1.4 1.4 M18.4 5.6L17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
@@ -421,6 +424,7 @@
         for (const [label, keys] of [
           ['Combate', ['arenaCircus', 'missions', 'expedition', 'dungeon']],
           ['Subastas', ['auction']],
+          ['Venta de alimentos', ['foodSale']],
           ['Fundición', ['smelting']],
         ]) {
           const enabled = keys.every(key => draft.modules[key] === true);
@@ -435,7 +439,7 @@
         }
         ctrlCard.append(makeEl('div', 'card-sub', 'Combina grupos o ajusta cada función. Guarda los cambios para aplicarlos.'), groups);
 
-        const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado' };
+        const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', foodSale: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado' };
         for (const [key, title, desc] of MODULE_META) {
           ctrlCard.append(makeSwitchRow(title, desc, draft.modules[key] === true, val => {
             draft.modules[key] = val;
@@ -681,6 +685,23 @@
         scroll.append(healCard, sellerCard);
       } else if (activeTab === 'forja') {
         const aucCard = makeEl('div', 'card');
+        aucCard.append(makeSwitchRow('Vender alimentos en alianza', 'Prioriza el ciclo de venta y vuelve después a las demás tareas.', draft.modules.foodSale, val => {
+          draft.modules.foodSale = val;
+          render();
+        }));
+        if (draft.modules.foodSale) {
+          const field = makeEl('div', 'field');
+          const label = makeEl('label', '', 'Máximo de anuncios propios');
+          const input = makeEl('input', 'input');
+          input.type='number'; input.min='1'; input.max='100'; input.step='1';
+          input.value=String(draft.foodSaleLimit ?? 10);
+          input.onchange=()=>{draft.foodSaleLimit=Number(input.value);};
+          field.append(label,input); aucCard.append(field);
+        }
+        const saleProfile = makeEl('button','btn','Usar perfil de venta');
+        saleProfile.type='button';
+        saleProfile.onclick=()=>{for(const key of Object.keys(draft.modules)) draft.modules[key]=key==='foodSale';render();};
+        aucCard.append(saleProfile);
         aucCard.append(makeSwitchRow('Subastas x5', 'Memoriza cierre x5 y puja sin sobrepujar al equipo.', draft.modules.auction, val => {
           draft.modules.auction = val;
           render();
@@ -739,7 +760,7 @@
           const pField = makeEl('div', 'field');
           pField.append(makeEl('label', '', 'Prioridad de fundición'));
           const pSel = makeEl('select', 'select');
-          for (const [val, label] of [['crystal', 'Cristal'], ['stamina', 'Tintura de la resistencia'], ['green-blue', 'Equipo verde o azul']]) {
+          for (const [val, label] of [['crystal', 'Cristal'], ['stamina', 'Tintura de la resistencia'], ['green-blue', 'Equipo verde o azul'], ['scrolls', 'Pergaminos y materiales (prefijos clave)']]) {
             const opt = document.createElement('option');
             opt.value = val;
             opt.textContent = label;
@@ -756,6 +777,117 @@
         }));
 
         scroll.append(aucCard, forgeCard);
+      } else if (activeTab === 'bot24h') {
+        const apply24hProfile = (withAuction) => {
+          for (const key of Object.keys(draft.modules)) draft.modules[key] = false;
+          draft.modules.smelting = true;
+          if (withAuction) draft.modules.auction = true;
+          draft.smeltFirst = true;
+          if (!['scrolls', 'crystal', 'stamina', 'green-blue'].includes(draft.smeltingPriority)) {
+            draft.smeltingPriority = 'scrolls';
+          }
+          render();
+        };
+
+        const p24Card = makeEl('div', 'card');
+        p24Card.append(
+          makeEl('div', 'card-title', 'Bot 24h · Fundición y Pergaminos'),
+          makeEl('div', 'card-sub', 'Dedica esta cuenta a vaciar paquetes fundibles 24/7, guardar materiales en el Horreum y sacar pergaminos.')
+        );
+        const btnRow = makeEl('div', 'mode-groups');
+        const onlySmeltBtn = makeEl('button', 'mode-group' + (draft.modules.smelting && !draft.modules.arenaCircus && !draft.modules.expedition && !draft.modules.dungeon && !draft.modules.auction ? ' active' : ''), 'Solo Fundición 24h');
+        onlySmeltBtn.type = 'button';
+        onlySmeltBtn.onclick = () => apply24hProfile(false);
+
+        const smeltAucBtn = makeEl('button', 'mode-group' + (draft.modules.smelting && draft.modules.auction && !draft.modules.arenaCircus ? ' active' : ''), 'Fundición 24h + Subastas x5');
+        smeltAucBtn.type = 'button';
+        smeltAucBtn.onclick = () => apply24hProfile(true);
+        btnRow.append(onlySmeltBtn, smeltAucBtn);
+        p24Card.append(btnRow);
+
+        p24Card.append(makeSwitchRow('Prioridad absoluta a fundición', 'Comprueba y rellena los 6 huecos antes que subastas, oro o combate.', draft.smeltFirst === true, val => {
+          draft.smeltFirst = val;
+          render();
+        }, 'forja'));
+
+        const pField24 = makeEl('div', 'field');
+        pField24.append(makeEl('label', '', 'Objetivo de fundición 24h'));
+        const pSel24 = makeEl('select', 'select');
+        for (const [val, label] of [
+          ['scrolls', 'Pergaminos y materiales (prefijos clave)'],
+          ['green-blue', 'Todo equipo verde / azul'],
+          ['crystal', 'Cristal'],
+          ['stamina', 'Tintura de la resistencia'],
+        ]) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = label;
+          if (draft.smeltingPriority === val) opt.selected = true;
+          pSel24.append(opt);
+        }
+        pSel24.onchange = () => { draft.smeltingPriority = pSel24.value; };
+        pField24.append(pSel24);
+        p24Card.append(pField24);
+
+        const slotsCard = makeEl('div', 'card');
+        const slotsHead = makeEl('div', 'card-head');
+        const slotsTitle = makeEl('div');
+        slotsTitle.append(
+          makeEl('div', 'card-title', 'Huecos de fundición (en vivo)'),
+          makeEl('div', 'card-sub', 'Protege automáticamente épicos, rojos, naranjas y piezas Antonius / Lucius.')
+        );
+        const goSmeltBtn = makeEl('button', 'btn', 'Abrir Fundición');
+        goSmeltBtn.type = 'button';
+        goSmeltBtn.onclick = () => {
+          const sh = new URLSearchParams(location.search).get('sh') || '';
+          if (sh) location.assign('/game/index.php?mod=forge&submod=smeltery&sh=' + encodeURIComponent(sh));
+        };
+        slotsHead.append(slotsTitle, goSmeltBtn);
+        slotsCard.append(slotsHead);
+
+        const slots = Array.isArray(state.smeltSlots) ? state.smeltSlots : [];
+        if (slots.length) {
+          const sGrid = makeEl('div', 'cd-grid');
+          for (const s of slots) {
+            const tile = makeEl('div', 'cd-item');
+            const label = s.status === 'listo' ? 'Listo' : s.status === 'fundiendo' ? (s.timer || 'Fundiendo') : s.status === 'libre' ? 'Libre' : String(s.status || '—');
+            tile.append(makeEl('div', 'cd-name', 'Hueco ' + s.slot), makeEl('div', 'cd-val', label));
+            sGrid.append(tile);
+          }
+          slotsCard.append(sGrid);
+        } else {
+          slotsCard.append(makeEl('p', 'muted', 'Aún no se han leído los huecos. Abre Fundición o activa el bot para escanearlos.'));
+        }
+
+        const matsCard = makeEl('div', 'card');
+        const matsHead = makeEl('div', 'card-head');
+        const matsInfo = makeEl('div');
+        const prefixCount = Array.isArray(state.knownScrolls?.prefixes) ? state.knownScrolls.prefixes.length : 0;
+        const suffixCount = Array.isArray(state.knownScrolls?.suffixes) ? state.knownScrolls.suffixes.length : 0;
+        const matCount = Array.isArray(state.horreumMaterials?.items) ? state.horreumMaterials.items.length : 0;
+        matsInfo.append(
+          makeEl('div', 'card-title', 'Pergaminos y Horreum'),
+          makeEl('div', 'card-sub', state.knownScrolls?.at ? `${prefixCount} prefijos y ${suffixCount} sufijos conocidos · ${matCount} materiales detectados.` : 'Visita Forja y Almacén (Horreum) para actualizar el inventario.')
+        );
+        const goHorreumBtn = makeEl('button', 'btn', 'Abrir Horreum');
+        goHorreumBtn.type = 'button';
+        goHorreumBtn.onclick = () => {
+          const sh = new URLSearchParams(location.search).get('sh') || '';
+          if (sh) location.assign('/game/index.php?mod=forge&submod=storage&sh=' + encodeURIComponent(sh));
+        };
+        matsHead.append(matsInfo, goHorreumBtn);
+        matsCard.append(matsHead);
+        if (matCount) {
+          const mGrid = makeEl('div', 'cd-grid');
+          for (const m of state.horreumMaterials.items.slice(0, 8)) {
+            const tile = makeEl('div', 'cd-item');
+            tile.append(makeEl('div', 'cd-name', m.name), makeEl('div', 'cd-val', String(m.total)));
+            mGrid.append(tile);
+          }
+          matsCard.append(mGrid);
+        }
+
+        scroll.append(p24Card, slotsCard, matsCard);
       } else if (activeTab === 'eventos') {
         const evtHeadCard = makeEl('div', 'card');
         const eRow = makeEl('div', 'card-head');

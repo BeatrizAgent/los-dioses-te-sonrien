@@ -52,6 +52,14 @@ test('combatTick prioriza combate listo sobre mantenimiento en otra página, per
   vm.runInNewContext(combatSrc.slice(combatSrc.indexOf('  function combatTick()')) + '\ncombatTick()', ctx);
   assert.deepEqual(calls, ['auction']);
 
+  // Oro también recibe turno si combate permanece disponible continuamente.
+  calls.length = 0;
+  ctx.auctionWatchUrgency = () => 'watch';
+  ctx.BUILD_CONFIG.modules.repair = false;
+  ctx.state.goldWaitingSince = Date.now()-121000;
+  vm.runInNewContext(combatSrc.slice(combatSrc.indexOf('  function combatTick()')) + '\ncombatTick()', ctx);
+  assert.deepEqual(calls, ['gold']);
+
   // Después de una espera prolongada, fundición recibe turno incluso si PvE está listo.
   calls.length = 0;
   ctx.auctionWatchUrgency = () => 'watch';

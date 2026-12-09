@@ -120,7 +120,7 @@
       const count=inventory.filter(x=>x.getAttribute('data-hash') === p.hash).length;
       if (count>p.before) {
         state.pendingPackageFood=null; state.packageFoodTrip=false; delete state.packageScan;
-        if (collecting) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+120000;log('Utilizable recibido en el baúl I: '+p.name+'.','success');save();return true;}
+        if (collecting) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+120000;if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now();}log('Utilizable recibido en el baúl I: '+p.name+'.','success');save();return true;}
         log('Alimento recibido en el baúl I: '+p.name+'.','success'); save();
         navigation(document.querySelector('#mainmenu a[href*="mod=overview"]'), 'Volviendo para curar.'); return true;
       }
@@ -140,7 +140,7 @@
     }
     const go=number=>{
       let u;try{u=new URL(location.href);}catch{return false;}
-      if(u.origin!==location.origin || u.pathname!=='/game/index.php' || u.searchParams.get('mod')!=='packages' || u.searchParams.get('f')!=='7' || [...u.searchParams.keys()].some(k=>!['mod','f','fq','qry','sh','page'].includes(k)) || number<1 || number>100)return false;
+      if(u.origin!==location.origin || u.pathname!=='/game/index.php' || u.searchParams.get('mod')!=='packages' || u.searchParams.get('f')!=='7' || ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).some(k=>!['mod','f','fq','qry','sh','page'].includes(k)) || number<1 || number>100)return false;
       const key=page+':'+number,now=Date.now();
       if(scan.readNav?.key===key){if(now-scan.readNav.at<15000)return true;delete scan.readNav;save();return false;}
       scan.readNav={key,at:now};u.searchParams.delete('page');u.searchParams.set('page',String(number));state.message='Revisando página '+number+' de alimentos en paquetes.';save();location.assign(u.href);return true;
@@ -155,7 +155,7 @@
     const fingerprint=listed.map(x=>x.getAttribute('data-hash')).filter(validItemHash).sort().join('|');
     if(fingerprint && Object.entries(scan.fingerprints).some(([p,value])=>Number(p)!==page && value===fingerprint)){skipHealing('Página de paquetes repetida; revisaré después.');return true;}
     if(fingerprint)scan.fingerprints[page]=fingerprint;
-    const candidates=listed.map(collecting ? packageUsable : healingFood).filter(Boolean);
+    const candidates=listed.map(collecting ? (state.foodSaleCollect ? el=>{const candidate=foodSaleCandidate(el);return candidate?{item:el,name:candidate.name}:null;} : packageUsable) : healingFood).filter(Boolean);
     const available=candidates.filter(x=>x.item.hasAttribute('data-gca-flag_double-click-event') && validItemHash(x.item.getAttribute('data-hash')) && !(Array.isArray(state.unknownPackageFood) && state.unknownPackageFood.includes(x.item.getAttribute('data-hash'))));
     const food=available.find(x=>inventorySpace({inv,items:inventory},{width:Number(x.item.getAttribute('data-measurement-x')),height:Number(x.item.getAttribute('data-measurement-y'))},collecting ? 1 : 0));
     if (!food) {
@@ -173,7 +173,7 @@
   }
   function skipHealing(message) {
     delete state.healBagSwitchAt; delete state.packageFilterRequestedAt;
-    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+120000;delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,'warn');save();return;}
+    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+120000;if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now()+120000;}delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,'warn');save();return;}
     state.pendingHeal=null; state.packageFoodTrip=false; delete state.packageScan; delete state.packageWaitAt; state.healSkipUntil=Date.now()+60000;
     state.message=message; log(message,'warn'); save();
   }
@@ -290,7 +290,7 @@
     if (!Number.isSafeInteger(target)||target<1||target>100) return false;
     const allowed=['mod','fl','fq','f','qry','seller','s','p','sh'];
     const here=new URL(location.href),defaults={fl:'0',fq:'-1',f:'0',qry:'',seller:'',s:''};
-    const link=[...document.querySelectorAll('a[href]')].find(a=>{try{const u=new URL(a.getAttribute('href'),location.href);return u.origin===location.origin&&u.pathname==='/game/index.php'&&u.searchParams.get('mod')==='guildMarket'&&u.searchParams.getAll('p').length===1&&u.searchParams.get('p')===String(target)&&[...u.searchParams.keys()].every(k=>allowed.includes(k))&&Object.keys(defaults).every(k=>(u.searchParams.get(k)??defaults[k])===(here.searchParams.get(k)??defaults[k]));}catch{return false;}});
+    const link=[...document.querySelectorAll('a[href]')].find(a=>{try{const u=new URL(a.getAttribute('href'),location.href);return u.origin===location.origin&&u.pathname==='/game/index.php'&&u.searchParams.get('mod')==='guildMarket'&&u.searchParams.getAll('p').length===1&&u.searchParams.get('p')===String(target)&&((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).every(k=>allowed.includes(k))&&Object.keys(defaults).every(k=>(u.searchParams.get(k)??defaults[k])===(here.searchParams.get(k)??defaults[k]));}catch{return false;}});
     if(!visible(link))return false;const key=(params.get('p')||'1')+':'+target,now=Date.now();if(state.foodMarketNav?.key===key){if(now-state.foodMarketNav.at<10000)return true;delete state.foodMarketNav;save();return false;}state.foodMarketNav={key,at:now};state.message='Revisando página '+target+' de alimentos de alianza.';save();link.click();return true;
   }
   function foodSupportConfirmed() {
@@ -341,7 +341,7 @@
         if(!tx.loadedAt){tx.loadedAt=now;save();return true;} if(now-tx.loadedAt<5000)return true;
         const values=params.getAll('page'),page=Number(values[0]||'1'),scan=tx.scan;
         if(values.length>1||!Number.isSafeInteger(page)||page<1||page>100||!scan) return deferFoodCheck('Paginación de alimento ambigua; volveré a comprobarla.');
-        const go=n=>{let u;try{u=new URL(location.href);}catch{return false;}if(u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('f')!=='7'||u.searchParams.get('fq')!=='-1'||u.searchParams.get('qry')!==tx.name||[...u.searchParams.keys()].some(k=>!['mod','f','fq','qry','sh','page'].includes(k))||n<1||n>100)return false;const key='food:'+tx.stage+':'+tx.name+':'+(params.get('page')||'1')+':'+n;if(tx.readNav?.key===key){if(Date.now()-tx.readNav.at<10000)return true;delete tx.readNav;save();return false;}tx.readNav={key,at:Date.now()};u.searchParams.delete('page');u.searchParams.set('page',String(n));tx.loadedAt=0;tx.at=Date.now();save();location.assign(u.href);return true;};
+        const go=n=>{let u;try{u=new URL(location.href);}catch{return false;}if(u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('f')!=='7'||u.searchParams.get('fq')!=='-1'||u.searchParams.get('qry')!==tx.name||((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).some(k=>!['mod','f','fq','qry','sh','page'].includes(k))||n<1||n>100)return false;const key='food:'+tx.stage+':'+tx.name+':'+(params.get('page')||'1')+':'+n;if(tx.readNav?.key===key){if(Date.now()-tx.readNav.at<10000)return true;delete tx.readNav;save();return false;}tx.readNav={key,at:Date.now()};u.searchParams.delete('page');u.searchParams.set('page',String(n));tx.loadedAt=0;tx.at=Date.now();save();location.assign(u.href);return true;};
         const expected=scan.pages.length ? scan.pages.at(-1)+1 : 1;
         if(page!==expected)return go(expected) || deferFoodCheck('No se pudo abrir la página necesaria de alimento.');
         const listed=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')].filter(visible),fp=listed.map(e=>e.getAttribute('data-hash')).filter(validItemHash).sort().join('|');

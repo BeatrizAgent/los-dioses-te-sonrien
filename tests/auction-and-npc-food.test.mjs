@@ -35,13 +35,13 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.102/);
+  assert.match(script, /@version\s+0\.12\.104/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
   const combat = fragments[5];
   const idxRepair = combat.indexOf('BUILD_CONFIG.modules.repair && safeRepairTick()');
-  const idxGold = combat.indexOf('BUILD_CONFIG.modules.guildGold && goldTick()');
+  const idxGold = combat.indexOf('if(goldTick())return;');
   const idxSmelt = combat.indexOf('smeltTurn && safeSmeltingTick()');
   const idxAuction = combat.indexOf('BUILD_CONFIG.modules.auction && auctionTick(true)');
   assert.ok(idxRepair > 0 && idxGold > idxRepair && idxSmelt > idxGold && idxAuction > idxSmelt,
