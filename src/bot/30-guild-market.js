@@ -572,6 +572,10 @@
   function smeltItem(el, requireSource=true) {
     if (!el || !visible(el)) return null;
     if (el.getAttribute('data-reserved')==='true') return null;
+    if (BUILD_CONFIG.auction?.smeltEquipment === true) {
+      const rawLevel=el.getAttribute('data-level');
+      if (!/^\d+$/.test(rawLevel || '') || Number(rawLevel)<12 || Number(rawLevel)>24) return null;
+    }
     const basis=el.getAttribute('data-basis'), match=/^(\d+)-\d+$/.exec(basis || ''), type=Number(match?.[1]);
     // Tipos fundibles en Fundición: armas (1), escudos (2), armaduras (3), cascos (4), guantes (5) y zapatos (8).
     // Se excluyen anillos (6) y amuletos (9) porque la fundición no los admite y bloquearían el arrastre.
@@ -586,7 +590,7 @@
     const hash=el.getAttribute('data-hash'),width=Number(el.getAttribute('data-measurement-x')),height=Number(el.getAttribute('data-measurement-y'));
     if (typeof name!=='string' || !name.trim() || /\b(?:antonius|lucius)\b/i.test(name) || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
     const source=(el.closest?.('.packageItem')?.textContent || el.parentElement?.parentElement?.textContent || '').trim();
-    if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra|Subasta|Misión|Recompensa de la misión|Arena|Evento)\b/i.test(source)) return null;
+    if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra|Subasta|Casa de subastas|Misión|Recompensa de la misión|Arena|Evento)\b/i.test(source)) return null;
     return {el,hash,name:name.trim(),basis,width,height,quality:green?'green':'blue'};
   }
   function smeltNav(selector, expected, submod, message) {
@@ -727,19 +731,33 @@
         const form=document.querySelector('#pf'), input=form?.querySelector('input[name="qry"]'),filter=form?.querySelector('select[name="f"]'),quality=form?.querySelector('select[name="fq"]'),submit=form?.querySelector('input[type="submit"],button[type="submit"]'); let u;
         try {u=new URL(form?.getAttribute('action'),location.href);} catch {}
         if(!u||u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('submod')!=='search'||String(form.method).toLowerCase()!=='post'||!input||!filter||!quality||!visible(submit)) {smeltBlock('Buscador de paquetes no verificable.');return false;}
-        input.value=query;filter.value=targetF;quality.value=targetFq;tx.stage='search';tx.query=query;tx.typeFilter=targetF;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
+        input.value=query;filter.value=targetF;quality.value=targetFq;tx.stage='search';tx.query=query;tx.typeFilter=targetF;tx.qualityFilter=targetFq;tx.pages=[];tx.pageFingerprints={};tx.at=now;save();submit.click();return true;
       }
       if (now-tx.at<1200) return true;
       const expectedF=tx.typeFilter || '0', expectedFq=tx.qualityFilter || '-1';
       if (params.get('f')!==expectedF || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
       if (params.getAll('page').length>1 || (params.has('page') && !/^[1-9]\d*$/.test(params.get('page')))) {smeltBlock('Paginación de paquetes ambigua.');return false;}
-      if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
+      const page=Number(params.get('page')||'1');
+      const pages=tx.pages ||= [];
+      if (!Number.isSafeInteger(page) || page<1 || page>100 || page!==(pages.length ? pages[pages.length-1]+1 : 1)) {smeltBlock('Secuencia de páginas de paquetes no verificable.');return false;}
       const listedPackages=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')];
       if (listedPackages.length && !listedPackages.some(e=>e.hasAttribute('data-gca-flag_double-click-event')) && now-tx.at<8000) return true;
       const candidates=listedPackages.map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
       const hasSpace=goldSpace({inv,items},{width:1,height:1});
       const candidate=hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null;
       if (!candidate) {
+        const fingerprint=listedPackages.map(e=>e.getAttribute('data-hash')).filter(Boolean).sort().join('|');
+        const fingerprints=tx.pageFingerprints ||= {};
+        if (fingerprint && Object.values(fingerprints).includes(fingerprint)) {smeltBlock('Página de paquetes repetida.');return false;}
+        if (fingerprint) fingerprints[page]=fingerprint;
+        pages.push(page);
+        const next=document.querySelector('.paging_right_step');
+        if (hasSpace && next && visible(next)) {
+          let u;try {u=new URL(location.href);} catch {}
+          const keys=[];u?.searchParams.forEach((_,k)=>keys.push(k));
+          if (!u || u.origin!==location.origin || u.pathname!=='/game/index.php' || u.searchParams.get('mod')!=='packages' || keys.some(k=>!['mod','f','fq','qry','sh','page'].includes(k)) || page>=100) {smeltBlock('Siguiente página de paquetes no verificable.');return false;}
+          u.searchParams.set('page',String(page+1));tx.at=now;state.message='Revisando página '+(page+1)+' de paquetes para fundición.';save();location.assign(u.href);return true;
+        }
         state.smeltPrefixIndex=index+1;
         if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
         smeltDone('Sin equipo apto o sin espacio; continúo la rutina.');return true;
@@ -1069,6 +1087,7 @@
     return {
       antoniusLucius: c.antoniusLucius !== false,
       usableFood: c.usableFood !== false,
+      smeltEquipment: c.smeltEquipment === true,
       usableLimit: Number.isInteger(c.usableLimit) && c.usableLimit > 0 ? c.usableLimit : 10,
       packageFoodLimit: Number.isInteger(c.packageFoodLimit) && c.packageFoodLimit >= 0 ? c.packageFoodLimit : 20,
       goldReserve: Number.isSafeInteger(c.goldReserve) && c.goldReserve >= 0 ? c.goldReserve : 50000,
@@ -1173,6 +1192,9 @@
   function auctionPlanList() {
     const cfg = auctionConfig();
     const plan = [];
+    if (cfg.smeltEquipment) {
+      for (const mode of ['2', '3']) for (const category of [1,2,3,4,5,8]) plan.push({ mode, category, query:'', smeltEquipment:true });
+    }
     if (cfg.antoniusLucius) {
       for (const mode of ['2', '3']) {
         for (const query of AUCTION_MERC_QUERIES) plan.push({ mode, category: 0, query });
@@ -1190,7 +1212,7 @@
     if (!opts.length) return String(levelSel.options[0].value);
     opts.sort((a, b) => a.n - b.n);
     const q = String(step.query || '').toLowerCase();
-    const targetMin = q === 'lucius' ? 85 : q === 'antonius' ? 93 : 0;
+    const targetMin = step.smeltEquipment ? 12 : q === 'lucius' ? 85 : q === 'antonius' ? 93 : 0;
     if (!targetMin) return opts[0].v;
     const eligible = opts.filter(o => o.n <= targetMin);
     return (eligible.length ? eligible[eligible.length - 1] : opts[0]).v;
@@ -1318,7 +1340,12 @@
       const lowerText = text.toLowerCase();
       if (AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b))) continue;
       const name = auctionItemName(form, item);
-      if ((step.mode === '2' || step.mode === '3') && step.category === 0) {
+      if (step.smeltEquipment) {
+        const candidate=smeltItem(item, false);
+        if (!candidate || Number(candidate.basis.split('-')[0]) !== step.category) continue;
+        if (!picked || amount < picked.amount) picked = { form, bidBtn, id, amount, name };
+        continue;
+      } else if ((step.mode === '2' || step.mode === '3') && step.category === 0) {
         if (!/\b(?:antonius|lucius)\b/i.test(name)) continue;
         if (wantedQry && !name.toLowerCase().includes(wantedQry)) continue;
       } else if (step.mode === '2' && step.category === 7) {

@@ -705,6 +705,10 @@
           render();
         }));
         if (draft.modules.auction) {
+          aucCard.append(makeSwitchRow('Equipo para fundición (niveles 12–24)', 'Puja equipo verde o azul apto, priorizando la oferta más barata.', draft.auction.smeltEquipment === true, val => {
+            draft.auction.smeltEquipment = val;
+            render();
+          }));
           aucCard.append(makeSwitchRow('Pujar Antonius / Lucius', 'Equipo para gladiadores y mercenarios.', draft.auction.antoniusLucius, val => {
             draft.auction.antoniusLucius = val;
             render();

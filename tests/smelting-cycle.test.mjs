@@ -15,6 +15,13 @@ const item=(quality,classes,type='5',name='Guantes Servius')=>({classList:{conta
 test('selección real protege calidades superiores, comida y materiales',()=>{
  const {c}=setup(null);assert.ok(c.smeltItem(item('1',['item-i-blue'])));for(const x of [item('2',['item-i-purple']),item('3',['item-i-orange']),...['7','11','12','13','14','15','18','19','20','21'].map(type=>item('1',['item-i-blue'],type)),item('1',['item-i-blue','item-i-purple'])]) assert.equal(c.smeltItem(x),null);
 });
+test('modo equipo barato acepta solo niveles 12 a 24 verificables',()=>{
+ const {c}=setup(null,{BUILD_CONFIG:{modules:{smelting:true},auction:{smeltEquipment:true}}});
+ for(const [level,accepted] of [[11,false],[12,true],[24,true],[25,false],[null,false]]) {
+   const el=item('1',['item-i-blue']);const get=el.getAttribute;el.getAttribute=k=>k==='data-level'?(level===null?null:String(level)):get(k);
+   assert.equal(Boolean(c.smeltItem(el,false)),accepted,`nivel ${level}`);
+ }
+});
 test('confirma fundición solo con hueco en marcha y baúl correcto',()=>{
  const {c,state}=setup({stage:'rent',slot:2,hash:'opaque',name:'Guantes',at:Date.now(),actionAt:Date.now()}); assert.equal(c.smeltingTick(),true);assert.equal(state.smeltTx,null);assert.ok(state.smeltNextAt>Date.now());
  const x=setup({stage:'rent',slot:2,hash:'opaque',name:'Guantes',at:Date.now(),actionAt:Date.now()-21000},{inventoryItemByHash:()=>({})});x.c.smeltingTick();assert.equal(x.state.smeltTx.blocked,true);
@@ -100,12 +107,21 @@ test('ciclo simulado confirma recogida, traslado, arrastre y pago una sola vez',
 });
 
 
-test('fundicion no recorre paginas posteriores',()=>{
+test('fundición revisa la siguiente página y conserva el filtro',()=>{
  let destination='';const now=Date.now();const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};const inv={querySelectorAll:()=>[],getBoundingClientRect:()=>({width:256,height:160})};const packages={querySelectorAll:()=>[]};
  const next={getAttribute:()=>'/game/index.php?mod=packages&f=0&fq=-1&qry=Servius&page=3'};
  const document={querySelectorAll:()=>[],querySelector:s=>s.includes('data-bag-number')?bag:s==='#inv'?inv:s==='#packages'?packages:s==='.paging_right_step'?next:null};
- const x=setup({stage:'search',query:'Servius',at:now-6000},{goldSpace:()=>true,mod:'packages',sub:null,document,params:new URLSearchParams('f=0&fq=-1&qry=Servius&page=1'),location:{origin:'https://s64-es.gladiatus.gameforge.com',href:'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=packages',assign:u=>destination=u}});
- x.c.smeltingTick();assert.equal(destination,'');assert.equal(x.state.smeltTx,null);
+ const x=setup({stage:'search',query:'Servius',at:now-6000},{goldSpace:()=>true,mod:'packages',sub:null,document,params:new URLSearchParams('f=0&fq=-1&qry=Servius&page=1'),location:{origin:'https://s64-es.gladiatus.gameforge.com',href:'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=packages&f=0&fq=-1&qry=Servius&page=1',assign:u=>destination=u}});
+ x.c.smeltingTick();assert.equal(new URL(destination).searchParams.get('page'),'2');assert.equal(new URL(destination).searchParams.get('qry'),'Servius');assert.deepEqual([...x.state.smeltTx.pages],[1]);
+});
+test('encuentra en la segunda página equipo verde recibido de la casa de subastas',()=>{
+ let transfers=0;const now=Date.now();const el=item('0',['item-i-green'],'5','Guantes Servius');
+ el.parentElement.parentElement.textContent='Casa de subastas';el.hasAttribute=()=>true;el.dispatchEvent=()=>transfers++;
+ const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};const inv={querySelectorAll:()=>[]};const packages={querySelectorAll:()=>[el]};
+ const document={querySelectorAll:()=>[],querySelector:s=>s.includes('data-bag-number')?bag:s==='#inv'?inv:s==='#packages'?packages:null};
+ const tx={stage:'search',query:'Servius',at:now-6000,pages:[1],pageFingerprints:{}};
+ const x=setup(tx,{goldSpace:()=>true,mod:'packages',sub:null,document,MouseEvent:class {},window:{},params:new URLSearchParams('f=0&fq=-1&qry=Servius&page=2')});
+ x.c.smeltingTick();assert.equal(transfers,1);assert.equal(tx.stage,'transfer');assert.equal(tx.quality,'green');
 });
 
 test('excepción del módulo bloquea fundición sin romper la cola',()=>{
@@ -130,6 +146,7 @@ test('fundición green-blue excluye anillos y amuletos y filtra paquetes por cal
   assert.equal(c.smeltItem(item('1',['item-i-blue'],'9','Amuleto azul')),null);
   const auctionItem={...item('0',['item-i-green'],'3','Coraza verde'),parentElement:{parentElement:{textContent:'Subasta'}}};
   assert.ok(c.smeltItem(auctionItem));
+  assert.ok(c.smeltItem({...auctionItem,parentElement:{parentElement:{textContent:'Casa de subastas'}}}));
 
   const bag={classList:{contains:()=>true},getAttribute:()=> 'true'};
   const inv={querySelectorAll:()=>[],getBoundingClientRect:()=>({width:256,height:160})};

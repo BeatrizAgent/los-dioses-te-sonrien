@@ -9,7 +9,6 @@
 (() => {
   'use strict';
   const BUILD_CONFIG = Object.freeze(__BUILD_CONFIG__);
-  if (!/^(?:s\d+-es|s35-pt)\.gladiatus\.gameforge\.com$/i.test(new URL(location.href).hostname)) return;
   if (window.screen?.width <= 600 && !document.querySelector('meta[name="viewport"]') && document.head) {
     const viewport=document.createElement('meta'); viewport.name='viewport'; viewport.content='width=device-width, initial-scale=1'; document.head.append(viewport);
   }

@@ -36,6 +36,7 @@ function toInputConfig(cfg, catalog) {
     auction: {
       antoniusLucius: base.auction?.antoniusLucius !== false,
       usableFood: base.auction?.usableFood !== false,
+      smeltEquipment: base.auction?.smeltEquipment === true,
       usableLimit: Number.isInteger(Number(base.auction?.usableLimit)) ? Number(base.auction.usableLimit) : 10,
       packageFoodLimit: Number.isInteger(Number(base.auction?.packageFoodLimit)) ? Number(base.auction.packageFoodLimit) : 20,
       goldReserve: Number.isSafeInteger(Number(base.auction?.goldReserve)) ? Number(base.auction.goldReserve) : 50000,

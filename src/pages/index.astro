@@ -1,13 +1,15 @@
 ---
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import catalog from '../data/catalog.json';
 import bootstrap from '../bot/00-bootstrap.js?raw';
-import { EXTENSION_VERSION } from '../lib/build-extension.mjs';
+import { EXTENSION_ID, EXTENSION_VERSION } from '../lib/build-extension.mjs';
 const base = import.meta.env.BASE_URL;
 const releaseVersion = bootstrap.match(/^\/\/\s*@version\s+(\S+)/m)?.[1];
 if (!releaseVersion) throw new Error('No se encontró la versión del userscript.');
-const hasSignedXpi = existsSync(resolve(process.cwd(), 'public/extension/los-dioses-te-sonrien.xpi'));
+const updatesPath = resolve(process.cwd(), 'public/extension/updates.json');
+let hasSignedXpi = false;
+try { hasSignedXpi = existsSync(resolve(process.cwd(), 'public/extension/los-dioses-te-sonrien.xpi')) && JSON.parse(readFileSync(updatesPath, 'utf8')).addons[EXTENSION_ID].updates.some(update => update.version === EXTENSION_VERSION); } catch {}
 const expeditionCount = catalog.expeditions.reduce((sum, area) => sum + area.enemies.length, 0);
 const dungeonCount = catalog.dungeons.length;
 ---
@@ -57,8 +59,7 @@ const dungeonCount = catalog.dungeons.length;
         </div>
 
         <form id="bot-form" class="forge-form" style={`--module-icons: url("${base}images/module-icons-2026.png")`}>
-          <div class="form-topline"><span>CONFIGURACIÓN DE GENERACIÓN</span><span>EXCLUSIVO ALIANZA OLD_SCHOOL [TOXIC]</span></div>
-          <label class="level-field" for="alliance-member"><span><b>Nombre del personaje</b><small>Solo miembros de la alianza OLD_SCHOOL [TOXIC]</small></span><input id="alliance-member" name="allianceMember" type="text" placeholder="Ej. CassiusFerox" autocomplete="username" required /></label>
+          <div class="form-topline"><span>CONFIGURACIÓN DE GENERACIÓN</span><span>PARA CUALQUIER PERSONAJE</span></div>
           <label class="level-field" for="player-level"><span><b>Nivel de personaje</b><small>1–104 · requisito de acceso</small></span><input id="player-level" name="playerLevel" type="number" min="1" max="104" value="20" required /></label>
           <fieldset class="module-list">
             <legend>Módulos <small>· marca los que quieres incluir activos</small></legend>
@@ -77,7 +78,7 @@ const dungeonCount = catalog.dungeons.length;
 
           <label class="module-row"><input type="checkbox" id="market-profile-huggin" /><span class="module-glyph icon-gold" aria-hidden="true"></span><span><b>Perfil de mercado huggin</b><small>Excluye FanCarrazera, PrefectAcilius, CarrazeraFan, CurioUmbrius y CassianVesper al comprar oro o alimento. Solo activa esta opción para el personaje que corresponda.</small></span><span class="checkmark" aria-hidden="true"></span></label>
           <label class="module-row"><input type="checkbox" id="taberna-sync" /><span class="module-glyph" aria-hidden="true">✦</span><span><b>Participar en la taberna</b><small>Añade un botón para publicar nombre, servidor y nivel del personaje en taberna.yampi.eu. Son visibles para todos. No envía contraseñas ni sesión; no se envía nada hasta pulsarlo.</small></span><span class="checkmark" aria-hidden="true"></span></label>
-          <label class="module-row"><input type="checkbox" id="alliance-chat" /><span class="module-glyph" aria-hidden="true">💬</span><span><b>Chat de alianza y mensajería IA (Taberna · opcional)</b><small>Desactivado por defecto y no obligatorio. Si lo marcas, el bot escucha menciones @TuPersonaje en el chat de alianza y correos privados nuevos en segundo plano (sin contestar correos antiguos ni interrumpir combates), encola en taberna.yampi.eu con deduplicación y tope anti-bucle (excluye CassiusFerox). Puedes pausarlo desde el panel.</small></span><span class="checkmark" aria-hidden="true"></span></label>
+          <label class="module-row"><input type="checkbox" id="alliance-chat" /><span class="module-glyph" aria-hidden="true">💬</span><span><b>Chat de alianza y mensajería IA (Taberna · opcional)</b><small>Desactivado por defecto y no obligatorio. Si lo marcas, el bot escucha menciones @TuPersonaje en el chat de alianza y correos privados nuevos en segundo plano (sin contestar correos antiguos ni interrumpir combates), encola en taberna.yampi.eu con deduplicación y tope anti-bucle. Puedes pausarlo desde el panel.</small></span><span class="checkmark" aria-hidden="true"></span></label>
           <label class="module-row"><input type="checkbox" id="remote-control" /><span class="module-glyph" aria-hidden="true">⌘</span><span><b>Control remoto local (Protocolo · opcional)</b><small>Desactivado por defecto y no obligatorio. Si lo marcas, el bot envía estado resumido (HP, oro, actividad y alertas) al gestor local en 127.0.0.1:47631 y acepta órdenes de pausa, reanudación o desatasco desde la web, terminal o chat. Nunca envía contraseñas ni cookies.</small></span><span class="checkmark" aria-hidden="true"></span></label>
 
           <section class="target-fields" id="smelting-fields" hidden><label for="smelting-priority">Prioridad de fundición<select id="smelting-priority"><option value="crystal">Cristal</option><option value="stamina">Tintura de la resistencia</option><option value="green-blue">Equipo verde o azul</option></select></label><p class="route-caveat">Función experimental: usa oro y consume equipo verde o azul. Protege objetos púrpura, naranja, rojo y bienes de forja. La recogida automática de materiales sigue pendiente de verificar en juego.</p></section>
@@ -195,7 +196,7 @@ const dungeonCount = catalog.dungeons.length;
       </section>
 
       <section class="install-section wrap" id="instalacion" aria-labelledby="install-title">
-        <div class="section-head install-head"><div><p class="overline"><span class="rule"></span> INSTALACIÓN</p><h2 id="install-title">Del archivo<br /><i>al navegador.</i></h2></div><p>El bot principal admite mundos españoles y s35-pt con interfaz española; s35-pt sigue pendiente de validación instalada.</p></div>
+        <div class="section-head install-head"><div><p class="overline"><span class="rule"></span> INSTALACIÓN</p><h2 id="install-title">Del archivo<br /><i>al navegador.</i></h2></div><p>El bot principal permite cualquier servidor de Gladiatus. Las funciones dependen de la interfaz del juego y no se han validado en todos los idiomas.</p></div>
         <article class="install-route ext-install-card" id="extension-pc">
           <span class="platform-label">NUEVO · EXTENSIÓN PC (FIREFOX + CHROME DEV) · v{EXTENSION_VERSION}</span>
           <h3>Extensión con Dashboard in-game</h3>

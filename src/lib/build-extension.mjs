@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.111';
+export const EXTENSION_VERSION = '0.12.116';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 
@@ -275,9 +275,11 @@ export function buildExtensionContentScript({
   panel = assertReplace(
     panel,
     "          } else {\n            await ackRemoteCommand(cmd.id, false, 'Acción no soportada en el navegador.');\n          }",
-    `          } else if (cmd.action === 'configure') {
+    `          } else if (cmd.action === 'configure' || cmd.action === 'configure_extension') {
             try {
-              const patch = cmd.params && typeof cmd.params === 'object' ? cmd.params : {};
+              if (cmd.action === 'configure_extension' && (cmd.params?.character !== accountName || cmd.params?.server !== host.split('.')[0])) throw new Error('El personaje o servidor ya no coincide.');
+              const patch = cmd.action === 'configure_extension' ? cmd.params?.patch : cmd.params;
+              if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Configuración no válida.');
               const merged = mergeConfigPatch(BUILD_CONFIG, patch, EXT_CATALOG);
               applyHotConfig(BUILD_CONFIG, state, merged, EXT_CATALOG, localStorage, extConfigStorageKey(host, accountName), log);
               if (Array.isArray(patch.blockedMarketSellers)) {

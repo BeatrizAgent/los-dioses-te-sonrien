@@ -29,6 +29,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   assert.deepEqual(cfg.auction, {
     antoniusLucius: true,
     usableFood: true,
+    smeltEquipment: false,
     usableLimit: 10,
     packageFoodLimit: 20,
     goldReserve: 50000,
@@ -36,6 +37,27 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
   assert.match(script, /@version\s+0\.12\.104/);
+});
+
+test('modo de subasta de fundición se activa de forma independiente', () => {
+  const cfg = normalizeBuildConfig({ ...DEFAULT_CONFIG, modules: { ...DEFAULT_CONFIG.modules, auction: true }, auction: { antoniusLucius: false, usableFood: false, smeltEquipment: true, goldReserve: 0 } }, catalog);
+  assert.equal(cfg.auction.smeltEquipment, true);
+  assert.equal(cfg.auction.goldReserve, 0);
+  assert.equal(cfg.auction.antoniusLucius, false);
+  assert.equal(cfg.auction.usableFood, false);
+});
+
+test('modo para fundir recorre ambas subastas y excluye categorías no fundibles', () => {
+  const market = fragments[3];
+  const source = market.slice(market.indexOf('  function auctionPlanList()'), market.indexOf('  function desiredAuctionLevel('));
+  const ctx = { auctionConfig: () => ({ smeltEquipment:true, antoniusLucius:false, usableFood:false }) };
+  vm.createContext(ctx);
+  vm.runInContext(source, ctx);
+  const plan = Array.from(ctx.auctionPlanList());
+  assert.equal(plan.length, 12);
+  assert.deepEqual([...new Set(plan.map(s => s.mode))], ['2', '3']);
+  assert.deepEqual([...new Set(plan.map(s => s.category))], [1,2,3,4,5,8]);
+  assert.ok(plan.every(s => s.smeltEquipment));
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -95,7 +117,7 @@ test('fundición nunca selecciona ni busca objetos Antonius o Lucius', () => {
   assert.ok(namesLine, 'smeltNames debe existir');
   assert.doesNotMatch(namesLine, /Antonius|Lucius/i, 'Antonius y Lucius no deben estar en smeltNames');
   const smeltFn = market.slice(market.indexOf('  function smeltItem('), market.indexOf('  function smeltNav('));
-  const ctx = { visible: () => true, validItemHash: () => true, Number, JSON };
+  const ctx = { visible: () => true, validItemHash: () => true, Number, JSON, BUILD_CONFIG: { auction: null } };
   vm.createContext(ctx);
   vm.runInContext(smeltFn, ctx);
   const makeEl = (name, basis = '5-7') => ({

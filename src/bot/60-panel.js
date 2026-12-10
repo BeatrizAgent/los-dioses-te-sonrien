@@ -55,7 +55,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(remotePrefKey) || 'null');
       if (saved && typeof saved.enabled === 'boolean') remoteCfg.enabled = saved.enabled;
-      if (typeof saved?.botId === 'string' && /^bot-[2-6]$/.test(saved.botId)) remoteCfg.botId = saved.botId;
+      if (typeof saved?.botId === 'string' && /^bot-[2-7]$/.test(saved.botId)) remoteCfg.botId = saved.botId;
     } catch {}
     const saveRemoteCfg = () => { try { localStorage.setItem(remotePrefKey, JSON.stringify(remoteCfg)); } catch {} };
 
@@ -72,8 +72,8 @@
     const rcSelect = document.createElement('select');
     rcSelect.setAttribute('aria-label', 'Perfil remoto');
     rcSelect.style.cssText = 'padding:4px 6px;border-radius:6px;background:#151b23;color:#ece6d9;border:1px solid #806c4d;font:inherit;font-size:12px;';
-    for (const id of ['bot-2', 'bot-3', 'bot-4', 'bot-5', 'bot-6']) {
-      const opt = document.createElement('option'); opt.value = id; opt.textContent = id.toUpperCase();
+    for (const id of ['bot-2', 'bot-3', 'bot-4', 'bot-5', 'bot-6', 'bot-7']) {
+      const opt = document.createElement('option'); opt.value = id; opt.textContent = id === 'bot-7' ? 'BOT MAESTRO' : id.toUpperCase();
       if (id === remoteCfg.botId) opt.selected = true;
       rcSelect.append(opt);
     }
@@ -826,7 +826,7 @@
       finally { button.disabled=false; }
     };
   }
-  if (BUILD_CONFIG.allianceChat === true && accountName.normalize('NFKC').trim().toLowerCase() !== 'cassiusferox') {
+  if (BUILD_CONFIG.allianceChat === true) {
     const chatApiBase = 'https://taberna.yampi.eu';
     const normAcc = encodeURIComponent(accountName.normalize('NFKC').trim().toLowerCase());
     const chatPrefKey = 'gladibot.allianceChat.v1.' + host + '.' + normAcc;

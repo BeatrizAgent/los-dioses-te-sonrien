@@ -3,12 +3,14 @@
     if (dialog?.id!=='blackoutDialognotification') return false;
     const header=String(dialog.querySelector('#header_notification')?.textContent || '').normalize('NFKC').trim();
     const body=String(dialog.querySelector('#dialogTxtnotification')?.textContent || '').normalize('NFKC').replace(/\s+/g,' ').trim();
-    if (!/^¡?Enhorabuena!?$/i.test(header) || !/^Has encontrado parte de un disfraz:\s*.+?\s*¿Ver disfraces\?$/i.test(body) || /captcha|turnstile|verificaci[oó]n|rub[ií]|diamant|premium|comprar|pagar|coste|precio|gastar/i.test(body)) return false;
+    const costume=/^Has encontrado parte de un disfraz:\s*.+?\s*¿Ver disfraces\?$/i.test(body);
+    const chest=/^Tras una gloriosa batalla, los dioses te bendicen con su voluntad y te conceden un Baúl de la providencia divina\. Es posible conseguir un baúl cada día en las arenas\. ¿Ir a la cámara del tesoro\?$/i.test(body);
+    if (!/^¡?Enhorabuena!?$/i.test(header) || (!costume && !chest) || /captcha|turnstile|verificaci[oó]n|rub[ií]|diamant|premium|comprar|pagar|coste|precio|gastar/i.test(body)) return false;
     const button=dialog.querySelector('#linkcancelnotification');
     if (!visible(button) || button.disabled || button.form || button.tagName!=='INPUT' || button.type!=='submit' || button.value!=='No' || !/^\s*blackoutDialog\(\s*false\s*\)\s*;?\s*$/.test(button.getAttribute('onclick') || '')) return false;
     const previous=noticeAttempts.get(dialog);
     if (previous) { if (Date.now()-previous<15000) return true; return recoverPopup('aviso persistente'); }
-    noticeAttempts.set(dialog,Date.now());state.message='Disfraz encontrado; cerrando aviso y continuando.';log(state.message);save();button.click();return true;
+    noticeAttempts.set(dialog,Date.now());state.message=chest?'Baúl de arena recibido; cerrando aviso y continuando.':'Disfraz encontrado; cerrando aviso y continuando.';log(state.message);save();button.click();return true;
   }
   function dismissCompletionNotice(dialog) {
     if (!['blackoutDialognotification','blackoutDialog','blackoutDialogLoginBonus'].includes(dialog?.id)) return false;
