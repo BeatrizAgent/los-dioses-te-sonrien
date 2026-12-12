@@ -12,6 +12,8 @@ El userscript 0.12.109 admite variantes de palabras completas y singular/plural 
 
 El userscript 0.12.110 conserva la comunicación al navegar si la identidad verificada y la huella efímera de la sesión coinciden. Al cambiar la sesión, exige volver a identificar el personaje. La huella no contiene el token en claro. Validación instalada pendiente.
 
+El userscript 0.12.111 aplaza las rutas de alianza sin acceso y busca comida en Bienes generales si está activada la curación. Una compra no confirmada permanece pendiente sin repetirse. Validado con pruebas simuladas; ciclo instalado pendiente.
+
 Web de configuración y generación de un userscript para Gladiatus, hecha con Astro y publicada en GitHub Pages. El generador compone el archivo dentro del navegador con los módulos y objetivos marcados; no envía la configuración a un servicio.
 
 ## Qué hace

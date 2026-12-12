@@ -11,6 +11,24 @@ function setup() {
  c.foodMarketOffers=()=>[{price:1500000,food,seller:'Aliado',notice:null,button:{click(){clicks++;}}}];
  return {c,state,get clicks(){return clicks}};
 }
+test('sin acceso al mercado de alianza busca comida en Bienes generales',()=>{
+ const x=setup();x.c.mod='overview';x.c.BUILD_CONFIG={modules:{healing:true}};x.c.goldNav=()=>false;
+ assert.equal(x.c.foodMarketTick(),false);assert.equal(x.state.foodBuyNeeded,false);assert.equal(x.state.npcFoodNeeded,true);assert.ok(x.state.foodBuyRetryAt>Date.now());
+});
+test('si la ruta de alianza devuelve otra página no entra en bucle',()=>{
+ const x=setup();x.c.mod='overview';x.c.BUILD_CONFIG={modules:{healing:true}};x.state.foodMarketEntryAt=Date.now()-6000;
+ x.c.goldNav=()=>{throw Error('no debe volver a navegar');};assert.equal(x.c.foodMarketTick(),false);assert.equal(x.state.npcFoodNeeded,true);
+});
+test('sin Templum visible no navega por una dirección de alianza inventada',()=>{
+ const x=setup();x.c.mod='overview';x.c.ownerActive=true;x.state.running=true;x.c.captcha=()=>false;x.c.verified=()=>true;
+ x.c.document={querySelectorAll:()=>[]};x.c.location.assign=()=>{throw Error('navegación no permitida');};
+ assert.equal(x.c.templePrayTick(),false);assert.ok(x.state.templePrayRetryAt>Date.now());
+});
+test('compra a NPC sin confirmar permanece pendiente y no se repite',()=>{
+ const x=setup();x.c.mod='overview';x.c.ownerActive=true;x.state.running=true;x.c.captcha=()=>false;x.c.verified=()=>true;
+ x.c.document={querySelector:()=>null};x.state.npcFoodTx={hash:'h',basis:'7-1',price:10,beforeGold:100,beforeCount:0,at:Date.now()-13000};
+ assert.equal(x.c.npcFoodTick(),false);assert.ok(x.state.npcFoodTx.unknownAt);assert.equal(x.c.npcFoodTick(),false);assert.ok(x.state.npcFoodTx);
+});
 test('comprueba paquetes antes de comprar alimento asequible',()=>{const x=setup();assert.equal(x.c.foodMarketTick(),true);assert.equal(x.clicks,0);assert.equal(x.state.foodBuyTx.price,1500000);assert.equal(x.state.foodBuyTx.stage,'baseline');});
 test('compra incierta no se repite ni se confirma por saldo',()=>{const x=setup();x.state.foodBuyTx={stage:'buy',price:1500000,balanceBefore:3500000,confirmed:true,name:'Pan'};for(let i=0;i<3;i++)assert.equal(x.c.foodMarketTick(),false);assert.equal(x.clicks,0);assert.equal(x.state.foodBuyTx.stage,'buy');});
 test('solo una oferta igual con referencia previa inicia compra una vez',()=>{const x=setup();x.state.foodBuyTx={stage:'readyBuy',price:1500000,seller:'Aliado',name:'Pan',amount:1000,level:1,basis:'7-1',offerHash:'foodhash',offerId:'123',baselineEmpty:true};assert.equal(x.c.foodMarketTick(),true);assert.equal(x.clicks,1);assert.equal(x.state.foodBuyTx.stage,'buy');assert.equal(x.c.foodMarketTick(),true);assert.equal(x.clicks,1);});

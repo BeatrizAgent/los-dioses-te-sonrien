@@ -388,9 +388,19 @@
     const support=state.foodSupportNeeded===true;
     if ((!state.foodBuyNeeded && !support) || state.goldPreviousReview || state.goldTx || (state.smeltTx && !state.smeltTx.blocked) || state.repairTx) return false;
     if (mod!=='guildMarket') {
-      if (!goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Buscando alimento en el mercado de la alianza.')) { state.foodBuyNeeded=false; state.foodBuyRetryAt=Date.now()+60000; save(); return false; }
+      if (state.foodMarketEntryAt && Date.now()-state.foodMarketEntryAt<5000) return true;
+      const failedEntry=!!state.foodMarketEntryAt;
+      delete state.foodMarketEntryAt;
+      if (failedEntry || !goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Buscando alimento en el mercado de la alianza.')) {
+        state.foodBuyNeeded=false; state.foodBuyRetryAt=Date.now()+300000;
+        if (support) {state.foodSupportNeeded=false;state.goldSupportSweepDone=true;}
+        else if (typeof BUILD_CONFIG !== 'undefined' && BUILD_CONFIG.modules?.healing && !state.npcFoodTx && Date.now()>=(state.npcFoodRetryAt||0)) state.npcFoodNeeded=true;
+        state.message='Mercado de alianza no disponible; revisaré Bienes generales.'; log(state.message,'warn'); save(); return false;
+      }
+      state.foodMarketEntryAt=Date.now(); save();
       return true;
     }
+    if (state.foodMarketEntryAt) {delete state.foodMarketEntryAt;save();}
     if (Date.now()-goldPageOpenedAt<1500) return true;
     const balance=goldBalance(), offer=foodMarketOffers(support).find(x=>!sellerBlocked(x.seller) && Number.isSafeInteger(balance) && x.price<=balance && !(state.foodUnknownOffers||[]).some(u=>u.id===x.food.item.getAttribute('data-item-id') && u.hash===x.food.item.getAttribute('data-hash')));
     if (!offer) {
@@ -421,8 +431,8 @@
         state.npcFoodTx=null; state.npcFoodNeeded=false; state.healSkipUntil=0; save(); return true;
       }
       if (now-tx.at>12000) {
-        log('Compra de alimento en Bienes generales sin confirmar; revisaré más tarde.','warn');
-        state.npcFoodTx=null; state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false;
+        if (!tx.unknownAt) {tx.unknownAt=now;log('Compra de alimento en Bienes generales sin confirmar; no repetiré la compra.','warn');save();}
+        return false;
       }
       return true;
     }
@@ -489,15 +499,14 @@
     if (!remotePray && now<(state.templePrayRetryAt||0)) return false;
     if (state.goldTx || state.repairTx || state.foodBuyTx || state.npcFoodTx || (!remotePray && ((state.smeltTx && !state.smeltTx.blocked) || state.auctionTx))) return false;
     if (mod!=='guildTemple') {
+      if (state.templeEntryAt && now-state.templeEntryAt<5000) return true;
+      if (state.templeEntryAt) {delete state.templeEntryAt;state.templePrayRetryAt=now+300000;save();return false;}
       const direct=[...document.querySelectorAll('#gca_shortcuts_bar a[href*="mod=guildTemple"], #content a[href*="mod=guildTemple"]')].find(visible);
-      if (direct) return navigation(direct,'Sin comida disponible; abriendo Templum para rezar por el Inframundo.');
-      const sh=params.get('sh') || (()=>{ try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href||'',location.href).searchParams.get('sh'); } catch { return ''; } })();
-      if (!sh) { state.templePrayRetryAt=now+300000; save(); return false; }
-      if (now-(state.lastNavigationAt||0)<1500) return true;
-      state.lastNavigationAt=now; state.message='Sin comida disponible; abriendo Templum para rezar por el Inframundo.'; save();
-      location.assign('/game/index.php?mod=guildTemple&sh='+encodeURIComponent(sh));
-      return true;
+      if (!direct) {state.templePrayRetryAt=now+300000;state.message='Templum de alianza no disponible; continúo con tareas seguras.';save();return false;}
+      if (navigation(direct,'Sin comida disponible; abriendo Templum para rezar por el Inframundo.')) {state.templeEntryAt=now;save();return true;}
+      return false;
     }
+    if (state.templeEntryAt) {delete state.templeEntryAt;save();}
     const contentText=(document.querySelector('#content')?.textContent||'').replace(/\s+/g,' ');
     if (document.querySelector('#duration') || /todav[ií]a est[aá]s sumido en tu plegaria|terminar el rezo/i.test(contentText)) {
       state.templePraying=true;
