@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Los Dioses Te Sonríen - Asistente Gladiatus
 // @namespace    axelbot.evento
-// @version      0.12.109
+// @version      0.12.110
 // @description  Bot configurable para Gladiatus. Revisa los módulos elegidos antes de activarlo.
 // @match        https://*.gladiatus.gameforge.com/game/index.php*
 // @grant        none
 // ==/UserScript==
-(() => {
+(async () => {
   'use strict';
   const BUILD_CONFIG = Object.freeze(__BUILD_CONFIG__);
   if (window.screen?.width <= 600 && !document.querySelector('meta[name="viewport"]') && document.head) {
@@ -16,13 +16,22 @@
   const character = document.querySelector('.playername_achievement, .playername.ellipsis, .player_name_bg .playername, .playername, #header_values_name, #header_values_playername, #avatar .char_name');
   let accountName = '';
   const initialParams = new URLSearchParams(location.search);
+  // Solo se conserva una huella efímera en sessionStorage, nunca el token.
+  let sessionFingerprint = '';
+  try {
+    const secret = initialParams.get('sh');
+    if (secret && crypto?.subtle) {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(location.hostname + '\0' + secret));
+      sessionFingerprint = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {}
   if (initialParams.get('mod') === 'overview' && (!initialParams.has('doll') || ['0','1'].includes(initialParams.get('doll')))) {
     if (character?.textContent.trim() && character.getClientRects().length) {
       accountName = character.textContent.trim();
-      sessionStorage.setItem(ID, JSON.stringify({name:accountName,at:Date.now()}));
+      sessionStorage.setItem(ID, JSON.stringify({name:accountName,at:Date.now(),sessionFingerprint}));
     }
   } else {
-    try { const identity=JSON.parse(sessionStorage.getItem(ID)); if (identity?.name && Date.now()-identity.at >= 0 && Date.now()-identity.at < 15*60*1000) accountName=identity.name; } catch {}
+    try { const identity=JSON.parse(sessionStorage.getItem(ID)); if (identity?.name && (!identity.sessionFingerprint || !sessionFingerprint || identity.sessionFingerprint === sessionFingerprint) && Date.now()-identity.at >= 0 && Date.now()-identity.at < 15*60*1000) accountName=identity.name; } catch {}
   }
   let waitingNotice = null;
   let ownerActive = false, ownerStarted = false, ownerRelease = null;

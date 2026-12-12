@@ -478,7 +478,7 @@
       };
     }
     async function sendOverviewSnapshot(force = false) {
-      if (!remoteCfg.enabled || !ownerActive || !verified() || mod !== 'overview') return false;
+      if (!remoteCfg.enabled || !ownerActive || !verified() || !remoteIdentityVisible()) return false;
       if (!force && Date.now() - lastSnapshotAt < 5 * 60 * 1000) return false;
       const snap = collectOverviewSnapshot();
       if (!snap) return false;
@@ -489,7 +489,7 @@
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(snap),
+          body: JSON.stringify({ ...snap, server: host.split('.')[0] }),
           signal: AbortSignal.timeout(5000),
         });
         if (res.ok) { lastSnapshotAt = Date.now(); delete state.remoteSnapshotRequested; save(); return true; }
@@ -557,19 +557,45 @@
       }
       return true;
     }
+    function remoteIdentityVisible() {
+      const current = document.querySelector('.playername_achievement, .playername.ellipsis, .player_name_bg .playername, .playername, #header_values_name, #header_values_playername, #avatar .char_name');
+      return mod === 'overview' && (!params.has('doll') || ['0', '1'].includes(params.get('doll'))) && !!current?.getClientRects().length && current.textContent.trim() === accountName;
+    }
+    function remoteIdentitySafe() {
+      if (remoteIdentityVisible()) return verified();
+      try {
+        const identity = JSON.parse(sessionStorage.getItem(ID));
+        return verified() && !!sessionFingerprint && identity.sessionFingerprint === sessionFingerprint;
+      } catch { return false; }
+    }
+    function remoteCommandStart(id) {
+      const key = 'gladibot.remote.command.' + id;
+      const existing = localStorage.getItem(key);
+      if (existing !== null) return { fresh: false, value: existing };
+      localStorage.setItem(key, '{}');
+      return { fresh: true };
+    }
     async function ackRemoteCommand(id, ok, detail) {
-      await fetch(`${remoteApiBase}/api/bot/commands/${encodeURIComponent(id)}/ack`, {
+      const key = 'gladibot.remote.command.' + id;
+      try { localStorage.setItem(key, JSON.stringify({ ok, detail })); } catch { return; }
+      if (!remoteIdentitySafe()) return;
+      const response = await fetch(`${remoteApiBase}/api/bot/commands/${encodeURIComponent(id)}/ack`, {
         method: 'POST',
         mode: 'cors',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ok, detail }),
+        body: JSON.stringify({ ok, detail, botId: remoteCfg.botId, server: host.split('.')[0], character: accountName }),
         signal: AbortSignal.timeout(5000),
       });
+      if (response.ok) { try { localStorage.removeItem(key); } catch {} }
     }
     async function sendRemoteHeartbeat() {
-      if (!remoteCfg.enabled || !ownerActive || !verified()) return;
+      if (!remoteCfg.enabled) { rcStatus.textContent = 'Enlace remoto pausado.'; return; }
+      if (!ownerActive) { rcStatus.textContent = 'Esperando el control de esta pestaña.'; return; }
+      if (!remoteIdentitySafe()) { rcStatus.textContent = 'Abre Visión general del personaje propio para vincular.'; return; }
+      if (!verified()) { rcStatus.textContent = 'Identidad visible sin verificar; recarga Visión general.'; return; }
+      try {
       const levelRaw = (document.querySelector('#header_values_level')?.textContent || '').replace(/\D/g, '');
       const levelVal = levelRaw ? Number(levelRaw) : null;
       const xpText = (document.querySelector('#header_values_xp_points')?.textContent || '').trim();
@@ -623,6 +649,7 @@
             botId: remoteCfg.botId,
             character: accountName,
             server: host.split('.')[0],
+            identityVisible: remoteIdentityVisible(),
             botState,
             botVersion: '0.12.104',
             activeModules,
@@ -664,15 +691,21 @@
           signal: AbortSignal.timeout(5000),
         });
         if (res.ok) rcStatus.textContent = `Conectado (${remoteCfg.botId}) · ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        else if (res.status === 409) rcStatus.textContent = 'Perfil pendiente de vinculación o identidad distinta. Comprueba campaña y personaje en el gestor.';
+        else rcStatus.textContent = `El gestor rechazó el enlace (${res.status || 'sin respuesta'}).`;
       } catch {
         rcStatus.textContent = 'Gestor local no detectado en 127.0.0.1:47631.';
       }
+      } catch (error) {
+        const kind = /^[A-Za-z]+Error$/.test(error?.name || '') ? error.name : 'Error';
+        rcStatus.textContent = 'No se pudo preparar la telemetría (' + kind + ').';
+      }
     }
     async function pollRemoteCommands() {
-      if (!remoteCfg.enabled || !ownerActive || !verified() || remoteBusy) return;
+      if (!remoteCfg.enabled || !ownerActive || !remoteIdentitySafe() || remoteBusy) return;
       remoteBusy = true;
       try {
-        const res = await fetch(`${remoteApiBase}/api/bot/commands/pending?target=${encodeURIComponent(remoteCfg.botId)}`, {
+        const res = await fetch(`${remoteApiBase}/api/bot/commands/pending?target=${encodeURIComponent(remoteCfg.botId)}&server=${encodeURIComponent(host.split('.')[0])}&character=${encodeURIComponent(accountName)}`, {
           method: 'GET',
           mode: 'cors',
           credentials: 'omit',
@@ -683,6 +716,13 @@
         const data = await res.json();
         const commands = Array.isArray(data.commands) ? data.commands : [];
         for (const cmd of commands) {
+          if (!remoteIdentitySafe()) break;
+          let attempt;
+          try { attempt = remoteCommandStart(cmd.id); } catch { break; }
+          if (!attempt.fresh) {
+            try { const result = JSON.parse(attempt.value); if (typeof result.ok === 'boolean') await ackRemoteCommand(cmd.id, result.ok, result.detail || ''); } catch {}
+            continue;
+          }
           if (cmd.action === 'pause') {
             state.running = false;
             state.message = 'Pausado por orden remota.';

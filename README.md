@@ -10,6 +10,8 @@ El userscript 0.12.108 compara nombres PvE completos sin distinguir mayúsculas,
 
 El userscript 0.12.109 admite variantes de palabras completas y singular/plural si no son ambiguas entre los cuatro enemigos de la zona; si falta el catálogo de comparación, mantiene la comparación estricta. Acepta los dos soldados renegados por su posición y «El Verdadero Dueño» como nombre documentado de la mazmorra cuyo nombre en cliente sigue pendiente de confirmar. Pruebas simuladas; no se han observado todos los nombres en juego.
 
+El userscript 0.12.110 conserva la comunicación al navegar si la identidad verificada y la huella efímera de la sesión coinciden. Al cambiar la sesión, exige volver a identificar el personaje. La huella no contiene el token en claro. Validación instalada pendiente.
+
 Web de configuración y generación de un userscript para Gladiatus, hecha con Astro y publicada en GitHub Pages. El generador compone el archivo dentro del navegador con los módulos y objetivos marcados; no envía la configuración a un servicio.
 
 ## Qué hace
