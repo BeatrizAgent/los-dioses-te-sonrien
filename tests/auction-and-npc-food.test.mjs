@@ -36,7 +36,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.106/);
+  assert.match(script, /@version\s+0\.12\.107/);
 });
 
 test('modo de subasta de fundición se activa de forma independiente', () => {

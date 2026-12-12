@@ -53,6 +53,7 @@ test('Cueva Templo acepta el nombre con guion solo para su zona',()=>{
 });
 test('nombres observados solo se aceptan para su zona, enemigo y posición',()=>{
  for (const [areaId,enemyId,position,enemyName,name] of [
+  ['de-temple-cave','de-temple-cave-legionaries',1,'Legionarios','Legionario'],
   ['af-umpokta-tribe','af-umpokta-tribe-warrior',1,'Guerrero de la Tribu','Guerrero de Tribu'],
   ['af-blood-cave','af-blood-cave-blood-wolf',1,'Lobo Sangriento','Lobo Sanguinario'],
   ['af-lost-port','af-lost-port-giant-snake',3,'Serpiente Gigante','Serpiente Gigante de Agua']
@@ -68,6 +69,11 @@ test('expedición acepta seis argumentos y rechaza posición o zona de ataque di
   assert.equal(run({onclick:`attack(null, '7', 3, 0, '')`}).clicks.length,0);
   assert.equal(run({onclick:`attack(null, '8', 4, 0, '')`}).clicks.length,0);
   assert.equal(run({disabled:true}).clicks.length,0);
+});
+test('diagnóstico distingue nombre, llamada y botón deshabilitado',()=>{
+  assert.match(run({name:'Otro'}).state.message,/nombre distinto/);
+  assert.match(run({onclick:"attack(null, '8', 4, 0, '')"}).state.message,/llamada de ataque no verificable/);
+  assert.match(run({disabled:true}).state.message,/botón deshabilitado/);
 });
 test('mazmorra elige el primer encuentro válido disponible',()=>{
   const result=run({mode:'dungeon',fightCalls:[`startFight('1', '2'); showWait(); return false;`,`startFight('3', '4');showWait();return false;`]});

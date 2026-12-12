@@ -4,6 +4,8 @@ El userscript 0.12.105 reconoce «La Cueva-Templo» como nombre de la zona para 
 
 El userscript 0.12.106 también acepta variantes tipográficas del guion en el nombre de esa zona. La comparación sigue vinculada a su identificador y nombre completo; no se han confirmado otros nombres de zonas con guion en las fuentes consultadas.
 
+El userscript 0.12.107 reconoce «Legionario», nombre comunicado del primer enemigo de Cueva Templo, manteniendo las verificaciones de zona, posición y ataque. Los avisos distinguen cuál comprobación falla. Pendiente de validar instalado en juego.
+
 Web de configuración y generación de un userscript para Gladiatus, hecha con Astro y publicada en GitHub Pages. El generador compone el archivo dentro del navegador con los módulos y objetivos marcados; no envía la configuración a un servicio.
 
 ## Qué hace

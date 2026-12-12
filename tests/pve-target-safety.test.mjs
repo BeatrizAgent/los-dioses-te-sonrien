@@ -18,5 +18,5 @@ function run(rival) {
 }
 test('ataca solo si nombre observado y posición coinciden con objetivo',()=>{
   assert.equal(run('Rata').clicks,1);
-  for(const rival of ['Lobo','', 'Rata gigante']) {const result=run(rival);assert.equal(result.clicks,0);assert.match(result.state.message,/no coincide/);}
+  for(const rival of ['Lobo','', 'Rata gigante']) {const result=run(rival);assert.equal(result.clicks,0);assert.match(result.state.message,/Expedición aplazada/);}
 });

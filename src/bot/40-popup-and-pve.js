@@ -265,6 +265,7 @@
       const safeCall=call?.[2]===loc && Number(call?.[3])===position;
       const enemyName=value=>sameName(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
       const observedAliases={
+        'de-temple-cave-legionaries':{area:'de-temple-cave',position:1,name:'Legionario'},
         'af-umpokta-tribe-warrior':{area:'af-umpokta-tribe',position:1,name:'Guerrero de Tribu'},
         'af-blood-cave-blood-wolf':{area:'af-blood-cave',position:1,name:'Lobo Sanguinario'},
         'af-lost-port-giant-snake':{area:'af-lost-port',position:3,name:'Serpiente Gigante de Agua'}
@@ -272,7 +273,8 @@
       const alias=observedAliases[enemy?.id];
       const matchesEnemy=enemyName(rival)===enemyName(enemy?.name) || (alias && area.id===alias.area && position===alias.position && enemyName(rival)===enemyName(alias.name));
       if (!enemy?.name || !rival || !matchesEnemy || !safeCall || !visible(button) || button.disabled || /rub[ií]|diamant|premium/i.test(button.outerHTML)) {
-        state.expeditionMismatchSince ||= Date.now();state.pveTarget=null; state.lastPveAt=Date.now(); state.message='Expedición aplazada: enemigo o ataque no coincide con la posición elegida.'; log(state.message,'warn'); save(); return false;
+        const reason=!enemy?.name?'enemigo configurado ausente':!rival?'nombre del enemigo no visible':!matchesEnemy?'nombre distinto (esperado '+enemy.name+', visto '+rival.slice(0,80)+')':!button?'botón ausente':!safeCall?'llamada de ataque no verificable':!visible(button)?'botón no visible':button.disabled?'botón deshabilitado':'botón premium rechazado';
+        state.expeditionMismatchSince ||= Date.now();state.pveTarget=null; state.lastPveAt=Date.now(); state.message='Expedición aplazada: '+reason+'.'; log(state.message,'warn'); save(); return false;
       }
       delete state.expeditionMismatchSince;
       state.pendingPve={mode:selected,at:Date.now(),target:rival || enemy.name,area:area.name,spawn:[enemy.levelMin,enemy.levelMax],declaredPlayerLevel:BUILD_CONFIG.playerLevel};
