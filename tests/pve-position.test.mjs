@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 const source = await readFile(new URL('../src/bot/40-popup-and-pve.js', import.meta.url), 'utf8');
 const pve = source.slice(source.indexOf('  function pveTick()'), source.lastIndexOf('\n'));
-function run({mode='expedition', position=4, onclick=`attack(null, '7', ${position}, 0, '')`, name='Sumo Chaman', enemyName='Sumo Chamán', enemyId='', tooltipName='', visibleButton=true, disabled=false, fightCalls=[], reset=null, unknown=null, cancelAction='cancelDungeon', entered=false, entryDisabled=false, entryAction='/game/index.php?mod=dungeon&loc=7', points='10', city=false, countryHref='/game/index.php?mod=map&submod=country', dungeonId='dungeon-test', dungeonName='Mazmorra', instanceName=dungeonName, areaId='gorge', areaName='El Desfiladero', linkName=areaName, territoryHref='', originMod='', unavailableArea=false}={}) {
+function run({mode='expedition', position=4, onclick=`attack(null, '7', ${position}, 0, '')`, name='Sumo Chaman', enemyName='Sumo Chamán', enemyId='', tooltipName='', visibleButton=true, disabled=false, fightCalls=[], reset=null, unknown=null, cancelAction='cancelDungeon', entered=false, entryDisabled=false, entryAction='/game/index.php?mod=dungeon&loc=7', points='10', city=false, countryHref='/game/index.php?mod=map&submod=country', dungeonId='dungeon-test', dungeonName='Mazmorra', dungeonAliases=[], instanceName=dungeonName, peers=[], areaId='gorge', areaName='El Desfiladero', linkName=areaName, territoryHref='', originMod='', unavailableArea=false}={}) {
   let clicks = [];
   const area={id:areaId,name:areaName,entryLevel:90};
   const areaLink={textContent:linkName,getAttribute:()=>'/game/index.php?mod=location&loc=7',visible:true};
@@ -20,7 +20,7 @@ function run({mode='expedition', position=4, onclick=`attack(null, '7', ${positi
   const originalQuery=doc.querySelector, originalAll=doc.querySelectorAll;
   doc.querySelector=s=>s==='#cooldown_bar_expedition a' && territoryHref?{visible:true,getAttribute:()=>territoryHref}:s===`#expedition_info${position}`?{getAttribute:()=>tooltipName?JSON.stringify([[[tooltipName,'white']]]):null}:s===`#expedition_info${position} .expedition_name`?{textContent:name}:originalQuery(s);
   doc.querySelectorAll=s=>s==='#expedition_list .expedition_button'?Array.from({length:4},(_,i)=>i===position-1?button:{}):originalAll(s);
-  const context={document:doc,location:{origin:'https://s64-es.gladiatus.gameforge.com',href:`https://s64-es.gladiatus.gameforge.com/game/index.php?mod=${mode==='expedition'?'location':'dungeon'}&loc=7`},params:new URLSearchParams(`mod=${mode==='expedition'?'location':'dungeon'}&loc=7`),mod:mode==='expedition'?'location':'dungeon',URL,Date,Number,String,BUILD_CONFIG:{playerLevel:99,modules:{expedition:mode==='expedition',dungeon:mode==='dungeon'},expedition:{area,enemy:{id:enemyId,position,name:enemyName,levelMin:106,levelMax:108}},dungeon:{id:dungeonId,area,entryLevel:90,name:dungeonName,difficulty:'advanced',boss:'Jefe',levelMin:1,levelMax:2}},state:{pveTarget:mode,dungeonReset:reset,dungeonCombatUnknown:unknown},visible:el=>!!el?.visible,cooldownSeconds:()=>0,log:()=>{},save:()=>{},stop:()=>{},navigation:()=>{clicks.push('country');}};
+  const context={document:doc,location:{origin:'https://s64-es.gladiatus.gameforge.com',href:`https://s64-es.gladiatus.gameforge.com/game/index.php?mod=${mode==='expedition'?'location':'dungeon'}&loc=7`},params:new URLSearchParams(`mod=${mode==='expedition'?'location':'dungeon'}&loc=7`),mod:mode==='expedition'?'location':'dungeon',URL,Date,Number,String,BUILD_CONFIG:{playerLevel:99,modules:{expedition:mode==='expedition',dungeon:mode==='dungeon'},expedition:{area,peers,enemy:{id:enemyId,position,name:enemyName,levelMin:106,levelMax:108}},dungeon:{id:dungeonId,area,entryLevel:90,name:dungeonName,nameAliases:dungeonAliases,difficulty:'advanced',boss:'Jefe',levelMin:1,levelMax:2}},state:{pveTarget:mode,dungeonReset:reset,dungeonCombatUnknown:unknown},visible:el=>!!el?.visible,cooldownSeconds:()=>0,log:()=>{},save:()=>{},stop:()=>{},navigation:()=>{clicks.push('country');}};
   if(originMod){context.mod=originMod;context.params=new URLSearchParams('mod='+originMod);context.location.href='https://s64-es.gladiatus.gameforge.com/game/index.php?mod='+originMod;}
   vm.runInNewContext(`${pve}\npveTick()`,context);
   return {clicks,state:context.state};
@@ -56,6 +56,29 @@ test('Señor del Pantano admite articulo, acentos y ñ sin aceptar otro enemigo'
   for (const name of ['El Señor del Pantano','El Senor del Pantano','Señor del Pantano','SENOR DEL PANTANO']) assert.deepEqual(run({...config,name}).clicks,['expedition']);
   for (const name of ['Espíritu del Pantano','Señor del Pantano Oscuro','Señor del Bosque']) assert.deepEqual(run({...config,name}).clicks,[]);
   assert.deepEqual(run({...config,name:'El Señor del Pantano',onclick:"attack(null, '8', 2, 0, '')"}).clicks,[]);
+});
+test('coincidencia parcial se limita a palabras y exige que no coincida otro rival de la zona',()=>{
+  const peers=[{id:'uno',name:'Guerrero Salvaje',position:1},{id:'dos',name:'Guerrero Salvaje de Fuego',position:2},{id:'tres',name:'Espíritu Azul',position:3},{id:'cuatro',name:'Bestia',position:4}];
+  const c={areaId:'prueba',enemyId:'uno',position:1,enemyName:'Guerrero Salvaje',peers};
+  assert.deepEqual(run({...c,name:'Guerrero Salvaje Antiguo'}).clicks,[]);
+  assert.deepEqual(run({...c,name:'Guerrero Salvaje de Fuego'}).clicks,[]);
+  assert.deepEqual(run({...c,name:'Guerrero Salvajemente'}).clicks,[]);
+  assert.deepEqual(run({...c,peers:peers.map(p=>p.id==='dos'?{...p,name:'Vigía de Fuego'}:p),name:'Guerrero Salvaje Antiguo'}).clicks,['expedition']);
+  assert.deepEqual(run({...c,peers:[],name:'Guerrero Salvaje Antiguo'}).clicks,[]);
+  assert.deepEqual(run({...c,peers:peers.map(p=>p.id==='dos'?{...p,name:'Vigía de Fuego'}:p),name:'Guerreros Salvajes'}).clicks,['expedition']);
+});
+test('Soldado Renegado sin número se valida solo para su zona y posición',()=>{
+ for(const position of [1,2]){
+  const c={areaId:'it-bandit-camp',enemyId:`it-bandit-camp-renegade-soldier-${position}`,position,enemyName:`Soldado Renegado (${position})`,name:'Soldado Renegado'};
+  assert.deepEqual(run(c).clicks,['expedition']);
+  assert.deepEqual(run({...c,areaId:'otra'}).clicks,[]);
+  assert.deepEqual(run({...c,position:position===1?2:1}).clicks,[]);
+ }
+});
+test('mazmorra acepta el nombre español documentado para The True Owner',()=>{
+ const c={mode:'dungeon',dungeonId:'dungeon-true-owner',dungeonName:'The True Owner',dungeonAliases:['El Verdadero Dueño'],instanceName:'El Verdadero Dueno',reset:{dungeonId:'dungeon-true-owner',phase:'needed'}};
+ assert.deepEqual(run(c).clicks,['cancel']);
+ assert.deepEqual(run({...c,instanceName:'El Falso Dueño'}).clicks,[]);
 });
 test('normaliza acentos en zona y nombre completo de mazmorra',()=>{
   assert.deepEqual(run({areaName:'Poblado Vándalo',linkName:'Poblado Vandalo'}).clicks,['expedition']);

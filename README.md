@@ -8,6 +8,8 @@ El userscript 0.12.107 reconoce «Legionario», nombre comunicado del primer ene
 
 El userscript 0.12.108 compara nombres PvE completos sin distinguir mayúsculas, tildes o la tilde de la ñ, y acepta un artículo inicial en nombres de enemigos y mazmorras. Mantiene zona, posición y comprobación del ataque. Validado con pruebas simuladas; pendiente de ciclo instalado.
 
+El userscript 0.12.109 admite variantes de palabras completas y singular/plural si no son ambiguas entre los cuatro enemigos de la zona; si falta el catálogo de comparación, mantiene la comparación estricta. Acepta los dos soldados renegados por su posición y «El Verdadero Dueño» como nombre documentado de la mazmorra cuyo nombre en cliente sigue pendiente de confirmar. Pruebas simuladas; no se han observado todos los nombres en juego.
+
 Web de configuración y generación de un userscript para Gladiatus, hecha con Astro y publicada en GitHub Pages. El generador compone el archivo dentro del navegador con los módulos y objetivos marcados; no envía la configuración a un servicio.
 
 ## Qué hace

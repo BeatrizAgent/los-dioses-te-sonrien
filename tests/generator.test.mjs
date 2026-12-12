@@ -12,7 +12,7 @@ test('genera un userscript completo desde los ocho módulos y sustituye la confi
   const config = normalizeBuildConfig(DEFAULT_CONFIG, catalog);
   const result = buildUserscript(config, fragments);
   assert.match(result, /@name\s+Los Dioses Te Sonríen/);
-  assert.match(result, /@version\s+0\.12\.108/);
+  assert.match(result, /@version\s+0\.12\.109/);
   assert.match(result, /const BUILD_CONFIG = Object\.freeze\(\{"playerLevel":20/);
   assert.ok(result.trimEnd().endsWith('})();'));
   assert.ok(!result.includes('__BUILD_CONFIG__'));
@@ -37,6 +37,7 @@ test('genera expediciones y mazmorras accesibles por debajo de nivel 92', () => 
     for (const enemy of area.enemies) {
       const config = normalizeBuildConfig({ playerLevel: level, campaignRegion: area.region, modules: { expedition: true }, expeditionAreaId: area.id, expeditionEnemyId: enemy.id }, catalog);
       assert.equal(config.expedition.enemy.position, enemy.position);
+      assert.deepEqual(config.expedition.peers.map(peer => [peer.id, peer.name, peer.position]), area.enemies.map(peer => [peer.id, peer.name, peer.position]));
       assert.doesNotThrow(() => new vm.Script(buildUserscript(config, fragments)));
     }
   }

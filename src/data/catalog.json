@@ -1275,6 +1275,7 @@
       "id": "dungeon-true-owner",
       "name": "The True Owner",
       "englishName": "The True Owner",
+      "nameAliases": ["El Verdadero Dueño"],
       "region": "Italia",
       "areaId": "it-cloudy-mountains",
       "entryLevel": 70,
@@ -1286,7 +1287,7 @@
         "official-dungeon-guide",
         "fansite-dungeons"
       ],
-      "nameNote": "El foro oficial repite La Fortaleza de Dragón para otra mazmorra; la fuente comunitaria identifica esta avanzada como The True Owner. Nombre español pendiente de confirmar en cliente.",
+      "nameNote": "El foro oficial repite La Fortaleza de Dragón; otra lista del foro usa El Verdadero Dueño. Nombre en cliente pendiente de confirmar.",
       "image": "images/monsters/dungeon-true-owner.jpg"
     },
     {

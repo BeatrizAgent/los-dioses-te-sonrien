@@ -57,6 +57,7 @@ export function normalizeBuildConfig(input, catalog) {
     expedition = {
       area: { id: area.id, name: area.name, region: area.region, entryLevel: area.entryLevel },
       enemy: { id: enemy.id, name: enemy.name, position: enemy.position, levelMin: enemy.levelMin, levelMax: enemy.levelMax },
+      peers: area.enemies.map(({ id, name, position }) => ({ id, name, position })),
     };
   }
 
@@ -72,6 +73,7 @@ export function normalizeBuildConfig(input, catalog) {
     dungeon = {
       id: row.id,
       name: row.name,
+      nameAliases: Array.isArray(row.nameAliases) ? row.nameAliases.filter(name => typeof name === 'string') : [],
       boss: row.boss,
       region: row.region,
       area: { id: area.id, name: area.name, region: area.region, entryLevel: area.entryLevel },

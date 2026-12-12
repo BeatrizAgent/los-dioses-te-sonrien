@@ -266,13 +266,26 @@
       const safeCall=call?.[2]===loc && Number(call?.[3])===position;
       const enemyName=value=>pveName(value);
       const observedAliases={
+        'it-bandit-camp-renegade-soldier-1':{area:'it-bandit-camp',position:1,name:'Soldado Renegado'},
+        'it-bandit-camp-renegade-soldier-2':{area:'it-bandit-camp',position:2,name:'Soldado Renegado'},
         'de-temple-cave-legionaries':{area:'de-temple-cave',position:1,name:'Legionario'},
         'af-umpokta-tribe-warrior':{area:'af-umpokta-tribe',position:1,name:'Guerrero de Tribu'},
         'af-blood-cave-blood-wolf':{area:'af-blood-cave',position:1,name:'Lobo Sanguinario'},
         'af-lost-port-giant-snake':{area:'af-lost-port',position:3,name:'Serpiente Gigante de Agua'}
       };
       const alias=observedAliases[enemy?.id];
-      const matchesEnemy=enemyName(rival)===enemyName(enemy?.name) || (alias && area.id===alias.area && position===alias.position && enemyName(rival)===enemyName(alias.name));
+      const words=value=>enemyName(value).split(/\s+/).filter(word=>word && !['el','la','los','las','de','del'].includes(word));
+      const equivalentWord=(a,b)=>a===b || (Math.min(a.length,b.length)>=4 && (a===b+'s' || b===a+'s' || a===b+'es' || b===a+'es'));
+      const relatedNames=(left,right)=>{
+        const a=words(left),b=words(right); if (!a.length || !b.length || Math.abs(a.length-b.length)>1) return false;
+        const short=a.length<=b.length?a:b,long=a.length<=b.length?b:a;
+        if (short.length===1 && long.length!==1) return false;
+        return long.some((_,start)=>start+short.length<=long.length && short.every((word,i)=>equivalentWord(word,long[start+i])));
+      };
+      const peers=BUILD_CONFIG.expedition.peers;
+      const validPeers=Array.isArray(peers) && peers.length===4 && peers.every(item=>item && typeof item.name==='string' && typeof item.id==='string' && Number.isInteger(item.position)) && new Set(peers.map(item=>item.position)).size===4 && peers.some(item=>item.id===enemy?.id && item.position===position && item.name===enemy.name);
+      const containsMatch=validPeers && relatedNames(rival,enemy?.name) && !peers.some(item=>item.id!==enemy.id && (relatedNames(rival,item.name) || relatedNames(enemy.name,item.name)));
+      const matchesEnemy=enemyName(rival)===enemyName(enemy?.name) || (alias && area.id===alias.area && position===alias.position && enemyName(rival)===enemyName(alias.name)) || containsMatch;
       if (!enemy?.name || !rival || !matchesEnemy || !safeCall || !visible(button) || button.disabled || /rub[ií]|diamant|premium/i.test(button.outerHTML)) {
         const reason=!enemy?.name?'enemigo configurado ausente':!rival?'nombre del enemigo no visible':!matchesEnemy?'nombre distinto (esperado '+enemy.name+', visto '+rival.slice(0,80)+')':!button?'botón ausente':!safeCall?'llamada de ataque no verificable':!visible(button)?'botón no visible':button.disabled?'botón deshabilitado':'botón premium rechazado';
         state.expeditionMismatchSince ||= Date.now();state.pveTarget=null; state.lastPveAt=Date.now(); state.message='Expedición aplazada: '+reason+'.'; log(state.message,'warn'); save(); return false;
@@ -296,7 +309,8 @@
         const cancel=[...document.querySelectorAll('#content input[type="submit"]')].find(x=>x.value==='Cancelar Mazmorra' && visible(x) && !x.disabled);
         const instanceName=document.querySelector('#content h3 .dungeon_header_open')?.textContent;
         const instanceTitle=document.querySelector('#content h3')?.textContent || '';
-        const titleMatches=instanceName ? pveName(instanceName)===pveName(dungeon.name) : pveName(instanceTitle).startsWith(pveName(dungeon.name)+' ');
+        const dungeonNames=[dungeon.name,...(Array.isArray(dungeon.nameAliases)?dungeon.nameAliases:[])].filter(name=>typeof name==='string' && name.trim());
+        const titleMatches=dungeonNames.some(name=>instanceName ? pveName(instanceName)===pveName(name) : pveName(instanceTitle).startsWith(pveName(name)+' '));
         const form=cancel?.form; let u; try { u=new URL(form?.getAttribute('action'),location.href); } catch {}
         const id=form?.querySelector('input[type="hidden"][name="dungeonId"]');
         const csrf=form?.querySelector('input[type="hidden"][name="csrf_token"]');
