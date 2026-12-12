@@ -51,6 +51,18 @@ test('Cueva Templo acepta el nombre con guion solo para su zona',()=>{
   assert.deepEqual(run({...config,linkName:'Otra Cueva-Templo'}).clicks,[]);
   assert.deepEqual(run({...config,linkName:'La Cueva-Templo Oscura'}).clicks,[]);
 });
+test('Señor del Pantano admite articulo, acentos y ñ sin aceptar otro enemigo',()=>{
+  const config={areaId:'de-green-forest',areaName:'El Bosque Verde',position:2,enemyId:'de-green-forest-swamp-lord',enemyName:'Señor del Pantano'};
+  for (const name of ['El Señor del Pantano','El Senor del Pantano','Señor del Pantano','SENOR DEL PANTANO']) assert.deepEqual(run({...config,name}).clicks,['expedition']);
+  for (const name of ['Espíritu del Pantano','Señor del Pantano Oscuro','Señor del Bosque']) assert.deepEqual(run({...config,name}).clicks,[]);
+  assert.deepEqual(run({...config,name:'El Señor del Pantano',onclick:"attack(null, '8', 2, 0, '')"}).clicks,[]);
+});
+test('normaliza acentos en zona y nombre completo de mazmorra',()=>{
+  assert.deepEqual(run({areaName:'Poblado Vándalo',linkName:'Poblado Vandalo'}).clicks,['expedition']);
+  const reset={dungeonId:'dungeon-test',phase:'needed'};
+  assert.deepEqual(run({mode:'dungeon',reset,dungeonName:'La Última Salida',instanceName:'Ultima Salida'}).clicks,['cancel']);
+  assert.deepEqual(run({mode:'dungeon',reset,dungeonName:'La Última Salida',instanceName:'Otra Última Salida'}).clicks,[]);
+});
 test('nombres observados solo se aceptan para su zona, enemigo y posición',()=>{
  for (const [areaId,enemyId,position,enemyName,name] of [
   ['de-temple-cave','de-temple-cave-legionaries',1,'Legionarios','Legionario'],

@@ -6,6 +6,8 @@ El userscript 0.12.106 también acepta variantes tipográficas del guion en el n
 
 El userscript 0.12.107 reconoce «Legionario», nombre comunicado del primer enemigo de Cueva Templo, manteniendo las verificaciones de zona, posición y ataque. Los avisos distinguen cuál comprobación falla. Pendiente de validar instalado en juego.
 
+El userscript 0.12.108 compara nombres PvE completos sin distinguir mayúsculas, tildes o la tilde de la ñ, y acepta un artículo inicial en nombres de enemigos y mazmorras. Mantiene zona, posición y comprobación del ataque. Validado con pruebas simuladas; pendiente de ciclo instalado.
+
 Web de configuración y generación de un userscript para Gladiatus, hecha con Astro y publicada en GitHub Pages. El generador compone el archivo dentro del navegador con los módulos y objetivos marcados; no envía la configuración a un servicio.
 
 ## Qué hace

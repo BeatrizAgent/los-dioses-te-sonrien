@@ -173,7 +173,8 @@
       state.message='PvE aplazado: nivel real ausente o insuficiente, o configuración incompleta.'; log(state.message,'warn'); save(); return false;
     }
     const links=[...document.querySelectorAll('#mainnav a, #mainmenu a')];
-    const sameName=value=>String(value||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
+    const sameName=value=>String(value||'').normalize('NFKC').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+    const pveName=value=>sameName(value).replace(/\s*[-\u2010-\u2015]\s*/g,' ').replace(/^(?:el|la|los|las)\s+/,'');
     const templeName=value=>sameName(value).replace(/\s*[-\u2010-\u2015]\s*/g,' ');
     const areaMatches=value=>sameName(value)===sameName(area.name) || (area.id==='af-caravan' && sameName(value)==='caravana') || (area.id==='de-temple-cave' && templeName(value)==='la cueva templo');
     const areaLink=links.find(a=>areaMatches(a.textContent) && visible(a));
@@ -263,7 +264,7 @@
       const onclick=button?.getAttribute('onclick') || '';
       const call=onclick.match(/^\s*attack\(null,\s*(['"])(\d+)\1,\s*(\d+),\s*0,\s*(['"])[^'"]*\4(?:,\s*(['"])[^'"]*\5)?\)\s*;?\s*$/);
       const safeCall=call?.[2]===loc && Number(call?.[3])===position;
-      const enemyName=value=>sameName(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      const enemyName=value=>pveName(value);
       const observedAliases={
         'de-temple-cave-legionaries':{area:'de-temple-cave',position:1,name:'Legionario'},
         'af-umpokta-tribe-warrior':{area:'af-umpokta-tribe',position:1,name:'Guerrero de Tribu'},
@@ -295,7 +296,7 @@
         const cancel=[...document.querySelectorAll('#content input[type="submit"]')].find(x=>x.value==='Cancelar Mazmorra' && visible(x) && !x.disabled);
         const instanceName=document.querySelector('#content h3 .dungeon_header_open')?.textContent;
         const instanceTitle=document.querySelector('#content h3')?.textContent || '';
-        const titleMatches=instanceName ? sameName(instanceName)===sameName(dungeon.name) : sameName(instanceTitle).startsWith(sameName(dungeon.name)+' ');
+        const titleMatches=instanceName ? pveName(instanceName)===pveName(dungeon.name) : pveName(instanceTitle).startsWith(pveName(dungeon.name)+' ');
         const form=cancel?.form; let u; try { u=new URL(form?.getAttribute('action'),location.href); } catch {}
         const id=form?.querySelector('input[type="hidden"][name="dungeonId"]');
         const csrf=form?.querySelector('input[type="hidden"][name="csrf_token"]');
