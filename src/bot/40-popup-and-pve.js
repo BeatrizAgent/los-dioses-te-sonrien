@@ -174,7 +174,8 @@
     }
     const links=[...document.querySelectorAll('#mainnav a, #mainmenu a')];
     const sameName=value=>String(value||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
-    const areaMatches=value=>sameName(value)===sameName(area.name) || (area.id==='af-caravan' && sameName(value)==='caravana') || (area.id==='de-temple-cave' && sameName(value)==='la cueva-templo');
+    const templeName=value=>sameName(value).replace(/\s*[-\u2010-\u2015]\s*/g,' ');
+    const areaMatches=value=>sameName(value)===sameName(area.name) || (area.id==='af-caravan' && sameName(value)==='caravana') || (area.id==='de-temple-cave' && templeName(value)==='la cueva templo');
     const areaLink=links.find(a=>areaMatches(a.textContent) && visible(a));
     let areaLoc=null;
     try { const u=new URL(areaLink?.getAttribute('href'),location.href); if (u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='location' && /^\d+$/.test(u.searchParams.get('loc')||'') && !u.searchParams.has('action')) areaLoc=u.searchParams.get('loc'); } catch {}

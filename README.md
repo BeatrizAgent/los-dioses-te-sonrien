@@ -2,6 +2,8 @@
 
 El userscript 0.12.105 reconoce «La Cueva-Templo» como nombre de la zona para expediciones y Las Oscuras Catacumbas. Ambas opciones requieren Germania y nivel 40. Comprobado en pruebas simuladas; pendiente de validar el ciclo instalado en el juego.
 
+El userscript 0.12.106 también acepta variantes tipográficas del guion en el nombre de esa zona. La comparación sigue vinculada a su identificador y nombre completo; no se han confirmado otros nombres de zonas con guion en las fuentes consultadas.
+
 Web de configuración y generación de un userscript para Gladiatus, hecha con Astro y publicada en GitHub Pages. El generador compone el archivo dentro del navegador con los módulos y objetivos marcados; no envía la configuración a un servicio.
 
 ## Qué hace

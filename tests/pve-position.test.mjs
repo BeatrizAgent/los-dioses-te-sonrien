@@ -43,8 +43,13 @@ test('Cueva Templo acepta el nombre con guion solo para su zona',()=>{
   const config={areaId:'de-temple-cave',areaName:'La Cueva Templo',linkName:'La Cueva-Templo'};
   assert.deepEqual(run(config).clicks,['expedition']);
   assert.deepEqual(run({...config, mode:'dungeon', entered:true}).clicks,['enter']);
+  for (const linkName of ['La Cueva‐Templo','La Cueva‑Templo','La Cueva – Templo']) {
+    assert.deepEqual(run({...config,linkName}).clicks,['expedition']);
+    assert.deepEqual(run({...config,linkName,mode:'dungeon',entered:true}).clicks,['enter']);
+  }
   assert.deepEqual(run({...config,areaId:'otra-zona'}).clicks,[]);
   assert.deepEqual(run({...config,linkName:'Otra Cueva-Templo'}).clicks,[]);
+  assert.deepEqual(run({...config,linkName:'La Cueva-Templo Oscura'}).clicks,[]);
 });
 test('nombres observados solo se aceptan para su zona, enemigo y posición',()=>{
  for (const [areaId,enemyId,position,enemyName,name] of [
