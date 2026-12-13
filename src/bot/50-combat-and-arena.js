@@ -187,6 +187,10 @@
     }
     // No ejecutar otras tareas mientras la ubicación del equipo siga pendiente.
     if (state.repairTx) { safeRepairTick(); return; }
+    if (BUILD_CONFIG.bot24h === true) {
+      if (typeof bot24hTick === 'function') bot24hTick();
+      return;
+    }
     const hpText = (document.querySelector('#header_values_hp_percent')?.textContent || '').trim();
     const hpMatch = hpText.match(/^(\d{1,3})\s*%$/);
     const reading=healthReading(), current=reading?.current, maximum=reading?.maximum;

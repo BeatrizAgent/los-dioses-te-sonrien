@@ -32,6 +32,15 @@ function toInputConfig(cfg, catalog) {
     dungeonLossLimit: Number.isInteger(Number(base.dungeon?.lossLimit)) ? Number(base.dungeon.lossLimit) : (Number.isInteger(Number(base.dungeonLossLimit)) ? Number(base.dungeonLossLimit) : 3),
     smeltingPriority: ['crystal', 'stamina', 'green-blue', 'scrolls'].includes(base.smeltingPriority) ? base.smeltingPriority : 'crystal',
     smeltFirst: base.smeltFirst === true,
+    bot24h: base.bot24h === true,
+    bot24hConfig: {
+      minBid: Number.isSafeInteger(Number(base.bot24hConfig?.minBid)) && Number(base.bot24hConfig.minBid) >= 1 ? Number(base.bot24hConfig.minBid) : 1,
+      maxBid: Number.isSafeInteger(Number(base.bot24hConfig?.maxBid)) && Number(base.bot24hConfig.maxBid) >= 1 ? Number(base.bot24hConfig.maxBid) : 5000,
+      goldReserve: Number.isSafeInteger(Number(base.bot24hConfig?.goldReserve)) && Number(base.bot24hConfig.goldReserve) >= 0 ? Number(base.bot24hConfig.goldReserve) : 2000,
+      sellScrolls: base.bot24hConfig?.sellScrolls !== false,
+      claimGold: base.bot24hConfig?.claimGold !== false,
+      categories: Array.isArray(base.bot24hConfig?.categories) && base.bot24hConfig.categories.length ? base.bot24hConfig.categories : [8, 4, 5, 2, 3],
+    },
     marketProfile: base.marketProfile === 'huggin' ? 'huggin' : '',
     foodSaleLimit: base.foodSaleLimit ?? 10,
     auction: {
@@ -70,6 +79,7 @@ function loadExtConfig(storage, key, fallbackConfig, catalog) {
       modules: { ...baseInput.modules, ...(parsed.modules || {}) },
       pvp: { ...baseInput.pvp, ...(parsed.pvp || {}) },
       auction: { ...baseInput.auction, ...(parsed.auction || {}) },
+      bot24hConfig: { ...baseInput.bot24hConfig, ...(parsed.bot24hConfig || {}) },
       tabernaSync: false,
       allianceChat: false,
     };
@@ -88,6 +98,7 @@ function mergeConfigPatch(currentConfig, patch, catalog) {
     modules: { ...base.modules, ...(src.modules && typeof src.modules === 'object' ? src.modules : {}) },
     pvp: { ...base.pvp, ...(src.pvp && typeof src.pvp === 'object' ? src.pvp : {}) },
     auction: { ...base.auction, ...(src.auction && typeof src.auction === 'object' ? src.auction : {}) },
+    bot24hConfig: { ...base.bot24hConfig, ...(src.bot24hConfig && typeof src.bot24hConfig === 'object' ? src.bot24hConfig : {}) },
     tabernaSync: false,
     allianceChat: false,
   };

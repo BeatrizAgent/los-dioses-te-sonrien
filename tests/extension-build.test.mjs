@@ -25,13 +25,14 @@ const moduleFiles = [
   '60-panel.js',
 ];
 
-const [fragments, buildConfigSource, runtimeConfigSource, eventsCalendarSource, dashboardThemeSource, dashboardSource] = await Promise.all([
+const [fragments, buildConfigSource, runtimeConfigSource, eventsCalendarSource, dashboardThemeSource, dashboardSource, recorderSource] = await Promise.all([
   Promise.all(moduleFiles.map(name => readFile(new URL('../src/bot/' + name, import.meta.url), 'utf8'))),
   readFile(new URL('../src/lib/build-config.mjs', import.meta.url), 'utf8'),
   readFile(new URL('../src/extension/runtime-config.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/extension/events-calendar.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/extension/dashboard-theme.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/extension/dashboard.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/extension/human-recorder.mjs', import.meta.url), 'utf8'),
 ]);
 
 test('genera content-bot.js sintácticamente válido con configuración mutable, Eventos, Telemetría IA y Dashboard', () => {
@@ -43,6 +44,7 @@ test('genera content-bot.js sintácticamente válido con configuración mutable,
     eventsCalendarSource,
     dashboardThemeSource,
     dashboardSource,
+    recorderSource,
     extensionVersion: EXTENSION_VERSION,
   });
   assert.doesNotThrow(() => new vm.Script(script));
@@ -56,6 +58,12 @@ test('genera content-bot.js sintácticamente válido con configuración mutable,
   assert.match(script, /cmd\.action === 'configure'/);
   assert.match(script, /gladibot\.extConfig\.v1\./);
   assert.match(script, /localApiFetch/);
+  assert.match(script, /api\/bot\/learning\/events/);
+  assert.match(script, /\^bot-\[2-7\]\$/);
+  assert.match(script, /'bot-6', 'bot-7'/);
+  assert.match(script, /data-tab="bot24h"/);
+  assert.match(script, /bot24hTick/);
+  assert.match(script, /bot24hFinanceTick/);
   assert.match(script, /bot24h/);
   assert.match(script, /smeltFirst/);
   assert.match(script, /scrolls:\[/);
@@ -69,14 +77,17 @@ test('puente local transporta telemetría y rechaza destinos ajenos', async () =
   const browser = { runtime: { onMessage: { addListener(fn) { handler = fn; } }, onInstalled: event, onStartup: event }, storage: { local: { get: async () => ({}) } } };
   const ctx = { browser, URL, AbortSignal, Map, Set, fetch: async (url, init) => { calls.push({url, init}); return { ok: true, status: 200, text: async () => '{"ok":true}' }; } };
   vm.runInNewContext(source, ctx);
-  const send = msg => new Promise(resolve => handler(msg, {}, resolve));
+  const send = (msg, sender = {}) => new Promise(resolve => handler(msg, sender, resolve));
   const good = await send({type:'localApiFetch',url:'http://127.0.0.1:47631/api/bot/heartbeat',method:'POST',body:'{"botId":"bot-2"}'});
   assert.equal(good.ok, true);
   assert.equal(calls[0].init.redirect, 'error');
   assert.equal(calls[0].init.body, '{"botId":"bot-2"}');
+  await send({type:'localApiFetch',url:'http://127.0.0.1:47631/api/bot/heartbeat',method:'POST',body:'{}'}, {tab:{url:'https://s65-es.gladiatus.gameforge.com/game/index.php?sh=fixture'}});
+  assert.equal(calls[1].init.headers['X-Gladiatus-Server'], 's65-es');
+  assert.equal(JSON.stringify(calls[1].init.headers).includes('fixture'), false);
   const bad = await send({type:'localApiFetch',url:'http://127.0.0.1:47631/api/control/state'});
   assert.equal(bad.status, 403);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
 test('runtime-config hidrata por personaje/servidor, valida reglas y aplica cambios en caliente de forma segura', () => {
@@ -170,10 +181,13 @@ test('runtime-config hidrata por personaje/servidor, valida reglas y aplica camb
   assert.equal(reloaded.expedition.enemy.id, 'af-gorge-high-shaman');
   assert.equal(reloaded.remoteControl, true);
 
-  const patched = ctx.mergeConfigPatch(liveConfig, { modules: { repair: true }, smeltingPriority: 'stamina' }, extCatalog);
+  const patched = ctx.mergeConfigPatch(liveConfig, { modules: { repair: true }, smeltingPriority: 'stamina', bot24h: true, bot24hConfig: { minBid: 50, maxBid: 2500, goldReserve: 1000, sellScrolls: true, claimGold: true, categories: [8, 4, 5] } }, extCatalog);
   assert.equal(patched.modules.repair, true);
   assert.equal(patched.modules.expedition, true);
   assert.equal(patched.smeltingPriority, 'stamina');
+  assert.equal(patched.bot24h, true);
+  assert.equal(patched.bot24hConfig.maxBid, 2500);
+  assert.deepEqual(patched.bot24hConfig.categories, [8, 4, 5]);
 });
 
 test('manifiestos Chrome/Firefox, updates.json y ZIP se generan correctamente', () => {

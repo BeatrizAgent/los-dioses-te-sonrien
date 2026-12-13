@@ -95,7 +95,7 @@ api.runtime.onStartup?.addListener(() => {
 
 void loadAndApplyPrefs();
 
-api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg !== 'object') return false;
 
   if (msg.type === 'getNetPrefs') {
@@ -170,6 +170,14 @@ api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       init.headers = { 'Content-Type': 'application/json' };
       init.body = typeof msg.body === 'string' ? msg.body : JSON.stringify(msg.body ?? {});
     }
+    // Forward only the public game hostname derived from the sender tab, never its URL or session query.
+    try {
+      const source = new URL(sender?.tab?.url || '');
+      if (source.protocol === 'https:' && /^s[1-9]\d*-[a-z]{2}\.gladiatus\.gameforge\.com$/i.test(source.hostname) && source.pathname === '/game/index.php') {
+        init.headers ||= {};
+        init.headers['X-Gladiatus-Server'] = source.hostname.split('.')[0].toLowerCase();
+      }
+    } catch {}
     if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
       init.signal = AbortSignal.timeout(5000);
     }

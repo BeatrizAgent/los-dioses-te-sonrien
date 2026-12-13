@@ -22,6 +22,15 @@ export const DEFAULT_CONFIG = Object.freeze({
   dungeonLossLimit: 3,
   smeltingPriority: 'crystal',
   smeltFirst: false,
+  bot24h: false,
+  bot24hConfig: Object.freeze({
+    minBid: 1,
+    maxBid: 5000,
+    goldReserve: 2000,
+    sellScrolls: true,
+    claimGold: true,
+    categories: Object.freeze([8, 4, 5, 2, 3]),
+  }),
   marketProfile: '',
 });
 
@@ -43,7 +52,7 @@ export function normalizeBuildConfig(input, catalog) {
   const pvp = modules.arenaCircus ? {arena:input.pvp?.arena !== false,turma:input.pvp?.turma !== false} : {arena:false,turma:false};
   if (modules.arenaCircus && !pvp.arena && !pvp.turma) throw new TypeError('Selecciona Arena o Circo Turma.');
   if (modules.foodMarket && !modules.healing) throw new TypeError('La compra de alimentos requiere activar la curación.');
-  if (!MODULE_KEYS.some(key => modules[key])) throw new TypeError('Activa al menos un módulo.');
+  if (!MODULE_KEYS.some(key => modules[key]) && input.bot24h !== true) throw new TypeError('Activa al menos un módulo.');
   const requestedRegion = input.campaignRegion || null;
   if (requestedRegion && !catalog.scope.regions.includes(requestedRegion)) {
     throw new TypeError('Elige una región PvE del catálogo.');
@@ -92,17 +101,36 @@ export function normalizeBuildConfig(input, catalog) {
     throw new TypeError('Los objetivos PvE deben pertenecer a la región seleccionada.');
   }
 
+  const bot24h = input.bot24h === true;
+  const raw24h = input.bot24hConfig && typeof input.bot24hConfig === 'object' ? input.bot24hConfig : {};
+  const minBid24 = Number.isSafeInteger(Number(raw24h.minBid)) && Number(raw24h.minBid) >= 1 ? Number(raw24h.minBid) : 1;
+  const maxBid24 = Number.isSafeInteger(Number(raw24h.maxBid)) && Number(raw24h.maxBid) >= minBid24 ? Number(raw24h.maxBid) : Math.max(minBid24, 5000);
+  const reserve24 = Number.isSafeInteger(Number(raw24h.goldReserve)) && Number(raw24h.goldReserve) >= 0 ? Number(raw24h.goldReserve) : 2000;
+  const validCats24 = [8, 4, 5, 2, 3];
+  const cats24 = Array.isArray(raw24h.categories) ? raw24h.categories.map(Number).filter(c => validCats24.includes(c)) : [];
+  const bot24hConfig = {
+    minBid: minBid24,
+    maxBid: maxBid24,
+    goldReserve: reserve24,
+    sellScrolls: raw24h.sellScrolls !== false,
+    claimGold: raw24h.claimGold !== false,
+    categories: cats24.length ? [...new Set(cats24)] : [...validCats24],
+  };
+  if (bot24h) {
+    modules.smelting = true;
+    modules.auction = true;
+  }
   const smeltingPriority = input.smeltingPriority ?? 'crystal';
   if (!['crystal','stamina','green-blue','scrolls'].includes(smeltingPriority)) throw new TypeError('Prioridad de fundición no válida.');
-  const smeltFirst = input.smeltFirst === true;
+  const smeltFirst = input.smeltFirst === true || bot24h;
   const marketProfile = input.marketProfile || '';
   const foodSaleLimit = input.foodSaleLimit == null ? 10 : Number(input.foodSaleLimit);
   if (!Number.isSafeInteger(foodSaleLimit) || foodSaleLimit<1 || foodSaleLimit>100) throw new RangeError('El límite de anuncios debe estar entre 1 y 100.');
   if (!['', 'huggin'].includes(marketProfile)) throw new TypeError('Perfil de mercado no válido.');
   const blockedMarketSellers = marketProfile === 'huggin' ? ['FanCarrazera','PrefectAcilius','CarrazeraFan','CurioUmbrius','CassianVesper'] : [];
   const auction = modules.auction ? { antoniusLucius: input.auction?.antoniusLucius !== false, usableFood: input.auction?.usableFood !== false, usableLimit: Number.isInteger(Number(input.auction?.usableLimit)) && Number(input.auction?.usableLimit) > 0 ? Math.max(1, Math.min(20, Number(input.auction.usableLimit))) : 10, packageFoodLimit: input.auction?.packageFoodLimit != null && Number.isInteger(Number(input.auction.packageFoodLimit)) && Number(input.auction.packageFoodLimit) >= 0 ? Math.min(100, Number(input.auction.packageFoodLimit)) : 20, goldReserve: Number.isSafeInteger(Number(input.auction?.goldReserve)) && Number(input.auction?.goldReserve) >= 0 ? Number(input.auction.goldReserve) : 50000 } : null;
-  if (modules.auction && !auction.antoniusLucius && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
-  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
+  if (modules.auction && !bot24h && !auction.antoniusLucius && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
+  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
 }
 
 export function buildUserscript(config, fragments) {

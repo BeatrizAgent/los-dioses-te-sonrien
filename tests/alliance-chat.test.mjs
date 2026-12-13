@@ -34,7 +34,7 @@ test('allianceChat es opcional por defecto y se serializa en enlaces de instalac
   assert.throws(() => searchToConfig(new URLSearchParams('v=1&modules=missions&level=20&region=%C3%81frica&allianceChat=bad')), /chat de alianza/);
 });
 
-test('el userscript generado incluye la configuración allianceChat y excluye CassiusFerox', () => {
+test('el userscript generado incluye allianceChat sin excluir personajes', () => {
   const cfg = normalizeBuildConfig({ ...DEFAULT_CONFIG, allianceChat: true }, catalog);
   const script = buildUserscript(cfg, fragments);
   assert.ok(script.includes('"allianceChat":true'));
@@ -42,5 +42,5 @@ test('el userscript generado incluye la configuración allianceChat y excluye Ca
   assert.ok(script.includes('/api/inbox/sync'));
   assert.ok(script.includes('/api/outbox/ack'));
   assert.ok(script.includes('submod=messageNew'));
-  assert.ok(script.includes("cassiusferox"));
+  assert.ok(script.includes("if (BUILD_CONFIG.allianceChat === true)"));
 });

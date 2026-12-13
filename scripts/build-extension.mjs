@@ -26,7 +26,7 @@ const moduleFiles = [
   '60-panel.js',
 ];
 
-const [fragments, catalog, buildConfigSource, runtimeConfigSource, eventsCalendarSource, dashboardThemeSource, dashboardSource, backgroundSource, popupHtml, popupJs] = await Promise.all([
+const [fragments, catalog, buildConfigSource, runtimeConfigSource, eventsCalendarSource, dashboardThemeSource, dashboardSource, backgroundSource, popupHtml, popupJs, recorderSource] = await Promise.all([
   Promise.all(moduleFiles.map(name => readFile(path.resolve(root, 'src/bot', name), 'utf8'))),
   readFile(path.resolve(root, 'src/data/catalog.json'), 'utf8').then(JSON.parse),
   readFile(path.resolve(root, 'src/lib/build-config.mjs'), 'utf8'),
@@ -37,6 +37,7 @@ const [fragments, catalog, buildConfigSource, runtimeConfigSource, eventsCalenda
   readFile(path.resolve(root, 'src/extension/background.js'), 'utf8'),
   readFile(path.resolve(root, 'src/extension/popup.html'), 'utf8'),
   readFile(path.resolve(root, 'src/extension/popup.js'), 'utf8'),
+  readFile(path.resolve(root, 'src/extension/human-recorder.mjs'), 'utf8'),
 ]);
 
 const version = EXTENSION_VERSION;
@@ -48,6 +49,7 @@ const contentBot = buildExtensionContentScript({
   eventsCalendarSource,
   dashboardThemeSource,
   dashboardSource,
+  recorderSource,
   extensionVersion: version,
 });
 

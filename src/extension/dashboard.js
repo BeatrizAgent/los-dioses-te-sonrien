@@ -547,6 +547,7 @@
           render();
         }));
         const areas = eligibleExpeditions(EXT_CATALOG, draft.playerLevel, draft.campaignRegion);
+        const lockedAreas = EXT_CATALOG.expeditions.filter(a => a.region === draft.campaignRegion && a.entryLevel > draft.playerLevel);
         if (areas.length) {
           const areaSel = makeEl('select', 'select');
           for (const a of areas) {
@@ -554,6 +555,13 @@
             opt.value = a.id;
             opt.textContent = `${a.name} (acceso Nv ${a.entryLevel})`;
             if (a.id === draft.expeditionAreaId) opt.selected = true;
+            areaSel.append(opt);
+          }
+          for (const a of lockedAreas) {
+            const opt = document.createElement('option');
+            opt.value = a.id;
+            opt.textContent = `${a.name} · disponible desde nivel ${a.entryLevel}`;
+            opt.disabled = true;
             areaSel.append(opt);
           }
           areaSel.onchange = () => {
@@ -590,6 +598,7 @@
           expCard.append(gallery);
         } else {
           expCard.append(makeEl('p', 'muted', 'No hay zonas desbloqueadas en esta región para el nivel seleccionado.'));
+          if (lockedAreas.length) expCard.append(makeEl('p', 'muted', `Próxima: ${lockedAreas[0].name} · nivel ${lockedAreas[0].entryLevel}.`));
         }
 
         // Mazmorra
@@ -600,6 +609,7 @@
           render();
         }));
         const dungeons = eligibleDungeons(EXT_CATALOG, draft.playerLevel, draft.campaignRegion);
+        const lockedDungeons = EXT_CATALOG.dungeons.filter(d => d.region === draft.campaignRegion && d.entryLevel > draft.playerLevel);
         if (dungeons.length) {
           const lossField = makeEl('div', 'field');
           lossField.append(makeEl('label', '', 'Derrotas seguidas antes de reiniciar (1–10)'));
@@ -641,9 +651,17 @@
             };
             dGrid.append(btn);
           }
+          for (const d of lockedDungeons) {
+            const btn = makeEl('button', 'pick-card d-card');
+            btn.type = 'button';
+            btn.disabled = true;
+            btn.append(makeEl('div', 'pick-title', d.name), makeEl('div', 'pick-meta', `Disponible desde nivel ${d.entryLevel}`));
+            dGrid.append(btn);
+          }
           dungCard.append(dGrid);
         } else {
           dungCard.append(makeEl('p', 'muted', 'No hay mazmorras desbloqueadas en esta región para ese nivel.'));
+          if (lockedDungeons.length) dungCard.append(makeEl('p', 'muted', `Próxima: ${lockedDungeons[0].name} · nivel ${lockedDungeons[0].entryLevel}.`));
         }
 
         scroll.append(pvpCard, levelCard, expCard, dungCard);
@@ -778,37 +796,101 @@
 
         scroll.append(aucCard, forgeCard);
       } else if (activeTab === 'bot24h') {
-        const apply24hProfile = (withAuction) => {
-          for (const key of Object.keys(draft.modules)) draft.modules[key] = false;
-          draft.modules.smelting = true;
-          if (withAuction) draft.modules.auction = true;
-          draft.smeltFirst = true;
-          if (!['scrolls', 'crystal', 'stamina', 'green-blue'].includes(draft.smeltingPriority)) {
-            draft.smeltingPriority = 'scrolls';
+        draft.bot24hConfig = draft.bot24hConfig || { minBid: 1, maxBid: 5000, goldReserve: 2000, sellScrolls: true, claimGold: true, categories: [8, 4, 5, 2, 3] };
+        const apply24hProfile = (enable24h) => {
+          draft.bot24h = enable24h;
+          if (enable24h) {
+            for (const key of Object.keys(draft.modules)) draft.modules[key] = false;
+            draft.modules.smelting = true;
+            draft.modules.auction = true;
+            draft.smeltFirst = true;
+            if (!['scrolls', 'crystal', 'stamina', 'green-blue'].includes(draft.smeltingPriority)) {
+              draft.smeltingPriority = 'scrolls';
+            }
+          }
+          try {
+            applyHotConfig(BUILD_CONFIG, state, draft, EXT_CATALOG, localStorage, extConfigStorageKey(host, accountName), log);
+            state.running = true;
+            state.smeltNextAt = 0;
+            state.auctionNextCheckAt = 0;
+            state.message = enable24h ? 'Bot 24h activo (Subastas baratas + Fundición + Pergaminos).' : 'Modo Bot 24h desactivado; vuelve el flujo normal.';
+            save();
+            initialSnapshot = JSON.stringify(draft);
+            if (typeof window.__GLADIBOT_SYNC_PANEL__ === 'function') window.__GLADIBOT_SYNC_PANEL__();
+            statusBanner = { kind: 'ok', text: state.message };
+          } catch (err) {
+            statusBanner = { kind: 'err', text: String(err?.message || 'No se pudo actualizar Bot 24h.') };
           }
           render();
         };
 
         const p24Card = makeEl('div', 'card');
         p24Card.append(
-          makeEl('div', 'card-title', 'Bot 24h · Fundición y Pergaminos'),
-          makeEl('div', 'card-sub', 'Dedica esta cuenta a vaciar paquetes fundibles 24/7, guardar materiales en el Horreum y sacar pergaminos.')
+          makeEl('div', 'card-title', 'Bot 24h · Subasta barata, Fundición y Pergaminos'),
+          makeEl('div', 'card-sub', 'Flujo recortado y exclusivo: sustituye combate/PvE/mercado para pujar los ítems más baratos (Gladiadores y Mercenarios), fundir continuo y vender pergaminos si falta oro.')
         );
         const btnRow = makeEl('div', 'mode-groups');
-        const onlySmeltBtn = makeEl('button', 'mode-group' + (draft.modules.smelting && !draft.modules.arenaCircus && !draft.modules.expedition && !draft.modules.dungeon && !draft.modules.auction ? ' active' : ''), 'Solo Fundición 24h');
-        onlySmeltBtn.type = 'button';
-        onlySmeltBtn.onclick = () => apply24hProfile(false);
+        const active24Btn = makeEl('button', 'mode-group' + (draft.bot24h ? ' active' : ''), draft.bot24h ? 'Bot 24h activo' : 'Activar Bot 24h ahora');
+        active24Btn.type = 'button';
+        active24Btn.onclick = () => apply24hProfile(true);
 
-        const smeltAucBtn = makeEl('button', 'mode-group' + (draft.modules.smelting && draft.modules.auction && !draft.modules.arenaCircus ? ' active' : ''), 'Fundición 24h + Subastas x5');
-        smeltAucBtn.type = 'button';
-        smeltAucBtn.onclick = () => apply24hProfile(true);
-        btnRow.append(onlySmeltBtn, smeltAucBtn);
+        const normalBtn = makeEl('button', 'mode-group' + (!draft.bot24h ? ' active' : ''), 'Volver a flujo normal');
+        normalBtn.type = 'button';
+        normalBtn.onclick = () => apply24hProfile(false);
+        btnRow.append(active24Btn, normalBtn);
         p24Card.append(btnRow);
 
-        p24Card.append(makeSwitchRow('Prioridad absoluta a fundición', 'Comprueba y rellena los 6 huecos antes que subastas, oro o combate.', draft.smeltFirst === true, val => {
-          draft.smeltFirst = val;
+        const bGrid = makeEl('div', 'field-grid');
+        const mf1 = makeEl('div', 'field');
+        mf1.append(makeEl('label', '', 'Puja mínima (oro)'));
+        const mi1 = makeEl('input', 'input');
+        mi1.type = 'number'; mi1.min = '1'; mi1.step = '50';
+        mi1.value = String(draft.bot24hConfig.minBid ?? 1);
+        mi1.onchange = () => { draft.bot24hConfig.minBid = Number(mi1.value); };
+        mf1.append(mi1);
+
+        const mf2 = makeEl('div', 'field');
+        mf2.append(makeEl('label', '', 'Puja máxima (oro)'));
+        const mi2 = makeEl('input', 'input');
+        mi2.type = 'number'; mi2.min = '1'; mi2.step = '250';
+        mi2.value = String(draft.bot24hConfig.maxBid ?? 5000);
+        mi2.onchange = () => { draft.bot24hConfig.maxBid = Number(mi2.value); };
+        mf2.append(mi2);
+
+        const mf3 = makeEl('div', 'field');
+        mf3.append(makeEl('label', '', 'Reserva mínima de oro'));
+        const mi3 = makeEl('input', 'input');
+        mi3.type = 'number'; mi3.min = '0'; mi3.step = '500';
+        mi3.value = String(draft.bot24hConfig.goldReserve ?? 2000);
+        mi3.onchange = () => { draft.bot24hConfig.goldReserve = Number(mi3.value); };
+        mf3.append(mi3);
+        bGrid.append(mf1, mf2, mf3);
+        p24Card.append(bGrid);
+
+        p24Card.append(makeSwitchRow('Cobrar oro de paquetes si falta saldo', 'Recoge paquetes de oro (f=14) antes de vender pergaminos.', draft.bot24hConfig.claimGold !== false, val => {
+          draft.bot24hConfig.claimGold = val;
           render();
-        }, 'forja'));
+        }, 'mercado'));
+        p24Card.append(makeSwitchRow('Vender pergaminos al Alquimista', 'Si sigue faltando oro para pujar o fundir, vende pergaminos 1x1 al Alquimista.', draft.bot24hConfig.sellScrolls !== false, val => {
+          draft.bot24hConfig.sellScrolls = val;
+          render();
+        }, 'mercado'));
+
+        const catRow = makeEl('div', 'mode-groups');
+        for (const [catId, catName] of [[8, 'Zapatos'], [4, 'Cascos'], [5, 'Guantes'], [2, 'Escudos'], [3, 'Armaduras']]) {
+          const on = Array.isArray(draft.bot24hConfig.categories) && draft.bot24hConfig.categories.includes(catId);
+          const cBtn = makeEl('button', 'mode-group' + (on ? ' active' : ''), catName);
+          cBtn.type = 'button';
+          cBtn.onclick = () => {
+            const cur = new Set(Array.isArray(draft.bot24hConfig.categories) ? draft.bot24hConfig.categories : [8, 4, 5, 2, 3]);
+            if (cur.has(catId) && cur.size > 1) cur.delete(catId);
+            else cur.add(catId);
+            draft.bot24hConfig.categories = [...cur];
+            render();
+          };
+          catRow.append(cBtn);
+        }
+        p24Card.append(makeEl('div', 'card-sub', 'Categorías en Gladiadores y Mercenarios (nivel mínimo, ordenadas de más baratas a más caras):'), catRow);
 
         const pField24 = makeEl('div', 'field');
         pField24.append(makeEl('label', '', 'Objetivo de fundición 24h'));

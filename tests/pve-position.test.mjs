@@ -39,6 +39,13 @@ test('Caravana acepta su nombre observado solo para la zona de catálogo corresp
   assert.deepEqual(run({areaId:'af-caravan',areaName:'La Caravana',linkName:'Caravana',name:'Comerciante de …',enemyName:'Comerciante de Esclavos',tooltipName:'Comerciante de Esclavos'}).clicks,['expedition']);
   assert.deepEqual(run({areaId:'another',areaName:'La Caravana',linkName:'Caravana'}).clicks,[]);
 });
+test('Cueva Templo acepta el nombre con guion solo para su zona',()=>{
+  const config={areaId:'de-temple-cave',areaName:'La Cueva Templo',linkName:'La Cueva-Templo'};
+  assert.deepEqual(run(config).clicks,['expedition']);
+  assert.deepEqual(run({...config, mode:'dungeon', entered:true}).clicks,['enter']);
+  assert.deepEqual(run({...config,areaId:'otra-zona'}).clicks,[]);
+  assert.deepEqual(run({...config,linkName:'Otra Cueva-Templo'}).clicks,[]);
+});
 test('nombres observados solo se aceptan para su zona, enemigo y posición',()=>{
  for (const [areaId,enemyId,position,enemyName,name] of [
   ['af-umpokta-tribe','af-umpokta-tribe-warrior',1,'Guerrero de la Tribu','Guerrero de Tribu'],

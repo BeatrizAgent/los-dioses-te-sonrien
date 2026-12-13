@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readVisibleObservation, createRecorderQueue, createPassiveRecorder } from '../src/extension/human-recorder.mjs';
+const ctx = { campaignId: 'campaign', characterId: 'character', server: 's65-es' };
+const doc = (text, visible = true) => ({ querySelector: () => ({ textContent: text, getClientRects: () => visible ? [1] : [] }) });
+test('captura solo nivel visible y atribución explícita', () => {
+  const event = readVisibleObservation(doc('1'), ctx, 10, 'event-1');
+  assert.equal(event.level, 1);
+  assert.equal(event.result, 'unknown');
+  assert.equal(event.server, 's65-es');
+  assert.equal(readVisibleObservation(doc('1', false), ctx, 10, 'event-1'), null);
+  assert.equal(readVisibleObservation(doc('1'), { ...ctx, characterId: '' }, 10, 'event-1'), null);
+  assert.equal(readVisibleObservation(doc('1 secreto'), ctx, 10, 'event-1'), null);
+});
+test('captura métricas visibles numéricas sin guardar texto adicional', () => {
+  const texts = { '#header_values_level': '40', '#header_values_hp_percent': '87%', '#sstat_gold_val': '12.345', '#header_values_xp_points': '22 / 100' };
+  const document = { querySelector: selector => texts[selector] === undefined ? null : { textContent: texts[selector], getClientRects: () => [1] } };
+  const event = readVisibleObservation(document, ctx, 10, 'event-1');
+  assert.equal(event.hp, 87); assert.equal(event.gold, 12345);
+  assert.equal(event.xpCurrent, 22); assert.equal(event.xpNeeded, 100);
+  texts['#sstat_gold_val'] = '123 secreto';
+  assert.equal(readVisibleObservation(document, ctx, 10, 'event-2').gold, undefined);
+});
+test('desconexión conserva observaciones y reintenta tras reiniciar con la misma identidad', async () => {
+  const data = new Map();
+  const storage = { getItem: key => data.has(key) ? data.get(key) : null, setItem: (key, value) => data.set(key, value) };
+  const context = { ...ctx, character: 'Ficticio', assignmentId: 'assignment' };
+  let count = 0;
+  const options = { document: doc('1'), storage, context, profile: 'bot-7', now: () => 10, newId: () => 'event-' + (++count) };
+  const offline = createPassiveRecorder({ ...options, transport: async () => { throw new Error('offline'); } });
+  assert.equal((await offline.capture()).status, 'queued-or-error');
+  assert.equal(offline.pending(), 1);
+  let sent;
+  const online = createPassiveRecorder({ ...options, transport: async payload => { sent = payload; return { ok: true }; } });
+  assert.equal((await online.capture()).status, 'saved');
+  assert.deepEqual(sent.events.map(e => e.id), ['event-1', 'event-2']);
+  assert.equal(online.pending(), 0);
+  const other = createPassiveRecorder({ ...options, context: { ...context, assignmentId: 'another' }, transport: async () => ({ ok: false }) });
+  assert.equal(other.pending(), 0);
+});
+test('cola conserva eventos tras reinicio y solo elimina confirmados', () => {
+  const data = new Map();
+  const storage = { getItem: key => data.has(key) ? data.get(key) : null, setItem: (key, value) => data.set(key, value) };
+  const event = readVisibleObservation(doc('1'), ctx, 10, 'event-1');
+  createRecorderQueue(storage, 'q', 1).enqueue({ ...event, token: 'valor-ficticio', rawHtml: '<div>privado</div>' });
+  const reopened = createRecorderQueue(storage, 'q', 1);
+  assert.equal(reopened.pending()[0].id, 'event-1');
+  assert.equal(JSON.stringify(reopened.pending()).includes('valor-ficticio'), false);
+  assert.throws(() => reopened.enqueue({ ...event, id: 'event-2' }), /llena/);
+  assert.equal(reopened.acknowledge(['other']), 0);
+  assert.equal(reopened.acknowledge(['event-1']), 1);
+  assert.equal(reopened.pending().length, 0);
+});
+test('desatasca una cola llena en lotes aceptables para el gestor', async () => {
+  const data = new Map();
+  const storage = { getItem: key => data.has(key) ? data.get(key) : null, setItem: (key, value) => data.set(key, value) };
+  const context = { ...ctx, character: 'Ficticio', assignmentId: 'assignment' };
+  const key = ['gladibot.learning.v1', context.server, context.campaignId, context.characterId, context.assignmentId].map(encodeURIComponent).join('.');
+  const q = createRecorderQueue(storage, key);
+  for (let i = 0; i < 200; i++) q.enqueue(readVisibleObservation(doc('1'), ctx, 10, 'event-' + i));
+  const sizes = [];
+  const recorder = createPassiveRecorder({ document: doc('1'), storage, context, profile: 'bot-7', now: () => 11, newId: () => 'new-event', transport: async payload => { sizes.push(payload.events.length); return { ok: true }; } });
+  assert.equal((await recorder.capture()).status, 'saved');
+  assert.deepEqual(sizes, [100, 100]);
+  assert.equal(recorder.pending(), 1);
+});
