@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.110';
+export const EXTENSION_VERSION = '0.12.118';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 
@@ -32,6 +32,7 @@ export function buildExtensionContentScript({
   eventsCalendarSource = '',
   dashboardThemeSource,
   dashboardSource,
+  recorderSource = '',
   extensionVersion = EXTENSION_VERSION,
 }) {
   if (!Array.isArray(fragments) || fragments.length !== 8 || fragments.some(f => typeof f !== 'string')) {
@@ -233,6 +234,34 @@ export function buildExtensionContentScript({
         void pollRemoteCommands();
       }
     };
+    ${recorderSource.replace(/^export\s+/gm, '')}
+    let __learningBusy = false;
+    const __learningStatus = document.createElement('p');
+    __learningStatus.className = 'small';
+    __learningStatus.textContent = 'Grabación: esperando una campaña vinculada.';
+    rcCard.append(__learningStatus);
+    async function __learningTick() {
+      if (__learningBusy || !remoteCfg.enabled || !ownerActive || !verified() || !remoteIdentityVisible()) return;
+      __learningBusy = true;
+      try {
+        const q = new URLSearchParams({ target: remoteCfg.botId, server: host.split('.')[0], character: accountName });
+        const response = await __extBotFetch(remoteApiBase + '/api/bot/learning/context?' + q.toString(), { method: 'GET' });
+        if (!response.ok) { __learningStatus.textContent = 'Grabación detenida o personaje sin vincular.'; return; }
+        const context = await response.json();
+        context.character = accountName;
+        const recorder = createPassiveRecorder({ document, storage: localStorage, context, profile: remoteCfg.botId,
+          now: () => Date.now(), newId: () => crypto.randomUUID(),
+          transport: async body => {
+            const result = await __extBotFetch(remoteApiBase + '/api/bot/learning/events', { method: 'POST', body: JSON.stringify(body) });
+            return { ok: result.ok };
+          },
+        });
+        const outcome = await recorder.capture();
+        __learningStatus.textContent = outcome.status === 'saved' ? 'Grabación activa: observación guardada.' : 'Grabación pendiente: ' + outcome.status;
+      } catch { __learningStatus.textContent = 'Grabación pendiente: gestor o almacenamiento no disponible.'; }
+      finally { __learningBusy = false; }
+    }
+    if (typeof createPassiveRecorder === 'function') { setTimeout(() => { void __learningTick(); }, 1500); setInterval(() => { void __learningTick(); }, 60000); }
     setInterval(() => { void sendRemoteHeartbeat(); }, 20000);`,
     'sync remoto inmediato en 60-panel.js'
   );
@@ -268,6 +297,68 @@ export function buildExtensionContentScript({
   );
   panel = assertReplace(
     panel,
+    '<button class="tab" data-tab="log">Actividad</button></nav>',
+    '<button class="tab" data-tab="log">Actividad</button><button class="tab" data-tab="bot24h">Bot 24h</button></nav>',
+    'pestaña bot24h en nav de 60-panel.js'
+  );
+  panel = assertReplace(
+    panel,
+    "    } else if (tabName === 'log') {",
+    `    } else if (tabName === 'bot24h') {
+      const is24hActive = BUILD_CONFIG.bot24h === true;
+      const cfg24 = BUILD_CONFIG.bot24hConfig || { minBid: 1, maxBid: 5000, goldReserve: 2000 };
+      content.append(
+        textElement('div', 'sectionlabel', 'Bot 24h · Subasta barata + Fundición'),
+        textElement('p', 'small', is24hActive ? ('Modo 24h activo (' + cfg24.minBid + '–' + cfg24.maxBid + ' oro · cascos, guantes, zapatos, escudos, armaduras + fundición + venta de pergaminos).') : 'Activa el flujo exclusivo de 24h: sustituye combate/PvE por pujas baratas en Gladiadores/Mercenarios, fundición continua y venta de pergaminos.')
+      );
+      const set24hMode = (enable) => {
+        if (!ownerActive || !verified() || captcha()) return stop('Abre Visión general y comprueba que no haya CAPTCHA.');
+        const base = toInputConfig(BUILD_CONFIG, EXT_CATALOG);
+        base.bot24h = enable;
+        if (enable) {
+          for (const k of Object.keys(base.modules)) base.modules[k] = false;
+          base.modules.smelting = true;
+          base.modules.auction = true;
+          base.smeltFirst = true;
+          if (!['scrolls', 'crystal', 'stamina', 'green-blue'].includes(base.smeltingPriority)) base.smeltingPriority = 'scrolls';
+        }
+        applyHotConfig(BUILD_CONFIG, state, base, EXT_CATALOG, localStorage, extConfigStorageKey(host, accountName), log);
+        state.running = true;
+        state.lastNavigationAt = 0;
+        state.smeltNextAt = 0;
+        state.auctionNextCheckAt = 0;
+        state.message = enable ? 'Bot 24h activo (Subastas baratas + Fundición + Pergaminos).' : 'Modo Bot 24h desactivado.';
+        log(state.message, 'success');
+        save();
+        contentKey = '';
+        if (typeof window.__GLADIBOT_SYNC_PANEL__ === 'function') window.__GLADIBOT_SYNC_PANEL__();
+        setTimeout(combatTick, 250);
+      };
+      const b1 = textElement('button', 'btn ' + (is24hActive ? '' : 'primary'), is24hActive ? 'Bot 24h activo (reiniciar ciclo)' : 'Activar Bot 24h ahora');
+      b1.onclick = () => set24hMode(true);
+      if (is24hActive) {
+        const bOff = textElement('button', 'btn', 'Salir de Bot 24h (flujo normal)');
+        bOff.onclick = () => set24hMode(false);
+        content.append(b1, bOff);
+      } else {
+        content.append(b1);
+      }
+      const bDash = textElement('button', 'btn', 'Configurar min/máx y categorías');
+      bDash.onclick = () => window.__GLADIBOT_OPEN_DASHBOARD__?.('bot24h');
+      content.append(bDash);
+      const slots = Array.isArray(state.smeltSlots) ? state.smeltSlots : [];
+      if (slots.length) {
+        content.append(textElement('div', 'sectionlabel', 'Huecos de fundición'));
+        for (const s of slots) {
+          const st = s.status === 'listo' ? 'Listo para guardar' : s.status === 'fundiendo' ? (s.timer || 'Fundiendo') : s.status === 'libre' ? 'Libre' : String(s.status || '—');
+          content.append(textElement('div', 'card small', 'Hueco ' + s.slot + ': ' + st));
+        }
+      }
+    } else if (tabName === 'log') {`,
+    'contenido bot24h en 60-panel.js'
+  );
+  panel = assertReplace(
+    panel,
     "            botVersion: '0.12.104',",
     `            botVersion: 'ext-${extensionVersion}',\n            config: toInputConfig(BUILD_CONFIG, EXT_CATALOG),`,
     'telemetría de config y versión en heartbeat'
@@ -275,9 +366,11 @@ export function buildExtensionContentScript({
   panel = assertReplace(
     panel,
     "          } else {\n            await ackRemoteCommand(cmd.id, false, 'Acción no soportada en el navegador.');\n          }",
-    `          } else if (cmd.action === 'configure') {
+    `          } else if (cmd.action === 'configure' || cmd.action === 'configure_extension') {
             try {
-              const patch = cmd.params && typeof cmd.params === 'object' ? cmd.params : {};
+              if (cmd.action === 'configure_extension' && (cmd.params?.character !== accountName || cmd.params?.server !== host.split('.')[0])) throw new Error('El personaje o servidor ya no coincide.');
+              const patch = cmd.action === 'configure_extension' ? cmd.params?.patch : cmd.params;
+              if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Configuración no válida.');
               const merged = mergeConfigPatch(BUILD_CONFIG, patch, EXT_CATALOG);
               applyHotConfig(BUILD_CONFIG, state, merged, EXT_CATALOG, localStorage, extConfigStorageKey(host, accountName), log);
               if (Array.isArray(patch.blockedMarketSellers)) {

@@ -605,10 +605,17 @@
     // traslados, pagos ni recogidas de materiales.
     const readOnlyStage=()=>['forge','packages','search'].includes(tx?.stage);
     if (tx?.blocked) {
+      // Un fallo de vista previa ocurre antes de registrar o pulsar el pago.
+      // Volver a comprobar el mismo objeto; nunca reiniciar un pago incierto.
+      if (tx.stage==='place' && tx.problem==='Coste, saldo o vista previa no verificables.') {
+        if (now<(tx.retryAt || (tx.at+120000))) return false;
+        tx.blocked=false; tx.recheckPlace=true; tx.at=now; delete tx.problem; save();
+      } else {
       if (tx.problem!=='Operación sin confirmar; revisión necesaria.' || !readOnlyStage()) return false;
       tx.blocked=false;delete tx.problem;delete tx.pages;
       if (tx.stage==='search') tx.stage='packages';
       tx.at=now;state.message='Reanudando lectura de fundición pendiente.';log(state.message);save();
+      }
     }
     if (!tx) { if (now<(state.smeltNextAt||0)) return false; tx=state.smeltTx={stage:'forge',at:now};save(); }
     if (!Number.isFinite(tx.at)) {smeltBlock('Fecha de operación no verificable.');return false;}
@@ -658,6 +665,18 @@
         if (!slots[tx.slot]?.classList.contains('forge_closed')) {smeltBlock('El hueco cambió antes de fundir.');return false;}
         if (active!==tx.slot) {tx.slotSwitchAt=now;save();slots[tx.slot].click();return true;}
         const target=document.querySelector('#slot-closed #itembox'), item=inventoryItemByHash(tx.hash), displayed=target?.querySelector('[data-hash]');
+        if (tx.recheckPlace) {
+          const safe=smeltItem(item,false);
+          if (!visible(target) || !safe || safe.name!==tx.name || safe.basis!==tx.basis || safe.quality!==tx.quality || (displayed && displayed.getAttribute('data-hash')!==tx.hash) || (!displayed && target.querySelector('[data-basis]'))) {
+            tx.retryAt=now+120000; delete tx.recheckPlace;
+            smeltBlock('Coste, saldo o vista previa no verificables.');return false;
+          }
+          // Si la vista previa desapareció al navegar, solo repetir el arrastre
+          // tras confirmar que el objeto sigue en el baúl y el hueco está vacío.
+          if (!displayed) delete tx.dragAt;
+          else tx.dragAt=now;
+          delete tx.recheckPlace; delete tx.retryAt; save();
+        }
         if (!tx.dragAt) {
           const safe=smeltItem(item,false);
           if (!safe || safe.name!==tx.name || safe.basis!==tx.basis || safe.quality!==tx.quality || !visible(target) || target.querySelector('[data-basis]')) {
@@ -669,7 +688,13 @@
         if (!displayed || displayed.getAttribute('data-hash')!==tx.hash) {if(now-tx.dragAt>20000) smeltBlock('Arrastre a fundición sin confirmar.');return true;}
         const rent=document.querySelector('#slot-closed [data-rent="2"]'),goldIcon=rent?.querySelector('.icon_gold'),cost=parseGold(rent?.textContent),balance=goldBalance();
         const itemName=document.querySelector('#forge_item_name')?.textContent || '';
-        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<20000||!itemName.includes(tx.name)) {if(now-tx.dragAt>15000) smeltBlock('Coste, saldo o vista previa no verificables.');return true;}
+        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<20000||!itemName.includes(tx.name)) {
+          if(now-tx.dragAt>15000) {
+            const reason=!visible(rent)?'botón de oro no visible':!goldIcon?'icono de oro no reconocido':rent.querySelector('.icon_rubies')?'precio premium':!Number.isSafeInteger(cost)||cost<=0?'coste ilegible':!Number.isSafeInteger(balance)?'saldo ilegible':balance-cost<20000?'reserva de oro insuficiente':'nombre de vista previa distinto';
+            tx.retryAt=now+120000; log('Fundición aplazada: '+reason+'.','warn');
+            smeltBlock('Coste, saldo o vista previa no verificables.');
+          } return true;
+        }
         tx.stage='rent';tx.actionAt=now;tx.cost=cost;tx.at=now;save();rent.click();return true;
       }
     }
@@ -1118,12 +1143,29 @@
     }
     return 'idle';
   }
+  function bot24hConfig() {
+    const c = BUILD_CONFIG.bot24hConfig || {};
+    const valid = [8, 4, 5, 2, 3];
+    const cats = Array.isArray(c.categories) ? c.categories.map(Number).filter(x => valid.includes(x)) : [];
+    const minBid = Number.isSafeInteger(Number(c.minBid)) && Number(c.minBid) >= 1 ? Number(c.minBid) : 1;
+    const maxBid = Number.isSafeInteger(Number(c.maxBid)) && Number(c.maxBid) >= minBid ? Number(c.maxBid) : Math.max(minBid, 5000);
+    return {
+      minBid,
+      maxBid,
+      goldReserve: Number.isSafeInteger(Number(c.goldReserve)) && Number(c.goldReserve) >= 0 ? Number(c.goldReserve) : 2000,
+      sellScrolls: c.sellScrolls !== false,
+      claimGold: c.claimGold !== false,
+      categories: cats.length ? cats : valid,
+    };
+  }
   function auctionDue(now = Date.now()) {
-    if (!BUILD_CONFIG.modules.auction) return false;
+    if (!BUILD_CONFIG.modules.auction && BUILD_CONFIG.bot24h !== true) return false;
     if (state.auctionTx) return true;
     const gold = goldBalance();
-    const cfg = auctionConfig();
-    if (!Number.isSafeInteger(gold) || gold <= cfg.goldReserve) return false;
+    const is24h = BUILD_CONFIG.bot24h === true;
+    const reserve = is24h ? bot24hConfig().goldReserve : auctionConfig().goldReserve;
+    const canScanChivato = !is24h && auctionConfig().antoniusLucius;
+    if (!Number.isSafeInteger(gold) || (gold <= reserve && !canScanChivato)) return false;
     return now >= (state.auctionNextCheckAt || 0);
   }
   function auctionStatusSummary(now = Date.now()) {
@@ -1145,7 +1187,15 @@
     } catch {}
     return (form?.textContent || '').trim().slice(0, 120);
   }
-  function auctionPlanList() {
+  function auctionPlanList(scanOnly = false) {
+    if (BUILD_CONFIG.bot24h === true) {
+      const cfg24 = bot24hConfig();
+      const plan = [];
+      for (const mode of ['2', '3']) {
+        for (const category of cfg24.categories) plan.push({ mode, category, query: '', cheapest: true });
+      }
+      return plan;
+    }
     const cfg = auctionConfig();
     const plan = [];
     if (cfg.antoniusLucius) {
@@ -1153,7 +1203,7 @@
         for (const query of AUCTION_MERC_QUERIES) plan.push({ mode, category: 0, query });
       }
     }
-    if (cfg.usableFood) {
+    if (!scanOnly && cfg.usableFood) {
       const c2 = auctionClockFor('2');
       if ((c2.usableBidsThisCycle || 0) < cfg.usableLimit) plan.push({ mode: '2', category: 7, query: '' });
     }
@@ -1171,12 +1221,16 @@
     return (eligible.length ? eligible[eligible.length - 1] : opts[0]).v;
   }
   function auctionNextInterval(urgency) {
+    if (BUILD_CONFIG.bot24h === true) return 15000;
     return urgency === 'snipe' ? 25000 : urgency === 'watch' ? 150000 : 600000;
   }
   function auctionTick(confirmOnly = false) {
     const now = Date.now();
-    if ((!BUILD_CONFIG.modules.auction && !state.auctionTx) || !ownerActive || !state.running || captcha() || !verified()) return false;
+    if ((!BUILD_CONFIG.modules.auction && BUILD_CONFIG.bot24h !== true && !state.auctionTx) || !ownerActive || !state.running || captcha() || !verified()) return false;
     const cfg = auctionConfig();
+    const is24h = BUILD_CONFIG.bot24h === true;
+    const cfg24 = is24h ? bot24hConfig() : null;
+    const effectiveReserve = is24h ? cfg24.goldReserve : cfg.goldReserve;
     const tx = state.auctionTx;
     if (tx) {
       if (mod !== 'auction') {
@@ -1207,11 +1261,13 @@
     if (confirmOnly) return false;
     if (state.goldTx || state.repairTx || (state.smeltTx && !state.smeltTx.blocked) || state.foodBuyTx || state.npcFoodTx || state.pendingHeal) return false;
     const gold = goldBalance();
-    if (!Number.isSafeInteger(gold) || gold <= cfg.goldReserve) {
+    const scanOnly = !is24h && cfg.antoniusLucius && (!Number.isSafeInteger(gold) || gold <= effectiveReserve);
+    if (!scanOnly && (!Number.isSafeInteger(gold) || gold <= effectiveReserve || (is24h && gold < effectiveReserve + cfg24.minBid))) {
+      if (is24h) { state.bot24hNeedGold = true; save(); return false; }
       state.auctionNextCheckAt = now + 180000; save(); return false;
     }
     if (now < (state.auctionNextCheckAt || 0)) return false;
-    const plan = auctionPlanList();
+    const plan = auctionPlanList(scanOnly);
     if (!plan.length) {
       state.auctionNextCheckAt = now + auctionNextInterval(auctionWatchUrgency(now));
       save(); return false;
@@ -1273,6 +1329,8 @@
     const selfLower = String(accountName || '').trim().toLowerCase();
     const forms = [...document.querySelectorAll('form[id^="auctionForm"]')];
     const spotted = [];
+    const cheapCandidates = [];
+    let hasUnaffordable24h = false;
     let picked = null;
     for (const form of forms) {
       const id = form.querySelector('input[name="auctionid"]')?.value || '';
@@ -1280,19 +1338,35 @@
       const amount = Number(String(form.querySelector('input[name="bid_amount"]')?.value || '').replace(/\D/g, ''));
       const item = form.querySelector('[data-basis], [data-tooltip]');
       const rawName = auctionItemName(form, item);
-      if (step.category === 0 && /\b(?:antonius|lucius)\b/i.test(rawName)) {
-        spotted.push({ id, name: rawName.slice(0, 70), kind: /\blucius\b/i.test(rawName) ? 'Lucius' : 'Antonius', amount: Number.isSafeInteger(amount) ? amount : null, mode: step.mode === '3' ? 'Mercenarios' : 'Gladiadores' });
-      }
-      if (!id || !bidBtn || !visible(bidBtn) || bidBtn.disabled || !Number.isSafeInteger(amount) || amount <= 0) continue;
-      if (gold - amount < cfg.goldReserve) continue;
-      if (clock.bidIds?.[id]) continue;
       const text = (form.textContent || '').replace(/\s+/g, ' ');
-      if (/rub[ií]|diamant|premium/i.test(bidBtn.outerHTML + ' ' + text)) continue;
-      if (/ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text)) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
-      if (form.querySelector('a[href*="mod=player"]')) continue;
       const lowerText = text.toLowerCase();
-      if (AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b))) continue;
+      const isPremium = Boolean(bidBtn && /rub[ií]|diamant|premium/i.test(bidBtn.outerHTML + ' ' + text));
+      const isOwnBid = Boolean(clock.bidIds?.[id] || /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text));
+      const isPlayerItem = Boolean(form.querySelector('a[href*="mod=player"]'));
+      const isTeamBid = AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b));
+      const canClickBid = Boolean(id && bidBtn && visible(bidBtn) && !bidBtn.disabled && Number.isSafeInteger(amount) && amount > 0);
+      if (step.category === 0 && /\b(?:antonius|lucius)\b/i.test(rawName)) {
+        const hasGold = Number.isSafeInteger(gold) && Number.isSafeInteger(amount) && (gold - amount >= cfg.goldReserve);
+        const bidStatus = isPremium ? 'premium' : isOwnBid ? 'own_bid' : isTeamBid ? 'team_bid' : isPlayerItem ? 'player_item' : !canClickBid ? 'unavailable' : !hasGold ? 'need_gold' : 'affordable';
+        spotted.push({ id, name: rawName.slice(0, 70), kind: /\blucius\b/i.test(rawName) ? 'Lucius' : 'Antonius', amount: Number.isSafeInteger(amount) ? amount : null, mode: step.mode === '3' ? 'Mercenarios' : 'Gladiadores', bidStatus });
+      }
+      if (!canClickBid) continue;
+      if (clock.bidIds?.[id]) continue;
+      if (isPremium) continue;
+      if (isOwnBid) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
+      if (isPlayerItem) continue;
+      if (isTeamBid) continue;
       const name = auctionItemName(form, item);
+      if (step.cheapest === true && is24h) {
+        const basis = item?.getAttribute('data-basis') || '';
+        const bm = /^(\d+)-\d+$/.exec(basis);
+        if (bm && Number(bm[1]) !== step.category) continue;
+        if (amount < cfg24.minBid || amount > cfg24.maxBid) continue;
+        if (gold - amount < effectiveReserve) { hasUnaffordable24h = true; continue; }
+        cheapCandidates.push({ form, bidBtn, id, amount, name });
+        continue;
+      }
+      if (gold - amount < cfg.goldReserve) continue;
       if ((step.mode === '2' || step.mode === '3') && step.category === 0) {
         if (!/\b(?:antonius|lucius)\b/i.test(name)) continue;
         if (wantedQry && !name.toLowerCase().includes(wantedQry)) continue;
@@ -1310,8 +1384,34 @@
       picked = { form, bidBtn, id, amount, name };
       break;
     }
+    if (!picked && cheapCandidates.length) {
+      cheapCandidates.sort((a, b) => a.amount - b.amount);
+      picked = cheapCandidates[0];
+    }
+    if (!picked && is24h && hasUnaffordable24h && now >= (state.bot24hFinanceRetryAt || 0)) {
+      state.bot24hNeedGold = true;
+      save();
+      return false;
+    }
     if (step.category === 0) {
-      state.auctionFinds = { at: now, items: spotted.slice(0, 12) };
+      const stepKey = `${step.mode}:${String(step.query || 'all').toLowerCase()}`;
+      const byStep = state.auctionFindsByStep && typeof state.auctionFindsByStep === 'object' ? state.auctionFindsByStep : {};
+      byStep[stepKey] = { at: now, items: spotted.slice(0, 12) };
+      for (const k of Object.keys(byStep)) {
+        if (!byStep[k] || now - (byStep[k].at || 0) > 25 * 60 * 1000) delete byStep[k];
+      }
+      state.auctionFindsByStep = byStep;
+      const merged = [];
+      const seenFinds = new Set();
+      for (const bucket of Object.values(byStep)) {
+        for (const it of (bucket?.items || [])) {
+          const dedupKey = it.id || `${it.mode}:${it.name}`;
+          if (seenFinds.has(dedupKey)) continue;
+          seenFinds.add(dedupKey);
+          merged.push(it);
+        }
+      }
+      state.auctionFinds = { at: now, items: merged.slice(0, 20) };
       save();
     }
     if (picked) {
@@ -1329,6 +1429,176 @@
     const urgency = auctionWatchUrgency(now);
     state.auctionNextCheckAt = now + auctionNextInterval(urgency);
     save();
+    return false;
+  }
+  function bot24hScrollDetails(el) {
+    if (!el || !visible(el)) return null;
+    const basis = el.getAttribute('data-basis') || '', match = /^(\d+)-\d+$/.exec(basis);
+    if (!match || Number(match[1]) !== 20) return null;
+    const hash = el.getAttribute('data-hash');
+    const w = Number(el.getAttribute('data-measurement-x')), h = Number(el.getAttribute('data-measurement-y'));
+    const val = Number(el.getAttribute('data-price-gold'));
+    let name = '';
+    try { name = JSON.parse(el.getAttribute('data-tooltip') || 'null')?.[0]?.[0]?.[0] || ''; } catch {}
+    if (!validItemHash(hash) || w !== 1 || h !== 1 || !Number.isSafeInteger(val) || val <= 0 || !/^pergaminos?\b/i.test(String(name).trim())) return null;
+    if (el.getAttribute('data-reserved') === 'true') return null;
+    if (Array.isArray(state.bot24hBlockedScrolls) && state.bot24hBlockedScrolls.includes(hash)) return null;
+    return { el, hash, basis, name: String(name).trim(), value: val };
+  }
+  function bot24hFinanceTick() {
+    const now = Date.now(), cfg24 = bot24hConfig(), gold = goldBalance();
+    if (state.bot24hGoldClaim) {
+      const c = state.bot24hGoldClaim;
+      if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Comprobando cobro de oro 24h.'); return true; }
+      const box = document.querySelector('#packages');
+      const still = box && [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')].some(e => e.getAttribute('data-hash') === c.hash);
+      if (box && !still && Number.isSafeInteger(gold) && gold === c.balanceBefore + c.amount) {
+        state.bot24hGoldClaim = null;
+        state.bot24hNeedGold = gold < cfg24.goldReserve + cfg24.minBid;
+        log('Oro 24h cobrado: +' + c.amount.toLocaleString('es-ES') + '.', 'success');
+        save();
+        return true;
+      }
+      if (now - c.at > 25000) {
+        state.bot24hGoldClaim = null;
+        state.bot24hFinanceRetryAt = now + 120000;
+        state.bot24hNeedGold = false;
+        log('Cobro de oro 24h sin confirmar; aplazado.', 'warn');
+        save();
+        return false;
+      }
+      return true;
+    }
+    if (state.bot24hScrollTx) {
+      const tx = state.bot24hScrollTx;
+      if (tx.stage === 'transfer') {
+        if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Comprobando traslado de pergamino.'); return true; }
+        const bag = document.querySelector('#inventory_nav a[data-bag-number="512"]');
+        const inv = document.querySelector('#inv'), box = document.querySelector('#packages');
+        if (!visible(bag) || !inv || !box) return true;
+        if (!bag.classList.contains('current')) { bag.click(); return true; }
+        const inInv = inventoryItemByHash(tx.hash);
+        const inPkg = [...box.querySelectorAll('[data-hash]')].some(e => e.getAttribute('data-hash') === tx.hash);
+        if (inInv && !inPkg) { tx.stage = 'npc'; tx.at = now; save(); return true; }
+        if (now - tx.at > 25000) {
+          state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
+          state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
+        }
+        return true;
+      }
+      const vendors = [...document.querySelectorAll('#mainmenu a[href]')].map(e => {
+        try {
+          const u = new URL(e.href, location.href);
+          if (!visible(e) || u.origin !== location.origin || u.pathname !== '/game/index.php' || u.searchParams.get('mod') !== 'inventory' || !/^\d+$/.test(u.searchParams.get('sub') || '')) return null;
+          return { el: e, sub: u.searchParams.get('sub'), name: (e.textContent || '').trim().toLowerCase() };
+        } catch { return null; }
+      }).filter(Boolean);
+      const vendor = vendors.find(v => v.name === 'alquimista') || vendors[0];
+      if (!vendor) { if (smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]', 'map', 'city', 'Abriendo ciudad para vender pergamino.')) return true; return true; }
+      if (mod !== 'inventory' || params.get('sub') !== vendor.sub) { navigation(vendor.el, 'Abriendo alquimista para vender pergamino.'); return true; }
+      if (params.get('subsub') !== '2') {
+        const tab = [...document.querySelectorAll('#shop_nav a[href]')].find(e => {
+          try { const u = new URL(e.href, location.href); return visible(e) && u.searchParams.get('sub') === vendor.sub && u.searchParams.get('subsub') === '2'; } catch { return false; }
+        });
+        if (tab) { navigation(tab, 'Abriendo pestaña de venta del alquimista.'); return true; }
+        state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false;
+      }
+      const bag = document.querySelector('#inventory_nav a[data-bag-number="512"]'), shop = document.querySelector('#shop');
+      if (!visible(bag) || !visible(shop)) return true;
+      if (!bag.classList.contains('current')) { bag.click(); return true; }
+      if (tx.stage === 'npcSold') {
+        const sold = [...shop.querySelectorAll('[data-hash]')].some(e => e.getAttribute('data-hash') === tx.hash);
+        if (!inventoryItemByHash(tx.hash) && sold && Number.isSafeInteger(gold) && gold === tx.balanceBefore + tx.value) {
+          state.bot24hScrollTx = null;
+          state.bot24hNeedGold = gold < cfg24.goldReserve + cfg24.minBid;
+          log('Pergamino vendido para 24h: ' + tx.name + ' (+' + tx.value.toLocaleString('es-ES') + ' oro).', 'success');
+          save();
+          return true;
+        }
+        if (now - tx.at > 25000) {
+          state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
+          state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
+        }
+        return true;
+      }
+      const el = inventoryItemByHash(tx.hash), item = bot24hScrollDetails(el);
+      if (!item) { state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false; }
+      const sr = shop.getBoundingClientRect(), cols = shop.offsetWidth / 32, rows = shop.offsetHeight / 32;
+      let cell = null;
+      if (sr && Number.isInteger(cols) && Number.isInteger(rows) && cols >= 1 && rows >= 1) {
+        const w = sr.width / cols, h = sr.height / rows, occ = [...shop.querySelectorAll('.ui-draggable')].filter(visible).map(e => e.getBoundingClientRect());
+        outer: for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+          const c = { left: sr.left + x * w, top: sr.top + y * h, width: w, height: h, right: sr.left + (x + 1) * w, bottom: sr.top + (y + 1) * h };
+          if (!occ.some(o => c.left < o.right && c.right > o.left && c.top < o.bottom && c.bottom > o.top)) { cell = { getBoundingClientRect: () => c }; break outer; }
+        }
+      }
+      if (!cell || !Number.isSafeInteger(gold)) { state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false; }
+      tx.stage = 'npcSold'; tx.at = now; tx.balanceBefore = gold; save();
+      dragFood(el, cell);
+      return true;
+    }
+    const needGold = state.bot24hNeedGold || (Number.isSafeInteger(gold) && gold < cfg24.goldReserve + cfg24.minBid);
+    if (!needGold || now < (state.bot24hFinanceRetryAt || 0)) return false;
+    if (cfg24.claimGold && now >= (state.bot24hGoldRetryAt || 0)) {
+      if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Buscando oro en paquetes (24h).'); return true; }
+      if (params.get('f') !== '14') {
+        const link = [...document.querySelectorAll('#mainnav a[href]')].find(a => {
+          try { const u = new URL(a.href, location.href); return visible(a) && u.searchParams.get('mod') === 'packages' && u.searchParams.get('f') === '14' && !u.searchParams.has('fq'); } catch { return false; }
+        });
+        if (link) { navigation(link, 'Abriendo paquetes de oro (24h).'); return true; }
+      } else {
+        const box = document.querySelector('#packages');
+        const cand = box && [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')].map(el => {
+          const hash = el.getAttribute('data-hash'), p = Number(el.getAttribute('data-price-gold')), a = Number(el.getAttribute('data-amount'));
+          const amt = p * a;
+          return visible(el) && el.hasAttribute('data-gca-flag_double-click-event') && validItemHash(hash) && Number.isSafeInteger(amt) && amt > 0 ? { el, hash, amount: amt } : null;
+        }).find(Boolean);
+        if (cand && Number.isSafeInteger(gold)) {
+          state.bot24hGoldClaim = { hash: cand.hash, amount: cand.amount, balanceBefore: gold, at: now };
+          save();
+          cand.el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+          return true;
+        }
+        state.bot24hGoldRetryAt = now + 120000;
+      }
+    }
+    if (cfg24.sellScrolls && now >= (state.bot24hScrollRetryAt || 0)) {
+      if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Buscando pergaminos para financiar 24h.'); return true; }
+      const bag = document.querySelector('#inventory_nav a[data-bag-number="512"]'), inv = document.querySelector('#inv'), box = document.querySelector('#packages');
+      if (visible(bag) && inv) {
+        if (!bag.classList.contains('current')) { bag.click(); return true; }
+        const bagScroll = [...inv.querySelectorAll('.ui-draggable[data-basis]')].map(bot24hScrollDetails).find(Boolean);
+        if (bagScroll) { state.bot24hScrollTx = { ...bagScroll, stage: 'npc', at: now }; save(); return true; }
+        if (params.get('f') !== '20') {
+          const form = document.querySelector('#pf'), qry = form?.querySelector('input[name="qry"]'), sel = form?.querySelector('select[name="f"]'), fq = form?.querySelector('select[name="fq"]'), sub = form?.querySelector('[type="submit"]');
+          if (form && qry && sel && fq && visible(sub) && [...sel.options].some(o => o.value === '20')) {
+            qry.value = ''; sel.value = '20'; fq.value = '-1'; sub.click(); return true;
+          }
+        } else if (box) {
+          const pkgScroll = [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')].filter(e => e.hasAttribute('data-gca-flag_double-click-event')).map(bot24hScrollDetails).find(s => s && goldSpace({ inv, items: [...inv.querySelectorAll('.ui-draggable')] }, { width: 1, height: 1 }));
+          if (pkgScroll) {
+            state.bot24hScrollTx = { ...pkgScroll, stage: 'transfer', at: now };
+            save();
+            pkgScroll.el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+            return true;
+          }
+        }
+      }
+      state.bot24hScrollRetryAt = now + 120000;
+    }
+    state.bot24hNeedGold = false;
+    state.bot24hFinanceRetryAt = now + 120000;
+    save();
+    return false;
+  }
+  function bot24hTick() {
+    if (BUILD_CONFIG.bot24h !== true || !ownerActive || !state.running || captcha() || !verified()) return false;
+    if ((state.bot24hGoldClaim || state.bot24hScrollTx) && bot24hFinanceTick()) return true;
+    if (state.auctionTx && auctionTick(true)) return true;
+    if (state.smeltTx && safeSmeltingTick()) return true;
+    if (bot24hFinanceTick()) return true;
+    if (Date.now() >= (state.smeltNextAt || 0) && safeSmeltingTick()) return true;
+    if (auctionTick(false)) return true;
     return false;
   }
 
