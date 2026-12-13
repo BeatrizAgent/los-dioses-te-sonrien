@@ -60,7 +60,7 @@ test('genera content-bot.js sintácticamente válido con configuración mutable,
   assert.match(script, /localApiFetch/);
   assert.match(script, /api\/bot\/learning\/events/);
   assert.match(script, /\^bot-\[2-7\]\$/);
-  assert.match(script, /'bot-6', 'bot-7'/);
+  assert.match(script, /'bot-' \+ \(i \+ 2\)/);
   assert.match(script, /data-tab="bot24h"/);
   assert.match(script, /bot24hTick/);
   assert.match(script, /bot24hFinanceTick/);
