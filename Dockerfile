@@ -5,7 +5,7 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 ENV PUBLIC_INSTALL_ORIGIN=same-origin
-RUN pnpm build
+RUN pnpm build:userscript && pnpm exec astro build
 FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000

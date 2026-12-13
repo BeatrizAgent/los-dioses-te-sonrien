@@ -55,7 +55,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(remotePrefKey) || 'null');
       if (saved && typeof saved.enabled === 'boolean') remoteCfg.enabled = saved.enabled;
-      if (typeof saved?.botId === 'string' && /^bot-[2-7]$/.test(saved.botId)) remoteCfg.botId = saved.botId;
+      if (typeof saved?.botId === 'string' && /^bot-(?:[2-9]|1[0-6])$/.test(saved.botId)) remoteCfg.botId = saved.botId;
     } catch {}
     const saveRemoteCfg = () => { try { localStorage.setItem(remotePrefKey, JSON.stringify(remoteCfg)); } catch {} };
 
@@ -72,8 +72,8 @@
     const rcSelect = document.createElement('select');
     rcSelect.setAttribute('aria-label', 'Perfil remoto');
     rcSelect.style.cssText = 'padding:4px 6px;border-radius:6px;background:#151b23;color:#ece6d9;border:1px solid #806c4d;font:inherit;font-size:12px;';
-    for (const id of ['bot-2', 'bot-3', 'bot-4', 'bot-5', 'bot-6', 'bot-7']) {
-      const opt = document.createElement('option'); opt.value = id; opt.textContent = id === 'bot-7' ? 'BOT MAESTRO' : id.toUpperCase();
+    for (const id of Array.from({ length: 15 }, (_, i) => 'bot-' + (i + 2))) {
+      const opt = document.createElement('option'); opt.value = id; opt.textContent = id.toUpperCase();
       if (id === remoteCfg.botId) opt.selected = true;
       rcSelect.append(opt);
     }
@@ -651,7 +651,7 @@
             server: host.split('.')[0],
             identityVisible: remoteIdentityVisible(),
             botState,
-            botVersion: '0.12.104',
+            botVersion: '0.12.112',
             activeModules,
             expId,
             expLabel,
@@ -684,13 +684,21 @@
             horreumMaterials: Array.isArray(state.horreumMaterials?.items) ? state.horreumMaterials.items : null,
             auctionUrgency: typeof auctionWatchUrgency === 'function' ? auctionWatchUrgency() : '',
             auctionNextAt: Number.isFinite(state.auctionNextCheckAt) ? state.auctionNextCheckAt : 0,
+            blacklistHits: state.blacklistHits && typeof state.blacklistHits === 'object' ? Object.values(state.blacklistHits).slice(0, 40) : [],
             stuckReason,
             captcha: hasCaptcha,
             lastAction: String(state.message || '').slice(0, 140),
           }),
           signal: AbortSignal.timeout(5000),
         });
-        if (res.ok) rcStatus.textContent = `Conectado (${remoteCfg.botId}) · ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        if (res.ok) {
+          const hbData = await res.json().catch(() => null);
+          if (hbData?.blacklist && Array.isArray(hbData.blacklist.targets)) {
+            state.sharedBlacklist = hbData.blacklist;
+            save();
+          }
+          rcStatus.textContent = `Conectado (${remoteCfg.botId}) · ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        }
         else if (res.status === 409) rcStatus.textContent = 'Perfil pendiente de vinculación o identidad distinta. Comprueba campaña y personaje en el gestor.';
         else rcStatus.textContent = `El gestor rechazó el enlace (${res.status || 'sin respuesta'}).`;
       } catch {
@@ -1198,6 +1206,18 @@
       const expedition=document.querySelector('#cooldown_bar_expedition')?.textContent.trim() || 'No disponible';
       const dungeon=document.querySelector('#cooldown_bar_dungeon')?.textContent.trim() || 'No disponible';
       content.append(textElement('div','sectionlabel','Cola de tareas'),textElement('div','card name','Arena: '+(BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.arena!==false ? 'Activada' : 'Desactivada')),textElement('div','card name','Circo: '+(BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false ? ct : 'Desactivado')),textElement('div','card name','Misiones: '+questState),textElement('div','card name','Expedición: '+expedition),textElement('div','card name','Mazmorra: '+dungeon),textElement('p','small','Alterna los encuentros disponibles y revisa misiones durante las esperas.'));
+      if (BUILD_CONFIG.modules.arenaCircus && (BUILD_CONFIG.pvp?.blacklistOnly === true || (Array.isArray(state.sharedBlacklist?.targets) && state.sharedBlacklist.targets.length))) {
+        const blTargets = Array.isArray(state.sharedBlacklist?.targets) ? state.sharedBlacklist.targets : [];
+        const hitsMap = state.blacklistHits && typeof state.blacklistHits === 'object' ? state.blacklistHits : {};
+        const hitSummary = blTargets.map(t => {
+          const h = hitsMap[String(t || '').trim().toLocaleLowerCase()];
+          return t + ': ' + (h?.count || 0) + ' ataques';
+        }).join(' · ');
+        content.append(
+          textElement('div', 'sectionlabel', 'Lista Negra (' + host.split('.')[0] + ')'),
+          textElement('div', 'card small', BUILD_CONFIG.pvp?.blacklistOnly === true ? (hitSummary || 'Activa · esperando objetivos del gestor.') : 'Desactivada para este bot (' + (hitSummary || 'sin objetivos') + ').')
+        );
+      }
       if (BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false) {
         const participation=state.turmaParticipation;
         content.append(textElement('p','small',participation ? 'Turma: '+participation.status+' · comprobado '+new Date(participation.checkedAt).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})+(participation.status==='pasivo' ? ' · Turma aplazado hasta nueva comprobación.' : '.') : 'Estado de Turma aún no comprobado.'));

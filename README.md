@@ -259,3 +259,6 @@ En 0.12.88, el generador admite nivel 104 y Campamento Teutón, con sus cuatro r
 
 
 El generador y el servicio de instalación admiten cualquier nombre sin comprobar pertenencia a una alianza. El bot principal y la extensión permiten servidores de Gladiatus sin filtrar país; las funciones dependen del idioma y de la interfaz y no se han validado en todos los servidores. Los datos siguen aislados por personaje y servidor.
+# Lista negra y rutas Provinciarum (0.12.112)
+
+El generador permite limitar Arena y Circo a la lista negra compartida del gestor local. La selección requiere control remoto y se conserva en el enlace de instalación. Se valida la ruta de Arena o Circo antes de navegar. Las pruebas son simuladas: la búsqueda y el combate en juego siguen pendientes de validación. La reserva de oro comprueba el saldo actual, pero todavía no descuenta de antemano el coste de la siguiente búsqueda.

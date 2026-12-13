@@ -9,6 +9,27 @@
     }
     return Number.isSafeInteger(current) && Number.isSafeInteger(maximum) && maximum>0 && current>=0 && current<=maximum ? {current,maximum} : null;
   }
+  function navigateProvinciarum(type) {
+    if (!['2', '3'].includes(type) || captcha() || !verified()) return false;
+    const matches = link => {
+      try {
+        const u = new URL(link.getAttribute('href'), location.href);
+        return u.origin === location.origin && u.pathname === '/game/index.php' && u.searchParams.get('mod') === 'arena' && u.searchParams.get('submod') === 'serverArena' && u.searchParams.get('aType') === type;
+      } catch { return false; }
+    };
+    const link = [...document.querySelectorAll('a[href]')].find(a => visible(a) && matches(a));
+    const label = 'Abriendo ' + (type === '2' ? 'Arena' : 'Circo') + ' Provinciarum.';
+    if (link) return navigation(link, label);
+    const session = params.get('sh');
+    if (!session || !/^[a-z0-9]+$/i.test(session)) return false;
+    const now = Date.now();
+    if (state.lastNavigationAt > now + 5000) state.lastNavigationAt = 0;
+    if (now - (state.lastNavigationAt || 0) < 1200) return false;
+    const url = new URL('/game/index.php', location.origin);
+    url.searchParams.set('mod', 'arena'); url.searchParams.set('submod', 'serverArena');
+    url.searchParams.set('aType', type); url.searchParams.set('sh', session);
+    state.lastNavigationAt = now; state.message = label; save(); location.assign(url.href); return true;
+  }
   function turmaListMiss(bar) {
     const now=Date.now(), retry=state.turmaListRetry || {count:0,next:0};
     if (now<retry.next) return;
@@ -222,6 +243,13 @@
         const xp=xpReading();
         const experience = xp && fight.xpBefore && xp.maximum === fight.xpBefore.maximum && xp.current >= fight.xpBefore.current ? xp.current - fight.xpBefore.current : null;
         state.records.push({name:fight.name,server:fight.server,mode:fight.mode || 'turma-provinciarum',level:fight.level,rivalLevel:fight.rivalLevel,result,gold,damageEstimate,experience,source:'informe',at:new Date().toISOString()});
+        const blTargets = Array.isArray(state.sharedBlacklist?.targets) ? state.sharedBlacklist.targets : [];
+        const fKey = String(fight.name || '').trim().toLocaleLowerCase();
+        if (fight.blacklist === true || (fKey && blTargets.some(t => String(t || '').trim().toLocaleLowerCase() === fKey))) {
+          state.blacklistHits = state.blacklistHits && typeof state.blacklistHits === 'object' ? state.blacklistHits : {};
+          const prevHit = state.blacklistHits[fKey] || { name: fight.name, count: 0, lastAt: 0 };
+          state.blacklistHits[fKey] = { name: fight.name, count: (prevHit.count || 0) + 1, lastAt: Date.now() };
+        }
         log((result === 'win' ? 'Victoria' : 'Derrota') + ' contra ' + fight.name + '.');
         state.pendingFight = null; state.message = 'Combate registrado. Esperando disponibilidad.'; save();
       } else if (Date.now() - state.pendingFight.at > 15000) { discardPendingFight('El informe no llegó a tiempo.'); return; }
@@ -396,7 +424,8 @@
       updateMessage(waits.length ? 'Esperando disponibilidad: '+Math.min(...waits)+' s.' : 'Esperando tiempos de combate verificables.'); return;
     }
     if (mod !== 'arena' || sub !== 'serverArena' || params.get('aType') !== type) {
-      navigation(document.querySelector(bar + ' a'), 'Abriendo ' + (type === '2' ? 'Arena' : 'Circo') + ' Provinciarum.'); return;
+      if (!navigateProvinciarum(type)) updateMessage('No se pudo verificar la ruta a Provinciarum; volveré a comprobarla.');
+      return;
     }
     const cooldown = document.querySelector(bar);
     if (remaining !== 0) {
@@ -412,13 +441,74 @@
       save(); return;
     }
     rivalIndex.sync(state.records);
+    function findServerArenaSearchButton() {
+      return [...document.querySelectorAll('#content input[type="submit"], #content button[type="submit"], #content button')].find(btn => {
+        if (!visible(btn) || btn.disabled || btn.classList?.contains('attack')) return false;
+        const label = (btn.value || btn.textContent || '').trim();
+        if (!/buscar\s+adversarios|search\s+opponents|nuevos\s+adversarios/i.test(label)) return false;
+        if (/rub[ií]|diamant|premium/i.test(btn.outerHTML + ' ' + label)) return false;
+        return true;
+      }) || null;
+    }
     const candidates = [...table.rows].slice(1).map(row => {
       const cells=[...row.cells], name=cells[0]?.innerText.trim(), rivalLevel=Number(cells[1]?.innerText.trim()), server=cells[2]?.innerText.trim(), button=row.querySelector('.attack');
       const {wins,losses,damage,experience}=rivalIndex.combat({name,server,mode,level});
       return {name,rivalLevel,server,button,wins,losses,damage,experience};
     }).filter(r => realm && r.name && r.server && Number.isInteger(r.rivalLevel) && visible(r.button) && new RegExp('^startProvinciarumFight\\(this,\\s*' + type + ',\\s*\\d+,\\s*\\d+,\\s*[\'"]' + realm + '[\'"]\\);?$').test(r.button.getAttribute('onclick') || '') && !/(rub[ií]|diamant|premium)/i.test(r.button.outerHTML));
-    candidates.sort((a,b) => (a.losses>0)-(b.losses>0) || (b.wins>0)-(a.wins>0) || (a.experience === null)-(b.experience === null) || (b.experience ?? 0)-(a.experience ?? 0) || (a.damage === null)-(b.damage === null) || (a.damage ?? 0)-(b.damage ?? 0) || a.rivalLevel-b.rivalLevel);
-    const target=candidates[0];
+    let target = null;
+    if (BUILD_CONFIG.pvp?.blacklistOnly === true) {
+      const rawTargets = Array.isArray(state.sharedBlacklist?.targets) ? state.sharedBlacklist.targets : [];
+      const blNames = rawTargets.map(n => String(n || '').trim().toLocaleLowerCase()).filter(Boolean);
+      if (!blNames.length) {
+        updateMessage('Lista negra vacía; esperando objetivos desde el gestor.');
+        return;
+      }
+      const blMatches = candidates
+        .map(c => ({ c, idx: blNames.indexOf(c.name.trim().toLocaleLowerCase()) }))
+        .filter(x => x.idx >= 0)
+        .sort((a, b) => a.idx - b.idx);
+      if (blMatches.length) {
+        target = blMatches[0].c;
+        state.blacklistSearches = 0;
+        delete state.blacklistCooldownUntil;
+      } else {
+        const now = Date.now();
+        if (now < (state.blacklistCooldownUntil || 0)) {
+          updateMessage('Esperando siguiente búsqueda de lista negra.');
+          return;
+        }
+        if (now - (state.blacklistSearchAt || 0) < 2500) return;
+        const maxSearches = Number.isInteger(state.sharedBlacklist?.maxSearches) && state.sharedBlacklist.maxSearches > 0 ? state.sharedBlacklist.maxSearches : 10;
+        const goldReserve = Number.isSafeInteger(state.sharedBlacklist?.goldReserve) && state.sharedBlacklist.goldReserve >= 0 ? state.sharedBlacklist.goldReserve : 5000;
+        const currentGold = typeof goldBalance === 'function' ? goldBalance() : null;
+        if (Number.isSafeInteger(currentGold) && currentGold < goldReserve) {
+          state.blacklistCooldownUntil = now + 60000;
+          state.message = 'Oro insuficiente para buscar adversarios de lista negra (reserva ' + goldReserve + ').';
+          log(state.message, 'warn'); save(); return;
+        }
+        if ((state.blacklistSearches || 0) >= maxSearches) {
+          state.blacklistCooldownUntil = now + 60000;
+          state.blacklistSearches = 0;
+          state.message = 'Lista negra: límite de ' + maxSearches + ' búsquedas alcanzado; reintento en 1 min.';
+          log(state.message, 'warn'); save(); return;
+        }
+        const searchBtn = findServerArenaSearchButton();
+        if (!searchBtn) {
+          state.blacklistCooldownUntil = now + 60000;
+          updateMessage('Botón de buscar adversarios no disponible; reintentaré en 1 min.');
+          save(); return;
+        }
+        state.blacklistSearches = (state.blacklistSearches || 0) + 1;
+        state.blacklistSearchAt = now;
+        state.message = 'Lista negra: buscando adversario (' + state.blacklistSearches + '/' + maxSearches + ').';
+        log(state.message, 'action'); save();
+        searchBtn.click();
+        return;
+      }
+    } else {
+      candidates.sort((a,b) => (a.losses>0)-(b.losses>0) || (b.wins>0)-(a.wins>0) || (a.experience === null)-(b.experience === null) || (b.experience ?? 0)-(a.experience ?? 0) || (a.damage === null)-(b.damage === null) || (a.damage ?? 0)-(b.damage ?? 0) || a.rivalLevel-b.rivalLevel);
+      target=candidates[0];
+    }
     if (!target) {
       if (type === '3') { turmaListMiss(bar); return; }
       if (Date.now() - (state.emptyListReloadAt || 0) > 60000) { if (navigation(document.querySelector(bar + ' a'), 'Actualizando lista de adversarios.')) { state.emptyListReloadAt=Date.now(); save(); } return; }
@@ -427,7 +517,7 @@
     if (Date.now() < (state.fightRetryAt || 0)) { updateMessage('Esperando para volver a combatir tras un aviso sin confirmar.'); return; }
     state.emptyListReloadAt=0;
     if (type === '3') { delete state.turmaListRetry; delete state.turmaSkipUntil; }
-    state.pendingFight={name:target.name,server:target.server,rivalLevel:target.rivalLevel,level,mode,healthBefore:current,xpBefore:xpReading(),at:Date.now()};
+    state.pendingFight={name:target.name,server:target.server,rivalLevel:target.rivalLevel,level,mode,blacklist:BUILD_CONFIG.pvp?.blacklistOnly===true,healthBefore:current,xpBefore:xpReading(),at:Date.now()};
     state.lastFightMode=mode;
     state.lastAction='pvp'; delete state.pvpWaitSince;
     state.message='Iniciando combate contra '+target.name+'.'; log(state.message, 'action'); save(); target.button.click();

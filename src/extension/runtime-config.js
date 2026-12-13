@@ -25,6 +25,7 @@ function toInputConfig(cfg, catalog) {
     pvp: {
       arena: base.pvp?.arena !== false,
       turma: base.pvp?.turma !== false,
+      blacklistOnly: base.pvp?.blacklistOnly === true,
     },
     expeditionAreaId: base.expedition?.area?.id || base.expeditionAreaId || fallbackExp?.id || 'af-voodoo-temple',
     expeditionEnemyId: base.expedition?.enemy?.id || base.expeditionEnemyId || fallbackExp?.enemies?.[0]?.id || 'af-voodoo-temple-cobra',

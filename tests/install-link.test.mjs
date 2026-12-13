@@ -13,13 +13,20 @@ test('enlaces conservan Arena y Turma independientes y enlaces antiguos activan 
   for(const pvp of [{arena:true,turma:false},{arena:false,turma:true},{arena:true,turma:true}]) {
     const input={...WITH_MEMBER,pvp};
     const params=configToSearch(input);
-    assert.deepEqual(searchToConfig(params).pvp,pvp);
+    assert.deepEqual(searchToConfig(params).pvp,{...pvp,blacklistOnly:false});
     assert.equal(handler(new Request(`https://example.com/los-dioses-te-sonrien.user.js?${params}`)).status,200);
   }
   const legacy=configToSearch(WITH_MEMBER);
-  assert.deepEqual(searchToConfig(legacy).pvp,{arena:true,turma:true});
+  assert.deepEqual(searchToConfig(legacy).pvp,{arena:true,turma:true,blacklistOnly:false});
   legacy.set('pvp','arena,unknown');
   assert.equal(handler(new Request(`https://example.com/los-dioses-te-sonrien.user.js?${legacy}`)).status,400);
+});
+test('enlace conserva lista negra y exige control remoto',()=>{
+  const input={...WITH_MEMBER,remoteControl:true,pvp:{arena:true,turma:true,blacklistOnly:true}};
+  const params=configToSearch(input);
+  assert.equal(searchToConfig(params).pvp.blacklistOnly,true);
+  params.delete('remoteControl');
+  assert.throws(()=>searchToConfig(params),/lista negra/);
 });
 test('el enlace reconstruye la selección y devuelve un userscript instalable', async () => {
   const input = {...WITH_MEMBER, playerLevel: 90, modules: {...DEFAULT_CONFIG.modules, expedition: true}, expeditionAreaId: 'af-gorge', expeditionEnemyId: 'af-gorge-high-shaman'};

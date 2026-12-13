@@ -224,7 +224,7 @@ export function initializeGenerator() {
       result.hidden = true;
     });
   }
-  for (const name of ['pvpArena','pvpTurma']) form.querySelector(`input[name="${name}"]`).addEventListener('change', () => { error.hidden = true; result.hidden = true; });
+  for (const name of ['pvpArena','pvpTurma','pvpBlacklist']) form.querySelector(`input[name="${name}"]`).addEventListener('change', () => { error.hidden = true; result.hidden = true; });
   refreshCatalog();
   updateModuleControls();
 
@@ -232,7 +232,8 @@ export function initializeGenerator() {
     event.preventDefault();
     error.hidden = true;
     try {
-      const pvp = {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked};
+      const pvp = {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked,blacklistOnly:form.querySelector('input[name="pvpBlacklist"]').checked};
+      if (pvp.blacklistOnly && !document.querySelector('#remote-control').checked) throw new TypeError('Solo Lista Negra requiere control remoto local.');
       const modules = Object.fromEntries(moduleKeys.map(key => [key, key==='arenaCircus' ? pvp.arena || pvp.turma : form.querySelector(`input[name="${key}"]`).checked]));
       const input = {
         tabernaSync: document.querySelector('#taberna-sync').checked,

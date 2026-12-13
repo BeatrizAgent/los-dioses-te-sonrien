@@ -482,6 +482,10 @@
             draft.pvp.turma = val;
             render();
           }));
+          pvpCard.append(makeSwitchRow('Cazar solo Lista Negra (gestor)', 'Busca adversarios hasta que aparezca un objetivo de la lista negra compartida y no ataca a otros.', draft.pvp.blacklistOnly, val => {
+            draft.pvp.blacklistOnly = val;
+            render();
+          }));
         }
         pvpCard.append(makeSwitchRow('Misiones del Panteón', 'Gestiona misiones durante las esperas.', draft.modules.missions, val => {
           draft.modules.missions = val;

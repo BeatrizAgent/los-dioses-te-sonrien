@@ -133,7 +133,7 @@ test('navega solo al modo PvP seleccionado y no comprueba participación de Turm
   const calls=[],state={running:true};
   const c={state,ownerActive:true,mod:'overview',sub:'',params:new URLSearchParams(),Date,Number,ID:'id',sessionStorage:{getItem:()=>JSON.stringify({at:Date.now()})},
    BUILD_CONFIG:{modules:{arenaCircus:true},pvp},document:{querySelector:s=>s.includes('cooldown_bar')?{textContent:'0:00'}:null},visible:x=>!!x,captcha:()=>false,verified:()=>true,lootTick:()=>false,pveStallTick:()=>false,healthReading:()=>({current:100,maximum:100}),
-   goldTick:()=>false,checkTurmaParticipation:()=>{calls.push('check');return false;},pveTick:()=>false,cooldownSeconds:()=>0,navigation:(_link,purpose)=>{calls.push(purpose);return true;},save(){},log(){}};
+   goldTick:()=>false,checkTurmaParticipation:()=>{calls.push('check');return false;},pveTick:()=>false,cooldownSeconds:()=>0,navigateProvinciarum:type=>{calls.push('Abriendo '+(type==='2'?'Arena':'Circo'));return true;},save(){},log(){}};
   vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',c);
   assert.equal(calls.some(x=>x.includes('Abriendo '+expected)),true);
   assert.equal(calls.includes('check'),pvp.turma);
