@@ -679,7 +679,14 @@
           }),
           signal: AbortSignal.timeout(5000),
         });
-        if (res.ok) rcStatus.textContent = `Conectado (${remoteCfg.botId}) · ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        if (res.ok) {
+          const hbData = await res.json().catch(() => null);
+          if (hbData?.blacklist && Array.isArray(hbData.blacklist.targets)) {
+            state.sharedBlacklist = hbData.blacklist;
+            save();
+          }
+          rcStatus.textContent = `Conectado (${remoteCfg.botId}) · ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        }
         else if (res.status === 409) rcStatus.textContent = 'Perfil pendiente de vinculación o identidad distinta. Comprueba campaña y personaje en el gestor.';
         else rcStatus.textContent = `El gestor rechazó el enlace (${res.status || 'sin respuesta'}).`;
       } catch {

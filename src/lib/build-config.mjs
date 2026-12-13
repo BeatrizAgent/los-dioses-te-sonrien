@@ -49,7 +49,7 @@ export function normalizeBuildConfig(input, catalog) {
   }
 
   const modules = Object.fromEntries(MODULE_KEYS.map(key => [key, input.modules?.[key] === true]));
-  const pvp = modules.arenaCircus ? {arena:input.pvp?.arena !== false,turma:input.pvp?.turma !== false} : {arena:false,turma:false};
+  const pvp = modules.arenaCircus ? {arena:input.pvp?.arena !== false,turma:input.pvp?.turma !== false,blacklistOnly:input.pvp?.blacklistOnly === true} : {arena:false,turma:false,blacklistOnly:false};
   if (modules.arenaCircus && !pvp.arena && !pvp.turma) throw new TypeError('Selecciona Arena o Circo Turma.');
   if (modules.foodMarket && !modules.healing) throw new TypeError('La compra de alimentos requiere activar la curación.');
   if (!MODULE_KEYS.some(key => modules[key]) && input.bot24h !== true) throw new TypeError('Activa al menos un módulo.');
