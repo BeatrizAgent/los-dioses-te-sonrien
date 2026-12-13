@@ -226,6 +226,13 @@
         const xp=xpReading();
         const experience = xp && fight.xpBefore && xp.maximum === fight.xpBefore.maximum && xp.current >= fight.xpBefore.current ? xp.current - fight.xpBefore.current : null;
         state.records.push({name:fight.name,server:fight.server,mode:fight.mode || 'turma-provinciarum',level:fight.level,rivalLevel:fight.rivalLevel,result,gold,damageEstimate,experience,source:'informe',at:new Date().toISOString()});
+        const blTargets = Array.isArray(state.sharedBlacklist?.targets) ? state.sharedBlacklist.targets : [];
+        const fKey = String(fight.name || '').trim().toLocaleLowerCase();
+        if (fight.blacklist === true || (fKey && blTargets.some(t => String(t || '').trim().toLocaleLowerCase() === fKey))) {
+          state.blacklistHits = state.blacklistHits && typeof state.blacklistHits === 'object' ? state.blacklistHits : {};
+          const prevHit = state.blacklistHits[fKey] || { name: fight.name, count: 0, lastAt: 0 };
+          state.blacklistHits[fKey] = { name: fight.name, count: (prevHit.count || 0) + 1, lastAt: Date.now() };
+        }
         log((result === 'win' ? 'Victoria' : 'Derrota') + ' contra ' + fight.name + '.');
         state.pendingFight = null; state.message = 'Combate registrado. Esperando disponibilidad.'; save();
       } else if (Date.now() - state.pendingFight.at > 15000) { discardPendingFight('El informe no llegó a tiempo.'); return; }
@@ -493,7 +500,7 @@
     if (Date.now() < (state.fightRetryAt || 0)) { updateMessage('Esperando para volver a combatir tras un aviso sin confirmar.'); return; }
     state.emptyListReloadAt=0;
     if (type === '3') { delete state.turmaListRetry; delete state.turmaSkipUntil; }
-    state.pendingFight={name:target.name,server:target.server,rivalLevel:target.rivalLevel,level,mode,healthBefore:current,xpBefore:xpReading(),at:Date.now()};
+    state.pendingFight={name:target.name,server:target.server,rivalLevel:target.rivalLevel,level,mode,blacklist:BUILD_CONFIG.pvp?.blacklistOnly===true,healthBefore:current,xpBefore:xpReading(),at:Date.now()};
     state.lastFightMode=mode;
     state.lastAction='pvp'; delete state.pvpWaitSince;
     state.message='Iniciando combate contra '+target.name+'.'; log(state.message, 'action'); save(); target.button.click();

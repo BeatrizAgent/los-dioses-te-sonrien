@@ -673,6 +673,7 @@
             horreumMaterials: Array.isArray(state.horreumMaterials?.items) ? state.horreumMaterials.items : null,
             auctionUrgency: typeof auctionWatchUrgency === 'function' ? auctionWatchUrgency() : '',
             auctionNextAt: Number.isFinite(state.auctionNextCheckAt) ? state.auctionNextCheckAt : 0,
+            blacklistHits: state.blacklistHits && typeof state.blacklistHits === 'object' ? Object.values(state.blacklistHits).slice(0, 40) : [],
             stuckReason,
             captcha: hasCaptcha,
             lastAction: String(state.message || '').slice(0, 140),
@@ -1190,6 +1191,18 @@
       const expedition=document.querySelector('#cooldown_bar_expedition')?.textContent.trim() || 'No disponible';
       const dungeon=document.querySelector('#cooldown_bar_dungeon')?.textContent.trim() || 'No disponible';
       content.append(textElement('div','sectionlabel','Cola de tareas'),textElement('div','card name','Arena: '+(BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.arena!==false ? 'Activada' : 'Desactivada')),textElement('div','card name','Circo: '+(BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false ? ct : 'Desactivado')),textElement('div','card name','Misiones: '+questState),textElement('div','card name','Expedición: '+expedition),textElement('div','card name','Mazmorra: '+dungeon),textElement('p','small','Alterna los encuentros disponibles y revisa misiones durante las esperas.'));
+      if (BUILD_CONFIG.modules.arenaCircus && (BUILD_CONFIG.pvp?.blacklistOnly === true || (Array.isArray(state.sharedBlacklist?.targets) && state.sharedBlacklist.targets.length))) {
+        const blTargets = Array.isArray(state.sharedBlacklist?.targets) ? state.sharedBlacklist.targets : [];
+        const hitsMap = state.blacklistHits && typeof state.blacklistHits === 'object' ? state.blacklistHits : {};
+        const hitSummary = blTargets.map(t => {
+          const h = hitsMap[String(t || '').trim().toLocaleLowerCase()];
+          return t + ': ' + (h?.count || 0) + ' ataques';
+        }).join(' · ');
+        content.append(
+          textElement('div', 'sectionlabel', 'Lista Negra (' + host.split('.')[0] + ')'),
+          textElement('div', 'card small', BUILD_CONFIG.pvp?.blacklistOnly === true ? (hitSummary || 'Activa · esperando objetivos del gestor.') : 'Desactivada para este bot (' + (hitSummary || 'sin objetivos') + ').')
+        );
+      }
       if (BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false) {
         const participation=state.turmaParticipation;
         content.append(textElement('p','small',participation ? 'Turma: '+participation.status+' · comprobado '+new Date(participation.checkedAt).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})+(participation.status==='pasivo' ? ' · Turma aplazado hasta nueva comprobación.' : '.') : 'Estado de Turma aún no comprobado.'));
