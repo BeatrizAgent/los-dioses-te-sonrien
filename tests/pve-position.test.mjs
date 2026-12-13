@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 const source = await readFile(new URL('../src/bot/40-popup-and-pve.js', import.meta.url), 'utf8');
 const pve = source.slice(source.indexOf('  function pveTick()'), source.lastIndexOf('\n'));
-function run({mode='expedition', position=4, onclick=`attack(null, '7', ${position}, 0, '')`, name='Sumo Chaman', enemyName='Sumo Chamán', enemyId='', tooltipName='', visibleButton=true, disabled=false, fightCalls=[], reset=null, unknown=null, cancelAction='cancelDungeon', entered=false, entryDisabled=false, entryAction='/game/index.php?mod=dungeon&loc=7', points='10', city=false, countryHref='/game/index.php?mod=map&submod=country', dungeonId='dungeon-test', dungeonName='Mazmorra', dungeonAliases=[], instanceName=dungeonName, peers=[], areaId='gorge', areaName='El Desfiladero', linkName=areaName, territoryHref='', originMod='', unavailableArea=false}={}) {
+function run({mode='expedition', position=4, onclick=`attack(null, '7', ${position}, 0, '')`, name='Sumo Chaman', enemyName='Sumo Chamán', enemyId='', tooltipName='', visibleButton=true, disabled=false, fightCalls=[], reset=null, unknown=null, cancelAction='cancelDungeon', entered=false, entryDisabled=false, entryAction='/game/index.php?mod=dungeon&loc=7', points='10', city=false, countryHref='/game/index.php?mod=map&submod=country', dungeonId='dungeon-test', dungeonName='Mazmorra', dungeonAliases=[], instanceName=dungeonName, peers=[], areaId='gorge', areaName='El Desfiladero', areaAliases=[], linkName=areaName, territoryHref='', originMod='', unavailableArea=false}={}) {
   let clicks = [];
-  const area={id:areaId,name:areaName,entryLevel:90};
+  const area={id:areaId,name:areaName,nameAliases:areaAliases,entryLevel:90};
   const areaLink={textContent:linkName,getAttribute:()=>'/game/index.php?mod=location&loc=7',visible:true};
   const dungeonLink={textContent:'Mazmorra',getAttribute:()=>'/game/index.php?mod=dungeon&loc=7',visible:true};
   const bar={textContent:'00:00',querySelector:()=>({visible:true,getAttribute:()=>'/game/index.php?mod=dungeon&loc=7'})};
@@ -170,6 +170,26 @@ test('Campamento Teutón identifica cada rival por nombre y posición',()=>{
   const opts={areaId:'de-teuton-camp',areaName:'Campamento Teutón',position,name,enemyName:name};
   assert.deepEqual(run(opts).clicks,['expedition']);
   assert.deepEqual(run({...opts,onclick:`attack(null, '7', ${position % 4 + 1}, 0, '')`}).clicks,[]);
+ }
+});
+
+test('Montaña Rasgada exige enemigo y posición correctos',()=>{
+ for(const [position,name] of [[1,'Gacela Saltarina Infernal'],[2,'Tigre Dientes de Sable'],[3,'Cría de Dragón'],[4,'Dragón']]){
+  const opts={areaId:'de-koman-mountain',areaName:'Montaña Rasgada',position,name,enemyName:name};
+  assert.deepEqual(run(opts).clicks,['expedition']);
+  assert.deepEqual(run({...opts,onclick:`attack(null, '7', ${position%4+1}, 0, '')`}).clicks,[]);
+  assert.deepEqual(run({...opts,name:'Rival ajeno'}).clicks,[]);
+ }
+});
+
+test('mazmorra de nivel alto verifica instancia antes de combatir',()=>{
+ const fight=`startFight('1', '2'); showWait(); return false;`;
+ for(const [dungeonId,dungeonName] of [['dungeon-late-revenge','Venganza Aplastada'],['dungeon-alpha-omega','Alfa y Omega']]){
+  const opts={mode:'dungeon',dungeonId,dungeonName,fightCalls:[fight],areaId:'de-dragon-remains',areaName:'Restos de Dragón',areaAliases:['La Permanencia del Dragón'],linkName:'La Permanencia del Dragón'};
+  assert.deepEqual(run(opts).clicks,[fight]);
+  assert.deepEqual(run({...opts,instanceName:'Otra instancia'}).clicks,[]);
+  assert.deepEqual(run({...opts,instanceName:''}).clicks,[]);
+  assert.deepEqual(run({...opts,linkName:'La Permanencia del Dragón Falsa'}).clicks,[]);
  }
 });
 

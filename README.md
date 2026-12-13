@@ -25,7 +25,7 @@ Web de configuración y generación de un userscript para Gladiatus, hecha con A
 - Permite elegir módulos con casillas y genera un `.user.js` descargable.
 - Arena Provinciarum y Circo Turma Provinciarum se activan por separado; los enlaces anteriores con ambos conservan esa selección.
 - Versión 0.12.73: admite s35-pt y nombres observados de Caravana y tres enemigos de África. El combate automático y los demás módulos en ese servidor siguen pendientes de validación instalada.
-- Deja declarar un nivel de personaje entre 1 y 104 y filtra zonas/mazmorras por requisito de acceso.
+- Deja declarar un nivel de personaje entre 1 y 250 y filtra zonas/mazmorras por requisito de acceso.
 - Usa una única región PvE para expedición y mazmorra, con listas filtradas por Italia, África o Germania.
 - Permite escoger el enemigo de expedición, la mazmorra y su modo normal o avanzado.
 - Muestra por separado el nivel de acceso y el rango de aparición del enemigo o jefe.
@@ -262,3 +262,7 @@ El generador y el servicio de instalación admiten cualquier nombre sin comproba
 # Lista negra y rutas Provinciarum (0.12.112)
 
 El generador permite limitar Arena y Circo a la lista negra compartida del gestor local. La selección requiere control remoto y se conserva en el enlace de instalación. Se valida la ruta de Arena o Circo antes de navegar. Las pruebas son simuladas: la búsqueda y el combate en juego siguen pendientes de validación. La reserva de oro comprueba el saldo actual, pero todavía no descuenta de antemano el coste de la siguiente búsqueda.
+
+### PvE de nivel alto (desarrollo)
+
+El catálogo incorpora Montaña Rasgada (acceso 108) y las mazmorras históricas Venganza Aplastada (112, normal) y Alfa y Omega (120, avanzada). Restos de Dragón también figura como La Permanencia del Dragón en una guía anterior; sus enemigos de expedición no se ofrecen hasta verificar los nombres españoles. Las guías históricas y fuentes comunitarias no prueban la disponibilidad actual. La instancia debe coincidir antes de atacar y se conservan las comprobaciones de zona, nivel y posición. Britania y su contenido de 2026 siguen pendientes de catalogar y comprobar en juego.

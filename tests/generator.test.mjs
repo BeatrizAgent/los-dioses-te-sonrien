@@ -12,7 +12,7 @@ test('genera un userscript completo desde los ocho módulos y sustituye la confi
   const config = normalizeBuildConfig(DEFAULT_CONFIG, catalog);
   const result = buildUserscript(config, fragments);
   assert.match(result, /@name\s+Los Dioses Te Sonríen/);
-  assert.match(result, /@version\s+0\.12\.112/);
+  assert.match(result, /@version\s+0\.12\.114/);
   assert.match(result, /const BUILD_CONFIG = Object\.freeze\(\{"playerLevel":20/);
   assert.ok(result.trimEnd().endsWith('})();'));
   assert.ok(!result.includes('__BUILD_CONFIG__'));
@@ -50,7 +50,7 @@ test('genera expediciones y mazmorras accesibles por debajo de nivel 92', () => 
 });
 
 test('rechaza nivel, zona, objetivo y mazmorra fuera del catálogo accesible', () => {
-  assert.throws(() => normalizeBuildConfig({ ...DEFAULT_CONFIG, playerLevel: 105 }, catalog), /entre 1 y 104/);
+  assert.throws(() => normalizeBuildConfig({ ...DEFAULT_CONFIG, playerLevel: 251 }, catalog), /entre 1 y 250/);
   assert.throws(() => normalizeBuildConfig({
     playerLevel: 20,
     modules: { ...DEFAULT_CONFIG.modules, expedition: true },

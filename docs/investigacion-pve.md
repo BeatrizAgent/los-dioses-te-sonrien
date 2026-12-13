@@ -30,3 +30,10 @@ La zona y la criatura se eligen por nombre. El generador guarda en el userscript
 Para mazmorras, el generador guarda zona, nombre, requisito de acceso, dificultad y rango del jefe. El bot contrasta el enlace, la zona y el control normal/avanzado que encuentra en el juego. Si no puede asociar la ruta seleccionada a lo observado, no la inicia. El rango del jefe es información de referencia; el flujo no identifica atributos ocultos del enemigo.
 
 El sitio no conoce el nivel real de la cuenta. Si se declara un nivel que no coincide con el personaje o la zona todavía no está disponible, la comprobación del enlace y del objetivo visible debe impedir la acción. Aun así, la configuración PvE requiere validación instalada antes de considerarse compatible en producción.
+
+## Niveles altos · revisión 2026-12-13
+
+- La guía oficial ES de expediciones describe Montaña Rasgada en 108 y sus cuatro posiciones: https://forum.gladiatus.gameforge.com/forum/thread/64-gu%C3%ADa-expediciones/
+- Los anuncios históricos ES y la guía de jefes sitúan Restos de Dragón / La Permanencia del Dragón y las mazmorras Venganza Aplastada (112) y Alfa y Omega (120): https://forum.gladiatus.gameforge.com/forum/thread/143-actualizaciones-de-gladiatus-lista-de-cambios/ y https://forum.gladiatus.gameforge.com/forum/thread/36-gu%C3%ADa-jefes-de-mazmorra/
+- La actualización oficial de marzo de 2026 añade mazmorras en Britania: https://forum.gladiatus.gameforge.com/forum/thread/13134-actualizaci%C3%B3n-la-batalla-por-britania/ . No se han contrastado sus zonas ni nombres visibles españoles en juego.
+- Las referencias históricas y comunitarias pueden diferir de la interfaz actual. No se han observado los nombres de monstruos de Restos de Dragón en ES; por eso solo se incluye como área de mazmorras. Las rutas nuevas y las dificultades no están validadas instaladas.

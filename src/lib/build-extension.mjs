@@ -268,7 +268,7 @@ export function buildExtensionContentScript({
   );
   panel = assertReplace(
     panel,
-    "            botVersion: '0.12.112',",
+    "            botVersion: '0.12.114',",
     `            botVersion: 'ext-${extensionVersion}',\n            config: toInputConfig(BUILD_CONFIG, EXT_CATALOG),`,
     'telemetría de config y versión en heartbeat'
   );

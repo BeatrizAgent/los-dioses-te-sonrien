@@ -176,7 +176,7 @@
     const sameName=value=>String(value||'').normalize('NFKC').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
     const pveName=value=>sameName(value).replace(/\s*[-\u2010-\u2015]\s*/g,' ').replace(/^(?:el|la|los|las)\s+/,'');
     const templeName=value=>sameName(value).replace(/\s*[-\u2010-\u2015]\s*/g,' ');
-    const areaMatches=value=>sameName(value)===sameName(area.name) || (area.id==='af-caravan' && sameName(value)==='caravana') || (area.id==='de-temple-cave' && templeName(value)==='la cueva templo');
+    const areaMatches=value=>[area.name,...(Array.isArray(area.nameAliases)?area.nameAliases:[])].some(name=>sameName(value)===sameName(name)) || (area.id==='af-caravan' && sameName(value)==='caravana') || (area.id==='de-temple-cave' && templeName(value)==='la cueva templo');
     const areaLink=links.find(a=>areaMatches(a.textContent) && visible(a));
     let areaLoc=null;
     try { const u=new URL(areaLink?.getAttribute('href'),location.href); if (u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='location' && /^\d+$/.test(u.searchParams.get('loc')||'') && !u.searchParams.has('action')) areaLoc=u.searchParams.get('loc'); } catch {}
@@ -327,6 +327,11 @@
     state.pveEntryAt=0;
     const fights=[...document.querySelectorAll('#content img[onclick^="startFight"]')].filter(x=>visible(x) && /^\s*startFight\(\s*(['"])\d+\1\s*,\s*(['"])\d+\2\s*\)\s*;\s*showWait\(\s*\)\s*;\s*return\s+false\s*;?\s*$/.test(x.getAttribute('onclick') || '') && !/rub[ií]|diamant|premium/i.test(x.outerHTML));
     let fight=fights[0];
+    if (['dungeon-late-revenge','dungeon-alpha-omega'].includes(dungeon.id)) {
+      const instanceName=document.querySelector('#content h3 .dungeon_header_open')?.textContent;
+      const dungeonNames=[dungeon.name,...(Array.isArray(dungeon.nameAliases)?dungeon.nameAliases:[])];
+      if (!instanceName || !dungeonNames.some(name=>pveName(instanceName)===pveName(name))) return deferDungeon('La instancia activa no coincide con la mazmorra elegida.');
+    }
     if (dungeon.id==='dungeon-externsteine') {
       const instanceName=document.querySelector('#content h3 .dungeon_header_open')?.textContent;
       if (sameName(instanceName)!=='externsteine') return deferDungeon('La instancia activa no coincide con Externsteine.');

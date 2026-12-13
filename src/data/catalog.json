@@ -2,13 +2,13 @@
   "catalogVersion": 1,
   "scope": {
     "playerLevelMin": 1,
-    "playerLevelMax": 104,
+    "playerLevelMax": 250,
     "regions": [
       "Italia",
       "África",
       "Germania"
     ],
-    "note": "Se muestran las zonas y mazmorras catalogadas hasta nivel de acceso 104. El nivel que aparece junto a cada enemigo es el rango de aparición de la criatura y puede superar el nivel del personaje."
+    "note": "Se permiten personajes hasta nivel 250. Expediciones catalogadas hasta acceso 108; mazmorras de Germania hasta acceso 120. Britania y la expedición Restos de Dragón requieren verificar sus nombres en el juego."
   },
   "sources": [
     {
@@ -1030,6 +1030,62 @@
           "image": "images/monsters/de-teuton-camp-seidr.jpg"
         }
       ]
+    },
+    {
+      "id": "de-koman-mountain",
+      "region": "Germania",
+      "name": "Montaña Rasgada",
+      "entryLevel": 108,
+      "sourceIds": [
+        "official-expedition-guide",
+        "fansite-expeditions"
+      ],
+      "enemies": [
+        {
+          "id": "de-koman-gazelle",
+          "name": "Gacela Saltarina Infernal",
+          "position": 1,
+          "levelMin": 116,
+          "levelMax": 117
+        },
+        {
+          "id": "de-koman-sabertooth",
+          "name": "Tigre Dientes de Sable",
+          "position": 2,
+          "levelMin": 117,
+          "levelMax": 120
+        },
+        {
+          "id": "de-koman-whelp",
+          "name": "Cría de Dragón",
+          "position": 3,
+          "levelMin": 118,
+          "levelMax": 121
+        },
+        {
+          "id": "de-koman-dragon",
+          "name": "Dragón",
+          "position": 4,
+          "levelMin": 120,
+          "levelMax": 122,
+          "boss": true
+        }
+      ]
+    },
+    {
+      "id": "de-dragon-remains",
+      "region": "Germania",
+      "name": "Restos de Dragón",
+      "nameAliases": [
+        "La Permanencia del Dragón"
+      ],
+      "entryLevel": 112,
+      "dungeonOnly": true,
+      "sourceIds": [
+        "official-dungeon-guide",
+        "fansite-dungeons"
+      ],
+      "enemies": []
     }
   ],
   "dungeons": [
@@ -1275,7 +1331,9 @@
       "id": "dungeon-true-owner",
       "name": "The True Owner",
       "englishName": "The True Owner",
-      "nameAliases": ["El Verdadero Dueño"],
+      "nameAliases": [
+        "El Verdadero Dueño"
+      ],
       "region": "Italia",
       "areaId": "it-cloudy-mountains",
       "entryLevel": 70,
@@ -1426,6 +1484,38 @@
         "fansite-dungeons"
       ],
       "image": "images/monsters/dungeon-externsteine.jpg"
+    },
+    {
+      "id": "dungeon-late-revenge",
+      "name": "Venganza Aplastada",
+      "region": "Germania",
+      "areaId": "de-dragon-remains",
+      "entryLevel": 112,
+      "difficulty": "normal",
+      "boss": "Valerius Filius Gustavo",
+      "levelMin": 121,
+      "levelMax": 123,
+      "sourceIds": [
+        "official-dungeon-guide",
+        "fansite-dungeons"
+      ],
+      "nameNote": "Nombres históricos de la guía española; confirmar textos y disponibilidad actuales en el juego."
+    },
+    {
+      "id": "dungeon-alpha-omega",
+      "name": "Alfa y Omega",
+      "region": "Germania",
+      "areaId": "de-dragon-remains",
+      "entryLevel": 120,
+      "difficulty": "advanced",
+      "boss": "Dracoliche",
+      "levelMin": 129,
+      "levelMax": 131,
+      "sourceIds": [
+        "official-dungeon-guide",
+        "fansite-dungeons"
+      ],
+      "nameNote": "Guía española histórica; confirmar nombre y disponibilidad actuales en el juego."
     }
   ]
 }

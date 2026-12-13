@@ -25,7 +25,7 @@ export const DEFAULT_CONFIG = Object.freeze({
 });
 
 export function eligibleExpeditions(catalog, playerLevel, region = null) {
-  return catalog.expeditions.filter(area => area.entryLevel <= playerLevel && (!region || area.region === region));
+  return catalog.expeditions.filter(area => !area.dungeonOnly && area.entryLevel <= playerLevel && (!region || area.region === region));
 }
 
 export function eligibleDungeons(catalog, playerLevel, region = null) {
@@ -34,8 +34,8 @@ export function eligibleDungeons(catalog, playerLevel, region = null) {
 
 export function normalizeBuildConfig(input, catalog) {
   const playerLevel = Number(input.playerLevel);
-  if (!Number.isInteger(playerLevel) || playerLevel < 1 || playerLevel > 104) {
-    throw new RangeError('El nivel de personaje debe estar entre 1 y 104.');
+  if (!Number.isInteger(playerLevel) || playerLevel < 1 || playerLevel > catalog.scope.playerLevelMax) {
+    throw new RangeError('El nivel de personaje debe estar entre 1 y ' + catalog.scope.playerLevelMax + '.');
   }
 
   const modules = Object.fromEntries(MODULE_KEYS.map(key => [key, input.modules?.[key] === true]));
@@ -55,7 +55,7 @@ export function normalizeBuildConfig(input, catalog) {
     if (!area || !enemy) throw new TypeError('Elige una zona y un enemigo de expedición del catálogo.');
     if (area.entryLevel > playerLevel) throw new RangeError('El nivel declarado no alcanza el acceso a esa zona.');
     expedition = {
-      area: { id: area.id, name: area.name, region: area.region, entryLevel: area.entryLevel },
+      area: { id: area.id, name: area.name, nameAliases: area.nameAliases || [], region: area.region, entryLevel: area.entryLevel },
       enemy: { id: enemy.id, name: enemy.name, position: enemy.position, levelMin: enemy.levelMin, levelMax: enemy.levelMax },
       peers: area.enemies.map(({ id, name, position }) => ({ id, name, position })),
     };
@@ -76,7 +76,7 @@ export function normalizeBuildConfig(input, catalog) {
       nameAliases: Array.isArray(row.nameAliases) ? row.nameAliases.filter(name => typeof name === 'string') : [],
       boss: row.boss,
       region: row.region,
-      area: { id: area.id, name: area.name, region: area.region, entryLevel: area.entryLevel },
+      area: { id: area.id, name: area.name, nameAliases: area.nameAliases || [], region: area.region, entryLevel: area.entryLevel },
       entryLevel: row.entryLevel,
       difficulty: row.difficulty,
       lossLimit,
