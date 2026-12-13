@@ -72,7 +72,7 @@
     const rcSelect = document.createElement('select');
     rcSelect.setAttribute('aria-label', 'Perfil remoto');
     rcSelect.style.cssText = 'padding:4px 6px;border-radius:6px;background:#151b23;color:#ece6d9;border:1px solid #806c4d;font:inherit;font-size:12px;';
-    for (const id of ['bot-2', 'bot-3', 'bot-4', 'bot-5', 'bot-6', 'bot-7']) {
+    for (const id of ['bot-2', 'bot-3', 'bot-4', 'bot-5', 'bot-6', 'bot-7', 'bot-8', 'bot-9', 'bot-10']) {
       const opt = document.createElement('option'); opt.value = id; opt.textContent = id.toUpperCase();
       if (id === remoteCfg.botId) opt.selected = true;
       rcSelect.append(opt);
