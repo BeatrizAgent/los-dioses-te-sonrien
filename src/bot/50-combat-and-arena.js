@@ -9,6 +9,27 @@
     }
     return Number.isSafeInteger(current) && Number.isSafeInteger(maximum) && maximum>0 && current>=0 && current<=maximum ? {current,maximum} : null;
   }
+  function navigateProvinciarum(type) {
+    if (!['2', '3'].includes(type) || captcha() || !verified()) return false;
+    const matches = link => {
+      try {
+        const u = new URL(link.getAttribute('href'), location.href);
+        return u.origin === location.origin && u.pathname === '/game/index.php' && u.searchParams.get('mod') === 'arena' && u.searchParams.get('submod') === 'serverArena' && u.searchParams.get('aType') === type;
+      } catch { return false; }
+    };
+    const link = [...document.querySelectorAll('a[href]')].find(a => visible(a) && matches(a));
+    const label = 'Abriendo ' + (type === '2' ? 'Arena' : 'Circo') + ' Provinciarum.';
+    if (link) return navigation(link, label);
+    const session = params.get('sh');
+    if (!session || !/^[a-z0-9]+$/i.test(session)) return false;
+    const now = Date.now();
+    if (state.lastNavigationAt > now + 5000) state.lastNavigationAt = 0;
+    if (now - (state.lastNavigationAt || 0) < 1200) return false;
+    const url = new URL('/game/index.php', location.origin);
+    url.searchParams.set('mod', 'arena'); url.searchParams.set('submod', 'serverArena');
+    url.searchParams.set('aType', type); url.searchParams.set('sh', session);
+    state.lastNavigationAt = now; state.message = label; save(); location.assign(url.href); return true;
+  }
   function turmaListMiss(bar) {
     const now=Date.now(), retry=state.turmaListRetry || {count:0,next:0};
     if (now<retry.next) return;
@@ -59,7 +80,9 @@
   }
   let stallObservation=null;
   function stallRecoveryTick(force=false) {
+    if (typeof window !== 'undefined' && window.__GLADIBOT_DASHBOARD_OPEN__ === true) { stallObservation=null; return false; }
     if (!ownerActive || !state.running || captcha() || !verified()) {stallObservation=null;return false;}
+    if (state.auctionTx || state.remoteAuctionBidTx || state.remoteEquipTx || state.remoteMercRoleTx || state.remoteScanQueue?.length || (state.forgeRecoveryTx && !state.forgeRecoveryTx.blocked && !state.forgeRecoveryTx.finished)) { stallObservation=null; return false; }
     const now=Date.now();
     if (Number.isFinite(state.lastNavigationAt) && state.lastNavigationAt > now + 5000) { state.lastNavigationAt = now; save(); }
     const hp=healthReading();
@@ -82,7 +105,6 @@
     if (state.pveEntryAt && now - state.pveEntryAt >= 20000) { delete state.pveEntryAt; clearedLock = true; }
     if (state.pendingLoot && now - (state.pendingLoot.at || 0) >= 25000) { state.pendingLoot = null; clearedLock = true; }
     if (state.packageFoodTrip && !state.pendingPackageFood && now - (state.packageWaitAt || state.packageCollectAt || 0) >= 45000) { state.packageFoodTrip = false; delete state.packageWaitAt; clearedLock = true; }
-    if (state.auctionTx && now - (state.auctionTx.at || 0) >= 45000) { delete state.auctionTx; clearedLock = true; }
     if (clearedLock) {
       stallObservation = null;
       state.message = 'Desbloqueo automático de estado transitorio caducado.';
@@ -114,9 +136,16 @@
     log(state.message,'warn');save();stallObservation=null;location.assign(targetUrl);return true;
   }
   function combatTick() {
-    if (!ownerActive || (!state.running && !state.remoteTask && !state.preparingSleep)) return;
+    if (typeof window !== 'undefined' && window.__GLADIBOT_DASHBOARD_OPEN__ === true) return;
+    const forgeActive=!!state.forgeRecoveryTx && !state.forgeRecoveryTx.blocked && !state.forgeRecoveryTx.finished;
+    const forgeReconcileActive=!!state.forgeReconcilePending;
+    const guildTransferActive=!!state.guildTransferTx;
+    const remoteOpsActive=!!(state.remoteMercCycleTx || state.remotePackageTx || state.remoteAuctionBidTx || state.remoteEquipTx || state.remoteMercRoleTx);
+    const remoteStandby=BUILD_CONFIG.remoteControl === true && !BUILD_CONFIG.bot24h && !Object.values(BUILD_CONFIG.modules).some(Boolean);
+    if (!ownerActive || (!state.running && !state.remoteTask && !state.preparingSleep && !forgeActive && !forgeReconcileActive && !guildTransferActive && !remoteOpsActive)) return;
     if (captcha()) return stop('CAPTCHA detectado. Intervención humana requerida.');
-    if (!verified()) { if (renewIdentity()) return; return stop('Identidad sin verificar. Abre Visión general del personaje y reactiva.'); }
+    if (!verified()) { if (renewIdentity()) return; if (mod === 'overview' && (!params.has('doll') || ['0','1'].includes(params.get('doll')))) return stop('Identidad sin verificar. Abre Visión general del personaje y reactiva.'); return; }
+    if (forgeReconcileActive && forgeReconcileTick()) return;
     if (state.preparingSleep) {
       if (state.repairTx && safeRepairTick()) return;
       if (state.goldTx && goldTick(true)) return;
@@ -136,10 +165,13 @@
       }
       delete state.remoteTask; save();
     }
+    if (forgeActive && !state.repairTx && !state.goldTx && (!state.smeltTx || state.smeltTx.blocked) && !state.foodBuyTx && !state.npcFoodTx && !state.auctionTx && safeForgeRecoveryTick()) return;
+    if (guildTransferActive && !state.repairTx && !state.goldTx && (!state.smeltTx || state.smeltTx.blocked) && !state.foodBuyTx && !state.npcFoodTx && !state.auctionTx && typeof safeGuildStorageTick === 'function' && safeGuildStorageTick()) return;
+    if (remoteOpsActive && !state.repairTx && !state.goldTx && (!state.smeltTx || state.smeltTx.blocked) && !state.foodBuyTx && !state.npcFoodTx && !state.auctionTx && typeof safeRemoteActionTick === 'function' && safeRemoteActionTick()) return;
     if (!state.running) return;
     if (typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) return;
     if (Array.isArray(state.remoteScanQueue) && state.remoteScanQueue.length) return;
-    if (!state.repairTx && lootTick()) return;
+    if (!state.repairTx && (!remoteStandby || state.pendingLoot) && lootTick()) return;
     const levelDialog=document.querySelector('#blackoutDialognotification');
     if (levelDialog && !visible(levelDialog)) noticeAttempts.delete(levelDialog);
     if (visible(levelDialog)) {
@@ -189,6 +221,11 @@
     if (state.repairTx) { safeRepairTick(); return; }
     if (BUILD_CONFIG.bot24h === true) {
       if (typeof bot24hTick === 'function') bot24hTick();
+      return;
+    }
+    const standbyPending=['pending','pendingFight','pendingPve','pendingHeal','pendingPackageFood','pendingLoot','foodSaleTx','foodBuyTx','npcFoodTx','goldTx','auctionTx','smeltTx','packageCollectTrip','packageFoodTrip'].some(key=>!!state[key]);
+    if (remoteStandby && !standbyPending) {
+      updateMessage('En espera de órdenes del gestor.');
       return;
     }
     const hpText = (document.querySelector('#header_values_hp_percent')?.textContent || '').trim();
@@ -290,6 +327,12 @@
     if (state.packageFoodTrip && mod === 'packages') return packageFoodTick();
     if (state.pendingHeal || state.packageFoodTrip || state.pendingPackageFood || (BUILD_CONFIG.modules.healing && healthPercent <= 40 && Date.now() >= (state.healSkipUntil || 0))) return healTick(current, maximum);
     if (state.smeltTx && safeSmeltingTick()) return;
+    // Espera remota: la recepción de órdenes y latidos sigue en el panel;
+    // las operaciones pendientes se atienden antes de llegar aquí.
+    if (remoteStandby) {
+      updateMessage('En espera de órdenes del gestor.');
+      return;
+    }
     if (BUILD_CONFIG.modules.smelting && BUILD_CONFIG.smeltFirst && !state.smeltTx && Date.now()>=(state.smeltNextAt||0) && safeSmeltingTick()) return;
     if (BUILD_CONFIG.modules.foodSale && !state.foodSaleTx && !state.goldTx && !state.foodBuyTx && !state.auctionTx && !state.smeltTx && !state.repairTx && !state.pending && !state.pendingHeal && !state.pendingPackageFood && !state.packageCollectTrip && Date.now()>=(state.foodSaleNextAt||0) && safeFoodSaleTick()) return;
     const hasCooldownFn = typeof cooldownSeconds === 'function';
@@ -302,6 +345,8 @@
     const auctionSnipeNow = BUILD_CONFIG.modules.auction && typeof auctionWatchUrgency === 'function' && auctionWatchUrgency() === 'snipe' && typeof auctionDue === 'function' && auctionDue();
     if (auctionSnipeNow && auctionTick(false)) return;
     if ((!combatReadyNow || mod === 'forge') && BUILD_CONFIG.modules.repair && safeRepairTick()) return;
+    if ((!combatReadyNow || state.forgeLoopTx || state.experimentalForgeTx?.stage === 'collect' || (mod === 'forge' && sub === 'forge')) && BUILD_CONFIG.modules.forge && (state.forgeLoopTx || state.experimentalForgeTx?.stage === 'collect' || Date.now() >= (state.forgeNextAt || 0)) && typeof safeForgeModuleTick === 'function' && safeForgeModuleTick()) return;
+    if ((state.guildTransferTx || state.mainStoreInvPending || ((!combatReadyNow || mod === 'guildStorage') && BUILD_CONFIG.modules.guildStorage && Date.now() >= (state.guildStorageNextAt || 0))) && typeof safeGuildStorageTick === 'function' && safeGuildStorageTick()) return;
     if ((!combatReadyNow || mod === 'guildMarket') && BUILD_CONFIG.modules.guildGold && BUILD_CONFIG.modules.foodMarket && !state.goldTx && !state.goldPreviousReview) {
       const balance=goldBalance();
       if (Number.isSafeInteger(balance) && balance<=200000 && state.goldSupportSweepDone) {state.goldSupportSweepDone=false;save();}
@@ -408,7 +453,8 @@
       updateMessage(waits.length ? 'Esperando disponibilidad: '+Math.min(...waits)+' s.' : 'Esperando tiempos de combate verificables.'); return;
     }
     if (mod !== 'arena' || sub !== 'serverArena' || params.get('aType') !== type) {
-      navigation(document.querySelector(bar + ' a'), 'Abriendo ' + (type === '2' ? 'Arena' : 'Circo') + ' Provinciarum.'); return;
+      if (!navigateProvinciarum(type)) updateMessage('No se pudo verificar la ruta a Provinciarum; volveré a comprobarla.');
+      return;
     }
     const cooldown = document.querySelector(bar);
     if (remaining !== 0) {
@@ -433,11 +479,21 @@
         return true;
       }) || null;
     }
+    function protectedPvpName(name) {
+      const fallback = host === 's65-es.gladiatus.gameforge.com' ? ['Zeus', 'PrimusFlavius'] : [];
+      const names = Array.isArray(state.sharedBlacklist?.protectedNames) ? state.sharedBlacklist.protectedNames : fallback;
+      const norm = value => String(value || '').normalize('NFKC').trim().toLocaleLowerCase('es');
+      const candidate = norm(name);
+      return names.some(value => {
+        const protectedName = norm(value);
+        return protectedName && (candidate === protectedName || candidate.startsWith(protectedName + '[') || candidate.startsWith(protectedName + ' [') || candidate.startsWith(protectedName + '\n'));
+      });
+    }
     const candidates = [...table.rows].slice(1).map(row => {
       const cells=[...row.cells], name=cells[0]?.innerText.trim(), rivalLevel=Number(cells[1]?.innerText.trim()), server=cells[2]?.innerText.trim(), button=row.querySelector('.attack');
       const {wins,losses,damage,experience}=rivalIndex.combat({name,server,mode,level});
       return {name,rivalLevel,server,button,wins,losses,damage,experience};
-    }).filter(r => realm && r.name && r.server && Number.isInteger(r.rivalLevel) && visible(r.button) && new RegExp('^startProvinciarumFight\\(this,\\s*' + type + ',\\s*\\d+,\\s*\\d+,\\s*[\'"]' + realm + '[\'"]\\);?$').test(r.button.getAttribute('onclick') || '') && !/(rub[ií]|diamant|premium)/i.test(r.button.outerHTML));
+    }).filter(r => realm && r.name && !protectedPvpName(r.name) && r.server && Number.isInteger(r.rivalLevel) && visible(r.button) && new RegExp('^startProvinciarumFight\\(this,\\s*' + type + ',\\s*\\d+,\\s*\\d+,\\s*[\'"]' + realm + '[\'"]\\);?$').test(r.button.getAttribute('onclick') || '') && !/(rub[ií]|diamant|premium)/i.test(r.button.outerHTML));
     let target = null;
     if (BUILD_CONFIG.pvp?.blacklistOnly === true) {
       const rawTargets = Array.isArray(state.sharedBlacklist?.targets) ? state.sharedBlacklist.targets : [];

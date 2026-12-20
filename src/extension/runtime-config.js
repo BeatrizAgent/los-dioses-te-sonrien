@@ -33,6 +33,23 @@ function toInputConfig(cfg, catalog) {
     dungeonLossLimit: Number.isInteger(Number(base.dungeon?.lossLimit)) ? Number(base.dungeon.lossLimit) : (Number.isInteger(Number(base.dungeonLossLimit)) ? Number(base.dungeonLossLimit) : 3),
     smeltingPriority: ['crystal', 'stamina', 'green-blue', 'scrolls'].includes(base.smeltingPriority) ? base.smeltingPriority : 'crystal',
     smeltFirst: base.smeltFirst === true,
+    forge: {
+      prefix: typeof base.forge?.prefix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.prefix.trim()) ? base.forge.prefix.trim() : '0',
+      base: typeof base.forge?.base === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.base.trim()) ? base.forge.base.trim() : '1-1',
+      suffix: typeof base.forge?.suffix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.suffix.trim()) ? base.forge.suffix.trim() : '0',
+      name: typeof base.forge?.name === 'string' && base.forge.name.trim() ? base.forge.name.trim().slice(0, 100) : '(1lvl) Garrote',
+      quality: ['-1', '0', '1'].includes(String(base.forge?.quality)) ? String(base.forge.quality) : '-1',
+      goldReserve: Number.isSafeInteger(Number(base.forge?.goldReserve)) && Number(base.forge.goldReserve) >= 0 ? Number(base.forge.goldReserve) : 2000,
+      maxSlots: Number.isInteger(Number(base.forge?.maxSlots)) && Number(base.forge.maxSlots) >= 1 && Number(base.forge.maxSlots) <= 6 ? Number(base.forge.maxSlots) : 2,
+      maxRuns: Number.isInteger(Number(base.forge?.maxRuns)) && Number(base.forge.maxRuns) >= 0 && Number(base.forge.maxRuns) <= 100 ? Number(base.forge.maxRuns) : 0,
+      storeSalvage: base.forge?.storeSalvage !== false,
+    },
+    guildStorage: {
+      role: ['bot', 'main'].includes(base.guildStorage?.role) ? base.guildStorage.role : 'bot',
+      depositMaterials: base.guildStorage?.depositMaterials !== false,
+      withdrawMaterials: base.guildStorage?.withdrawMaterials !== false,
+      storeInForge: base.guildStorage?.storeInForge !== false,
+    },
     bot24h: base.bot24h === true,
     bot24hConfig: {
       minBid: Number.isSafeInteger(Number(base.bot24hConfig?.minBid)) && Number(base.bot24hConfig.minBid) >= 1 ? Number(base.bot24hConfig.minBid) : 1,
@@ -46,6 +63,7 @@ function toInputConfig(cfg, catalog) {
     foodSaleLimit: base.foodSaleLimit ?? 10,
     auction: {
       antoniusLucius: base.auction?.antoniusLucius !== false,
+      gaiusMarcellus: base.auction?.gaiusMarcellus === true,
       usableFood: base.auction?.usableFood !== false,
       usableLimit: Number.isInteger(Number(base.auction?.usableLimit)) ? Number(base.auction.usableLimit) : 10,
       packageFoodLimit: Number.isInteger(Number(base.auction?.packageFoodLimit)) ? Number(base.auction.packageFoodLimit) : 20,
@@ -80,6 +98,8 @@ function loadExtConfig(storage, key, fallbackConfig, catalog) {
       modules: { ...baseInput.modules, ...(parsed.modules || {}) },
       pvp: { ...baseInput.pvp, ...(parsed.pvp || {}) },
       auction: { ...baseInput.auction, ...(parsed.auction || {}) },
+      forge: { ...baseInput.forge, ...(parsed.forge || {}) },
+      guildStorage: { ...baseInput.guildStorage, ...(parsed.guildStorage || {}) },
       bot24hConfig: { ...baseInput.bot24hConfig, ...(parsed.bot24hConfig || {}) },
       tabernaSync: false,
       allianceChat: false,
@@ -99,6 +119,8 @@ function mergeConfigPatch(currentConfig, patch, catalog) {
     modules: { ...base.modules, ...(src.modules && typeof src.modules === 'object' ? src.modules : {}) },
     pvp: { ...base.pvp, ...(src.pvp && typeof src.pvp === 'object' ? src.pvp : {}) },
     auction: { ...base.auction, ...(src.auction && typeof src.auction === 'object' ? src.auction : {}) },
+    forge: { ...base.forge, ...(src.forge && typeof src.forge === 'object' ? src.forge : {}) },
+    guildStorage: { ...base.guildStorage, ...(src.guildStorage && typeof src.guildStorage === 'object' ? src.guildStorage : {}) },
     bot24hConfig: { ...base.bot24hConfig, ...(src.bot24hConfig && typeof src.bot24hConfig === 'object' ? src.bot24hConfig : {}) },
     tabernaSync: false,
     allianceChat: false,
@@ -128,6 +150,21 @@ function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, l
       delete state.pveRouteGuard;
       state.dungeonCombatUnknown = false;
       if (state.pveTarget === 'dungeon' && !state.pendingPve) state.pveTarget = null;
+    }
+    if (!next.modules.forge) {
+      delete state.forgeLoopTx;
+      delete state.forgeStorePackagesPending;
+      delete state.forgeRunsDone;
+      state.forgeNextAt = 0;
+    } else if (JSON.stringify(targetConfig.forge || null) !== JSON.stringify(next.forge || null)) {
+      state.forgeRunsDone = 0;
+      state.forgeNextAt = 0;
+    }
+    if (!next.modules.guildStorage) {
+      delete state.mainStoreInvPending;
+      state.guildStorageNextAt = 0;
+    } else if (JSON.stringify(targetConfig.guildStorage || null) !== JSON.stringify(next.guildStorage || null)) {
+      state.guildStorageNextAt = 0;
     }
   }
 

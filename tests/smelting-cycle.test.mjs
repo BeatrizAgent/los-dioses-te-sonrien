@@ -144,3 +144,35 @@ test('fundición green-blue excluye anillos y amuletos y filtra paquetes por cal
   x.c.smeltingTick();
   assert.equal(submitted,2);assert.equal(quality.value,'1');assert.equal(x.state.smeltTx.qualityFilter,'1');
 });
+
+test('rent selecciona hueco y baúl II tras recarga antes de confirmar fundición',()=>{
+  let activeSlot=0, bagNum='512', invLoaded=false;
+  const slots=Array.from({length:6},(_,i)=>({
+    classList:{contains:s=>s==='tabActive'?i===activeSlot:s==='forge_crafting'?i===2:false},
+    click:()=>{activeSlot=i;}
+  }));
+  const bag513={classList:{contains:s=>s==='current'?bagNum==='513':false},getAttribute:k=>k==='data-available'?'true':'513',click:()=>{bagNum='513';invLoaded=true;}};
+  const inv={querySelectorAll:()=>invLoaded?[]:[{getAttribute:()=> '512'}]};
+  const doc={
+    querySelectorAll:s=>s==='#forge_nav > div'?slots:[],
+    querySelector:s=>({'#inventory_nav a.current':{getAttribute:()=>bagNum},'#inventory_nav a[data-bag-number="513"]':bag513,'#inv':inv}[s]||null)
+  };
+  const now=Date.now();
+  const {c,state}=setup({stage:'rent',slot:2,hash:'opaque',name:'Guantes',at:now,actionAt:now},{document:doc});
+  assert.equal(c.smeltingTick(),true);assert.equal(activeSlot,2);assert.ok(state.smeltTx);
+  assert.equal(c.smeltingTick(),true);assert.equal(bagNum,'513');assert.ok(state.smeltTx);
+  assert.equal(c.smeltingTick(),true);assert.equal(state.smeltTx,null);assert.ok(state.smeltNextAt>now);
+});
+
+test('save selecciona hueco tras recarga antes de confirmar recogida',()=>{
+  let activeSlot=0;
+  const slots=Array.from({length:6},(_,i)=>({
+    classList:{contains:s=>s==='tabActive'?i===activeSlot:s==='forge_closed'?i===3:false},
+    click:()=>{activeSlot=i;}
+  }));
+  const doc={querySelectorAll:s=>s==='#forge_nav > div'?slots:[],querySelector:()=>null};
+  const now=Date.now();
+  const {c,state}=setup({stage:'save',slot:3,at:now,actionAt:now},{document:doc});
+  assert.equal(c.smeltingTick(),true);assert.equal(activeSlot,3);assert.equal(state.smeltTx.stage,'save');
+  assert.equal(c.smeltingTick(),true);assert.equal(state.smeltTx.stage,'forge');
+});

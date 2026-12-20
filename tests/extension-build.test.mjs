@@ -59,7 +59,7 @@ test('genera content-bot.js sintácticamente válido con configuración mutable,
   assert.match(script, /gladibot\.extConfig\.v1\./);
   assert.match(script, /localApiFetch/);
   assert.match(script, /api\/bot\/learning\/events/);
-  assert.match(script, /\^bot-\[2-7\]\$/);
+  assert.ok(script.includes('^bot-(?:[2-9]|1[0-6])$'));
   assert.match(script, /'bot-' \+ \(i \+ 2\)/);
   assert.match(script, /data-tab="bot24h"/);
   assert.match(script, /bot24hTick/);
@@ -88,6 +88,30 @@ test('puente local transporta telemetría y rechaza destinos ajenos', async () =
   const bad = await send({type:'localApiFetch',url:'http://127.0.0.1:47631/api/control/state'});
   assert.equal(bad.status, 403);
   assert.equal(calls.length, 2);
+});
+
+test('el puente libera un latido si el proceso de fondo deja de responder', async () => {
+  const script = buildExtensionContentScript({ fragments, catalog, buildConfigSource, runtimeConfigSource, eventsCalendarSource, dashboardThemeSource, dashboardSource, recorderSource, extensionVersion: EXTENSION_VERSION });
+  const start = script.indexOf('    async function __extBotFetch(');
+  const end = script.indexOf('    const normAcc =', start);
+  assert.ok(start >= 0 && end > start);
+  let expire, calls = 0;
+  const context = {
+    browser: { runtime: { sendMessage: () => { calls++; return calls === 1 ? new Promise(() => {}) : Promise.resolve({ ok: true, status: 200, text: '{}' }); } } },
+    setTimeout: fn => { expire = fn; return 1; }, clearTimeout: () => {},
+  };
+  const fetchBot = vm.runInNewContext(script.slice(start, end) + '\n__extBotFetch', context);
+  const first = fetchBot('http://127.0.0.1:47631/api/bot/heartbeat', {});
+  expire();
+  await assert.rejects(first, /Tiempo de espera del enlace remoto/);
+  assert.equal((await fetchBot('http://127.0.0.1:47631/api/bot/heartbeat', {})).ok, true);
+  assert.equal(calls, 2);
+  context.browser.runtime.sendMessage = () => new Promise(() => {});
+  for (const path of ['/api/bot/commands/pending?target=bot-11', '/api/bot/commands/abc/ack']) {
+    const pending = fetchBot('http://127.0.0.1:47631' + path, {});
+    expire();
+    await assert.rejects(pending, /Tiempo de espera del enlace remoto/);
+  }
 });
 
 test('runtime-config hidrata por personaje/servidor, valida reglas y aplica cambios en caliente de forma segura', () => {

@@ -28,6 +28,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   assert.equal(cfg.modules.auction, true);
   assert.deepEqual(cfg.auction, {
     antoniusLucius: true,
+    gaiusMarcellus: false,
     usableFood: true,
     usableLimit: 10,
     packageFoodLimit: 20,
@@ -35,7 +36,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.104/);
+  assert.match(script, /@version\s+0\.12\.113/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -140,4 +141,37 @@ test('30-guild-market.js reporta bidStatus en chivato, acumula por paso y escane
   assert.match(market, /'need_gold'/);
   assert.match(market, /canScanChivato/);
   assert.match(market, /function auctionPlanList\(scanOnly = false\)/);
+});
+test('Gaius y Marcellus son opcionales y sobreviven al enlace de instalación', () => {
+  const input={...DEFAULT_CONFIG,remoteControl:true,modules:{...DEFAULT_CONFIG.modules,auction:true},auction:{antoniusLucius:false,gaiusMarcellus:true,usableFood:false}};
+  assert.throws(()=>normalizeBuildConfig({...input,remoteControl:false},catalog),/control remoto/);
+  const cfg=normalizeBuildConfig(input,catalog);
+  assert.equal(cfg.auction.gaiusMarcellus,true);
+  const qs=configToSearch(input); assert.match(qs.get('auction'),/gaius/);
+  assert.equal(normalizeBuildConfig(searchToConfig(qs),catalog).auction.gaiusMarcellus,true);
+});
+test('plan de subastas busca Gaius y Marcellus solo si se activan', () => {
+  const market=fragments[3];
+  const start=market.indexOf('  function auctionPlanList('), end=market.indexOf('  function desiredAuctionLevel(',start);
+  const run=enabled=>vm.runInNewContext(market.slice(start,end)+'\nauctionPlanList(false)',{ BUILD_CONFIG:{bot24h:false}, auctionConfig:()=>({antoniusLucius:false,gaiusMarcellus:enabled,usableFood:false}), auctionClockFor:()=>({}) });
+  assert.equal(run(false).length,0);
+  assert.deepEqual(Array.from(run(true), x=>`${x.mode}:${x.query}`),['2:Cayo','2:Marcelo','2:Gaius','2:Marcellus','3:Cayo','3:Marcelo','3:Gaius','3:Marcellus']);
+});
+test('una puja coordinada espera la reserva y no pulsa si el gestor falla o rechaza', async () => {
+  const market=fragments[3].replace(/\r\n/g, '\n');
+  const start=market.indexOf('    if (picked) {\n      if (BUILD_CONFIG.remoteControl');
+  const end=market.indexOf('    const nextIdx = stepIdx + 1;',start);
+  assert.ok(start>=0 && end>start);
+  let clicks=0, response=null;
+  const ctx={BUILD_CONFIG:{remoteControl:true},cfg:{gaiusMarcellus:true},window:{__GLADIBOT_AUCTION_RESERVE__:async()=>response}, state:{}, picked:{id:'123',name:'Gaius',amount:100,bidBtn:{click(){clicks++;}}}, step:{mode:'2',category:0}, now:Date.now(), gold:1000, auctionReservationPermit:null, auctionReservationPending:null, auctionReservationRetryAt:0, updateMessage(){},save(){},log(){}, Date, Number, Promise};
+  const attempt=vm.runInNewContext('(function(){'+market.slice(start,end)+'})',ctx);
+  attempt(); await new Promise(resolve=>setImmediate(resolve)); assert.equal(clicks,0);
+  ctx.auctionReservationRetryAt=0; response={granted:false,expiresAt:Date.now()+60000}; attempt(); await new Promise(resolve=>setImmediate(resolve)); assert.equal(clicks,0); assert.ok(ctx.state.auctionTeamReservations['2:123']);
+  response={granted:true}; attempt(); await new Promise(resolve=>setImmediate(resolve)); attempt(); assert.equal(clicks,1);
+});
+test('la reserva de subasta usa el relay y conserva el aislamiento de cuenta', () => {
+  const panel=fragments[7];
+  assert.match(panel,/window\.__GLADIBOT_AUCTION_RESERVE__/);
+  assert.match(panel,/\/api\/bot\/auction-reserve/);
+  assert.match(panel,/botId: remoteCfg\.botId, character: accountName, server: host\.split/);
 });

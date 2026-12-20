@@ -1,9 +1,24 @@
 # Los Dioses Te Sonríen
 
+Observación de forja en s64-es (17/12/2026): un Garrote del Conflicto de nivel 16 terminó con éxito y se recuperó manualmente arrastrándolo desde `#itembox_forge_success` al inventario; allí se verificó `data-basis="1-1"` y la ranura quedó libre. En esta vista el control `#forge_lootbox` pertenecía al resultado fallido y no estaba disponible en el éxito. El recorrido automático de recogida aún debe adaptarse y validarse instalado. Durante la prueba el gestor dejó de recibir latidos y conservó una fase anterior: no usarla como evidencia del estado actual.
+
+Desarrollo posterior: el ciclo experimental intenta arrastrar la pieza terminada al baúl III y confirma un único objeto nuevo antes de declarar la recogida; no repite un traslado incierto. Los latidos de una sesión verificada se envían también fuera de Visión general, sin habilitar órdenes fuera de esa pantalla. Ambos cambios tienen pruebas simuladas y están pendientes de validación en juego.
+
+La reconciliación experimental de una forja bloqueada requiere una orden explícita que indique una recogida manual confirmada, y comprueba una única pieza visible con el nombre, tipo y nivel esperados en el baúl indicado. Conserva el registro de la transacción y no mueve objetos. Pendiente de validación instalada.
+
+Observación posterior en Chrome: una forja fallida produjo cuatro paquetes recientes de Herrería con materiales estándar. Se recogieron manualmente en el inventario y se almacenaron usando exclusivamente el origen Inventario; tras recargar, los aumentos del depósito coincidieron con las cantidades recogidas. El control de almacenamiento ofrece vender o borrar excedentes, por lo que la automatización debe verificar capacidad y origen antes de pulsarlo. El detector local distingue ahora el fallo confirmado del resultado desconocido; la recogida y almacenamiento automáticos de restos siguen pendientes de implementación y validación instalada.
+
+Desarrollo local: la identificación de restos compara capturas completas y se detiene antes del depósito. Una orden de reconciliación manual puede programar la visita al depósito desde Visión general; comprueba identidad, receta, ranura y saldos, sin mover recursos. El acuse solo confirma que se programó la comprobación. Probado en simulación; no equivale a una reconciliación real ni a recuperación automática terminada.
+
+La previsión local del depósito suma todos los recursos de una fuente completa por tipo y calidad, rechaza saldos desconocidos o excedentes y exige coincidencia exacta de los saldos posteriores. El escaneo posterior a un fallo identifica recursos anteriores y nuevos de todos los paquetes capturados y rechaza tipos desconocidos. Estas comprobaciones tienen pruebas simuladas; falta verificar que la captura siga vigente al almacenar y conectar la confirmación posterior. No se pulsa el botón de almacenamiento.
+
+La extensión firmada 0.12.142 se encontró localmente y su código generado contiene el ejecutor de forja anterior a estos cambios. Es un artefacto compilado, no una copia completa de las fuentes del generador; el checkout local anuncia 0.12.138. Falta integrar y validar la recuperación sobre la base 0.12.142 antes de producir un ZIP de entrega.
+
 Web de configuración y generación de un userscript para Gladiatus, hecha con Astro y publicada en GitHub Pages. El generador compone el archivo dentro del navegador con los módulos y objetivos marcados; no envía la configuración a un servicio.
 
 ## Qué hace
 
+- Desarrollo de forja: existe una fase experimental de recogida que exige capturas completas de paquetes, identidad de pieza y hueco verificados; guarda la intención antes de mover y confirma el resultado en el baúl. El recorrido experimental captura páginas consecutivas antes y después, rechaza duplicados y vuelve a la página de la pieza; sus pruebas son simuladas. El controlador experimental enlaza pago, carga de recursos estándar, inicio y envío al paquete, guardando cada intención antes de actuar. Una orden `forge_once` prepara un solo ciclo ligado al personaje; tras identificar un paquete nuevo único por nombre y tipo, registra su calidad real antes de recogerlo. La operación se bloquea ante datos ambiguos. Falta contrastar los controles y el ciclo con el juego. La telemetría local reconoce la ruta general sin submod si están presentes los controles de forja. Los cambios del controlador y de la orden no están publicados ni validados en juego.
 - Desarrollo local: los bloqueos de vista previa anteriores al pago se revisan de nuevo tras dos minutos, verificando el objeto en baúl II y el hueco; un pago incierto no se repite. El registro distingue la comprobación fallida. Probado en simulación; pendiente de publicar, instalar y validar en juego.
 - Desarrollo: perfil independiente de venta de alimentos con límite configurable (10 por defecto), sin consultar permisos administrativos de alianza. Cuenta todos los anuncios propios; registra la intención y conserva ventas sin confirmar. En Bot 2 se observaron dos anuncios confirmados; una tercera venta quedó pendiente de verificación sin repetirla.
 - Extensión 0.12.109: sustituye los iteradores URL incompatibles con el ámbito aislado de Firefox por comprobaciones con `forEach`, conservando los filtros y evitando repetir acciones inciertas. Se observaron expediciones y mazmorras ganadas, reparaciones reequipadas y fundiciones iniciadas en Bot 2; compra de oro completa pendiente de validación real.
@@ -247,3 +262,17 @@ En 0.12.88, el generador admite nivel 104 y Campamento Teutón, con sus cuatro r
 
 
 El generador y el servicio de instalación admiten cualquier nombre sin comprobar pertenencia a una alianza. El bot principal y la extensión permiten servidores de Gladiatus sin filtrar país; las funciones dependen del idioma y de la interfaz y no se han validado en todos los servidores. Los datos siguen aislados por personaje y servidor.
+# Editor y recuperación (desarrollo local)
+
+La espera de cuenta auxiliar permite mantener el control remoto activo con todos los módulos de juego desactivados. El panel ofrece «Preparar cuenta auxiliar»; los cambios se aplican al guardar. El bot continúa revisando órdenes y operaciones pendientes, sin iniciar tareas nuevas mientras permanece en espera. Esta opción está en desarrollo local y aún no está publicada ni validada instalada.
+
+El editor de la extensión conserva el desplazamiento al cambiar opciones y detiene la cola mientras está abierto; al cerrarlo, el bot conserva su estado activo o pausado. Una reparación bloqueada antes del pago puede comprobar si la pieza original sigue equipada sin repetir movimientos ni pagos. Estas mejoras están probadas en simulación y pendientes de publicación y validación instaladas.
+
+
+Desarrollo: búsqueda opcional de Gaius y Marcellus y coordinación de pujas por reserva en el gestor local. La nueva coordinación requiere un gestor actualizado y bots compatibles; ante fallo del gestor, las pujas coordinadas se aplazan. Las versiones anteriores no participan en las reservas. Pendiente de publicación, instalación y validación real de las pujas.
+
+
+Auditoría de equipo en desarrollo: las capturas distinguen ranuras equipadas de contratos, conservan atributos anidados de piezas refinadas y registran solo equipo en el baúl visible. La telemetría de herrería muestra la receta vista y si el control de inicio parece habilitado; no automatiza fabricación. Pendiente de prueba instalada y de ciclo completo de forja y equipo.
+# Escaneo remoto de equipo
+
+El escaneo de gladiador y mercenarios se revisa periódicamente. Si un paso no avanza durante 60 segundos, se cancela el escaneo, se comunica el fallo al gestor cuando hay conexión e identidad verificada y se libera el resto del bot. La puja enviada y el movimiento de equipo solo se consideran confirmados cuando aparece evidencia observable; un resultado incierto requiere comprobación y no demuestra éxito.

@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
+export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'forge', 'guildStorage'];
 
 export const DEFAULT_CONFIG = Object.freeze({
   playerLevel: 20,
@@ -15,6 +15,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     smelting: false,
     repair: false,
     auction: false,
+    forge: false,
+    guildStorage: false,
   }),
   expeditionAreaId: 'af-voodoo-temple',
   expeditionEnemyId: 'af-voodoo-temple-cobra',
@@ -22,6 +24,23 @@ export const DEFAULT_CONFIG = Object.freeze({
   dungeonLossLimit: 3,
   smeltingPriority: 'crystal',
   smeltFirst: false,
+  forge: Object.freeze({
+    prefix: '0',
+    base: '1-1',
+    suffix: '0',
+    name: '(1lvl) Garrote',
+    quality: '-1',
+    goldReserve: 2000,
+    maxSlots: 2,
+    maxRuns: 0,
+    storeSalvage: true,
+  }),
+  guildStorage: Object.freeze({
+    role: 'bot',
+    depositMaterials: true,
+    withdrawMaterials: true,
+    storeInForge: true,
+  }),
   bot24h: false,
   bot24hConfig: Object.freeze({
     minBid: 1,
@@ -52,7 +71,7 @@ export function normalizeBuildConfig(input, catalog) {
   const pvp = modules.arenaCircus ? {arena:input.pvp?.arena !== false,turma:input.pvp?.turma !== false,blacklistOnly:input.pvp?.blacklistOnly === true} : {arena:false,turma:false,blacklistOnly:false};
   if (modules.arenaCircus && !pvp.arena && !pvp.turma) throw new TypeError('Selecciona Arena o Circo Turma.');
   if (modules.foodMarket && !modules.healing) throw new TypeError('La compra de alimentos requiere activar la curación.');
-  if (!MODULE_KEYS.some(key => modules[key]) && input.bot24h !== true) throw new TypeError('Activa al menos un módulo.');
+  if (!MODULE_KEYS.some(key => modules[key]) && input.bot24h !== true && input.remoteControl !== true) throw new TypeError('Activa al menos un módulo o el control remoto.');
   const requestedRegion = input.campaignRegion || null;
   if (requestedRegion && !catalog.scope.regions.includes(requestedRegion)) {
     throw new TypeError('Elige una región PvE del catálogo.');
@@ -128,9 +147,31 @@ export function normalizeBuildConfig(input, catalog) {
   if (!Number.isSafeInteger(foodSaleLimit) || foodSaleLimit<1 || foodSaleLimit>100) throw new RangeError('El límite de anuncios debe estar entre 1 y 100.');
   if (!['', 'huggin'].includes(marketProfile)) throw new TypeError('Perfil de mercado no válido.');
   const blockedMarketSellers = marketProfile === 'huggin' ? ['FanCarrazera','PrefectAcilius','CarrazeraFan','CurioUmbrius','CassianVesper'] : [];
-  const auction = modules.auction ? { antoniusLucius: input.auction?.antoniusLucius !== false, usableFood: input.auction?.usableFood !== false, usableLimit: Number.isInteger(Number(input.auction?.usableLimit)) && Number(input.auction?.usableLimit) > 0 ? Math.max(1, Math.min(20, Number(input.auction.usableLimit))) : 10, packageFoodLimit: input.auction?.packageFoodLimit != null && Number.isInteger(Number(input.auction.packageFoodLimit)) && Number(input.auction.packageFoodLimit) >= 0 ? Math.min(100, Number(input.auction.packageFoodLimit)) : 20, goldReserve: Number.isSafeInteger(Number(input.auction?.goldReserve)) && Number(input.auction?.goldReserve) >= 0 ? Number(input.auction.goldReserve) : 50000 } : null;
-  if (modules.auction && !bot24h && !auction.antoniusLucius && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
-  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
+  const auction = modules.auction ? { antoniusLucius: input.auction?.antoniusLucius !== false, gaiusMarcellus: input.auction?.gaiusMarcellus === true, usableFood: input.auction?.usableFood !== false, usableLimit: Number.isInteger(Number(input.auction?.usableLimit)) && Number(input.auction?.usableLimit) > 0 ? Math.max(1, Math.min(20, Number(input.auction.usableLimit))) : 10, packageFoodLimit: input.auction?.packageFoodLimit != null && Number.isInteger(Number(input.auction.packageFoodLimit)) && Number(input.auction.packageFoodLimit) >= 0 ? Math.min(100, Number(input.auction.packageFoodLimit)) : 20, goldReserve: Number.isSafeInteger(Number(input.auction?.goldReserve)) && Number(input.auction?.goldReserve) >= 0 ? Number(input.auction.goldReserve) : 50000 } : null;
+  if (modules.auction && auction.gaiusMarcellus && input.remoteControl !== true) throw new TypeError('Gaius y Marcellus requieren control remoto local para coordinar las pujas.');
+  if (modules.auction && !bot24h && !auction.antoniusLucius && !auction.gaiusMarcellus && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
+  const rawForge = input.forge && typeof input.forge === 'object' ? input.forge : {};
+  const forgePrefix = typeof rawForge.prefix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(rawForge.prefix.trim()) ? rawForge.prefix.trim() : '0';
+  const forgeBase = typeof rawForge.base === 'string' && /^[a-z0-9_-]{1,60}$/i.test(rawForge.base.trim()) ? rawForge.base.trim() : '1-1';
+  const forgeSuffix = typeof rawForge.suffix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(rawForge.suffix.trim()) ? rawForge.suffix.trim() : '0';
+  const forgeName = typeof rawForge.name === 'string' && rawForge.name.trim() ? rawForge.name.trim().slice(0, 100) : '(1lvl) Garrote';
+  const forgeGoldReserve = Number.isSafeInteger(Number(rawForge.goldReserve)) && Number(rawForge.goldReserve) >= 0 ? Number(rawForge.goldReserve) : 2000;
+  const rawMaxSlots = rawForge.maxSlots == null ? 2 : Number(rawForge.maxSlots);
+  const forgeMaxSlots = Number.isInteger(rawMaxSlots) && rawMaxSlots >= 1 && rawMaxSlots <= 6 ? rawMaxSlots : 2;
+  const rawMaxRuns = rawForge.maxRuns == null ? 0 : Number(rawForge.maxRuns);
+  const forgeMaxRuns = Number.isInteger(rawMaxRuns) && rawMaxRuns >= 0 && rawMaxRuns <= 100 ? rawMaxRuns : 0;
+  const forgeStoreSalvage = rawForge.storeSalvage !== false;
+  const forgeQuality = ['-1', '0', '1'].includes(String(rawForge.quality)) ? String(rawForge.quality) : '-1';
+  const forge = { prefix: forgePrefix, base: forgeBase, suffix: forgeSuffix, name: forgeName, quality: forgeQuality, goldReserve: forgeGoldReserve, maxSlots: forgeMaxSlots, maxRuns: forgeMaxRuns, storeSalvage: forgeStoreSalvage };
+  const rawGs = input.guildStorage && typeof input.guildStorage === 'object' ? input.guildStorage : {};
+  const gsRole = ['bot', 'main'].includes(rawGs.role) ? rawGs.role : 'bot';
+  const guildStorage = {
+    role: gsRole,
+    depositMaterials: rawGs.depositMaterials !== false,
+    withdrawMaterials: rawGs.withdrawMaterials !== false,
+    storeInForge: rawGs.storeInForge !== false,
+  };
+  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, forge, guildStorage, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
 }
 
 export function buildUserscript(config, fragments) {

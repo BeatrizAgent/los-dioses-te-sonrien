@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Los Dioses Te Sonríen - Asistente Gladiatus
 // @namespace    axelbot.evento
-// @version      0.12.104
+// @version      0.12.113
 // @description  Bot configurable para Gladiatus. Revisa los módulos elegidos antes de activarlo.
 // @match        https://*.gladiatus.gameforge.com/game/index.php*
 // @grant        none
@@ -16,13 +16,16 @@
   const character = document.querySelector('.playername_achievement, .playername.ellipsis, .player_name_bg .playername, .playername, #header_values_name, #header_values_playername, #avatar .char_name');
   let accountName = '';
   const initialParams = new URLSearchParams(location.search);
-  if (initialParams.get('mod') === 'overview' && (!initialParams.has('doll') || ['0','1'].includes(initialParams.get('doll')))) {
+  // The server can retain a mercenary selection even when the URL has no doll.
+  const activeDoll = document.querySelector('.charmercsel.active .charmercpic');
+  const mainDollSelected = activeDoll ? activeDoll.classList.contains('doll1') : initialParams.has('doll') && ['0','1'].includes(initialParams.get('doll'));
+  if (initialParams.get('mod') === 'overview' && mainDollSelected) {
     if (character?.textContent.trim() && character.getClientRects().length) {
       accountName = character.textContent.trim();
       sessionStorage.setItem(ID, JSON.stringify({name:accountName,at:Date.now()}));
     }
   } else {
-    try { const identity=JSON.parse(sessionStorage.getItem(ID)); if (identity?.name && Date.now()-identity.at >= 0 && Date.now()-identity.at < 15*60*1000) accountName=identity.name; } catch {}
+    try { const identity=JSON.parse(sessionStorage.getItem(ID)); if (identity?.name && Date.now()-identity.at >= 0 && Date.now()-identity.at < 60*60*1000) accountName=identity.name; } catch {}
   }
   let waitingNotice = null;
   let ownerActive = false, ownerStarted = false, ownerRelease = null;
@@ -57,6 +60,10 @@
     if (!accountName) {
       const verification=[...document.querySelectorAll('iframe[src*="captcha" i], iframe[src*="turnstile" i], .g-recaptcha, .h-captcha, .cf-turnstile, #recaptcha, input[name*="captcha" i], [data-sitekey]')].some(el=>el.getClientRects().length);
       if (verification) { showWaiting('CAPTCHA detectado. Intervención humana requerida.'); return; }
+      const mainDoll = document.querySelector('.charmercsel:has(.charmercpic.doll1)');
+      if (initialParams.get('mod') === 'overview' && mainDoll && mainDoll.getClientRects().length && !mainDollSelected) {
+        showWaiting('Identificando personaje automáticamente…'); mainDoll.click(); return;
+      }
       const link=document.querySelector('#mainmenu a[href*="mod=overview"]');
       if ((initialParams.get('mod') !== 'overview' || (initialParams.has('doll') && !['0','1'].includes(initialParams.get('doll')))) && link?.getClientRects().length) {
         try {

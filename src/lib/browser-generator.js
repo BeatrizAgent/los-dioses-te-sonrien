@@ -250,6 +250,7 @@ export function initializeGenerator() {
         smeltingPriority: document.querySelector('#smelting-priority').value,
         auction: modules.auction ? {
           antoniusLucius: document.querySelector('#auction-antonius')?.checked !== false,
+          gaiusMarcellus: document.querySelector('#auction-gaius')?.checked === true,
           usableFood: document.querySelector('#auction-food')?.checked !== false,
           goldReserve: Number(document.querySelector('#auction-reserve')?.value || 50000),
           packageFoodLimit: Number(document.querySelector('#auction-package-food-limit')?.value ?? 20),

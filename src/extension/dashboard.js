@@ -192,6 +192,8 @@
     }
     hostEl?.remove();
     hostEl = null;
+    window.__GLADIBOT_DASHBOARD_OPEN__ = false;
+    window.dispatchEvent(new Event('gladibot:dashboard-closed'));
   }
 
   function applyDraftAndSave(rerenderFn) {
@@ -223,6 +225,7 @@
       return;
     }
     cloneDraft();
+    window.__GLADIBOT_DASHBOARD_OPEN__ = true;
     hostEl = document.createElement('div');
     hostEl.id = 'gladibot-dashboard-host';
     const sRoot = hostEl.attachShadow({ mode: 'open' });
@@ -274,7 +277,10 @@
       if (hostEl && activeTab === 'eventos') render();
     }
 
+    let renderedTab = null;
     function render() {
+      const previousScroll = renderedTab === activeTab ? dialog.querySelector('.scroll')?.scrollTop || 0 : 0;
+      const focusedLabel = renderedTab === activeTab ? sRoot.activeElement?.getAttribute('aria-label') : null;
       dialog.replaceChildren();
       const liveLevel = readLiveCharacterLevel(document, draft.playerLevel);
       const hpText = (document.querySelector('#header_values_hp_percent')?.textContent || '—').trim();
@@ -316,7 +322,7 @@
       const charRow = makeEl('div', 'char-row');
       charRow.append(
         makeEl('span', 'char-name', accountName || 'Sin identificar'),
-        makeEl('span', 'badge ' + (captcha() ? 'warn' : state.running ? 'on' : ''), captcha() ? 'CAPTCHA' : state.running ? 'Activo' : 'Pausado')
+        makeEl('span', 'badge ' + (captcha() ? 'warn' : ''), captcha() ? 'CAPTCHA' : state.running ? 'Pausado al editar' : 'Pausado')
       );
       charPill.append(charRow, makeEl('div', 'char-sub', `${host.split('.')[0]} · Nv ${liveLevel} · HP ${hpText}`));
 
@@ -337,7 +343,7 @@
         nav.append(b);
       }
 
-      const foot = makeEl('div', 'sidebar-foot', 'Sin rubíes ni reducción de tiempo. Los cambios se aplican en caliente sin recargar el bot.');
+      const foot = makeEl('div', 'sidebar-foot', 'Sin rubíes ni reducción de tiempo. El bot espera mientras editas y continúa al cerrar si estaba activo.');
       sidebar.append(brand, charPill, nav, foot);
 
       // Main pane
@@ -418,6 +424,16 @@
         };
         ctrlHead.append(ctrlText, toggleBotBtn);
         ctrlCard.append(ctrlHead);
+
+        const auxiliary = makeEl('button', 'btn', 'Preparar cuenta auxiliar');
+        auxiliary.type = 'button';
+        auxiliary.onclick = () => {
+          for (const key of Object.keys(draft.modules)) draft.modules[key] = false;
+          draft.bot24h = false;
+          draft.remoteControl = true;
+          render();
+        };
+        ctrlCard.append(auxiliary, makeEl('div', 'card-sub', 'Deja las tareas de juego desactivadas y habilita el control remoto. Guarda y aplica para entrar en espera de órdenes.'));
 
         const groups = makeEl('div', 'mode-groups');
         groups.setAttribute('aria-label', 'Grupos de funciones');
@@ -733,6 +749,10 @@
             draft.auction.antoniusLucius = val;
             render();
           }));
+          aucCard.append(makeSwitchRow('Pujar Gaius / Marcellus', 'Equipo para gladiadores y mercenarios. Requiere coordinación local para evitar pujas entre bots.', draft.auction.gaiusMarcellus === true, val => {
+            draft.auction.gaiusMarcellus = val;
+            render();
+          }));
           aucCard.append(makeSwitchRow('Pujar comida / utilizables', 'Compra comida y utilizables hasta el límite fijado.', draft.auction.usableFood, val => {
             draft.auction.usableFood = val;
             render();
@@ -798,7 +818,161 @@
           render();
         }));
 
-        scroll.append(aucCard, forgeCard);
+        draft.forge = draft.forge || { prefix: '0', base: '1-1', suffix: '0', name: '(1lvl) Garrote', goldReserve: 2000, maxSlots: 2, maxRuns: 0, storeSalvage: true };
+        const smithyCard = makeEl('div', 'card');
+        smithyCard.append(makeEl('div', 'card-title', 'Herrería (Forja automática)'));
+        smithyCard.append(makeSwitchRow('Forjar objetos en bucle', 'Alquila ranura solo en oro, carga materiales estándar, recoge en Baúl I y nunca gasta rubíes.', draft.modules.forge, val => {
+          draft.modules.forge = val;
+          render();
+        }));
+        if (draft.modules.forge) {
+          const cat = state.forgeCatalog || {};
+          const buildRecipeSelect = (labelText, items, currentVal, fallbackLabel, onChange) => {
+            const field = makeEl('div', 'field');
+            field.append(makeEl('label', '', labelText));
+            const sel = makeEl('select', 'select');
+            const list = Array.isArray(items) && items.length ? [...items] : [{ value: currentVal, label: fallbackLabel }];
+            if (!list.some(o => String(o.value) === String(currentVal))) {
+              list.unshift({ value: String(currentVal), label: fallbackLabel || String(currentVal) });
+            }
+            for (const item of list) {
+              const opt = document.createElement('option');
+              opt.value = String(item.value);
+              opt.textContent = String(item.label || item.value);
+              if (String(item.value) === String(currentVal)) opt.selected = true;
+              sel.append(opt);
+            }
+            sel.onchange = () => {
+              const chosen = sel.options[sel.selectedIndex];
+              onChange(sel.value, chosen?.textContent || sel.value);
+            };
+            field.append(sel);
+            return field;
+          };
+
+          const updateForgeName = () => {
+            const pList = Array.isArray(cat.prefixes) ? cat.prefixes : [];
+            const bList = Array.isArray(cat.bases) ? cat.bases : [];
+            const sList = Array.isArray(cat.suffixes) ? cat.suffixes : [];
+            const bLabel = bList.find(o => o.value === draft.forge.base)?.label || draft.forge.name || draft.forge.base;
+            const pLabel = pList.find(o => o.value === draft.forge.prefix)?.label || '';
+            const sLabel = sList.find(o => o.value === draft.forge.suffix)?.label || '';
+            const parts = [pLabel && pLabel !== '-' ? pLabel : '', bLabel, sLabel && sLabel !== '-' ? sLabel : ''].filter(Boolean);
+            draft.forge.name = parts.join(' ').slice(0, 100) || '(1lvl) Garrote';
+          };
+
+          const fGrid = makeEl('div', 'grid-2');
+          fGrid.append(
+            buildRecipeSelect('Prefijo', cat.prefixes, draft.forge.prefix, draft.forge.prefix === '0' ? '-' : draft.forge.prefix, val => {
+              draft.forge.prefix = val;
+              updateForgeName();
+            }),
+            buildRecipeSelect('Objeto base', cat.bases, draft.forge.base, draft.forge.name || draft.forge.base, (val, label) => {
+              draft.forge.base = val;
+              draft.forge.name = label;
+              updateForgeName();
+            }),
+            buildRecipeSelect('Sufijo', cat.suffixes, draft.forge.suffix, draft.forge.suffix === '0' ? '-' : draft.forge.suffix, val => {
+              draft.forge.suffix = val;
+              updateForgeName();
+            })
+          );
+
+          const qualField = makeEl('div', 'field');
+          qualField.append(makeEl('label', '', 'Calidad de materiales'));
+          const qualSel = makeEl('select', 'select');
+          for (const [val, label] of [['-1', 'Estándar'], ['0', 'Ceres (verde)'], ['1', 'Neptuno (azul)']]) {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = label;
+            if (String(draft.forge.quality || '-1') === val) opt.selected = true;
+            qualSel.append(opt);
+          }
+          qualSel.onchange = () => { draft.forge.quality = qualSel.value; };
+          qualField.append(qualSel);
+          fGrid.append(qualField);
+
+          const resField = makeEl('div', 'field');
+          resField.append(makeEl('label', '', 'Reserva mínima de oro'));
+          const resIn = makeEl('input', 'input');
+          resIn.type = 'number';
+          resIn.min = '0';
+          resIn.value = String(draft.forge.goldReserve ?? 2000);
+          resIn.oninput = () => {
+            const v = Number(resIn.value);
+            if (Number.isSafeInteger(v) && v >= 0) draft.forge.goldReserve = v;
+          };
+          resField.append(resIn);
+          fGrid.append(resField);
+
+          const slotsField = makeEl('div', 'field');
+          slotsField.append(makeEl('label', '', 'Máx. ranuras simultáneas (1–6)'));
+          const slotsIn = makeEl('input', 'input');
+          slotsIn.type = 'number';
+          slotsIn.min = '1';
+          slotsIn.max = '6';
+          slotsIn.value = String(draft.forge.maxSlots ?? 2);
+          slotsIn.oninput = () => {
+            const v = Number(slotsIn.value);
+            if (Number.isInteger(v) && v >= 1 && v <= 6) draft.forge.maxSlots = v;
+          };
+          slotsField.append(slotsIn);
+          fGrid.append(slotsField);
+
+          const runsField = makeEl('div', 'field');
+          runsField.append(makeEl('label', '', 'Límite de tiradas (0 = continuo)'));
+          const runsIn = makeEl('input', 'input');
+          runsIn.type = 'number';
+          runsIn.min = '0';
+          runsIn.max = '100';
+          runsIn.value = String(draft.forge.maxRuns ?? 0);
+          runsIn.oninput = () => {
+            const v = Number(runsIn.value);
+            if (Number.isInteger(v) && v >= 0 && v <= 100) draft.forge.maxRuns = v;
+          };
+          runsField.append(runsIn);
+          fGrid.append(runsField);
+
+          smithyCard.append(fGrid);
+          smithyCard.append(makeSwitchRow('Guardar restos fallidos en Depósito', 'Si falla una forja, envía los restos en paquete y los guarda en Depósito de recursos.', draft.forge.storeSalvage !== false, val => {
+            draft.forge.storeSalvage = val;
+            render();
+          }));
+
+          if (!Array.isArray(cat.bases) || !cat.bases.length) {
+            smithyCard.append(makeEl('div', 'card-sub', 'Abre Herrería una vez con el bot activo para cargar automáticamente tus prefijos, objetos base y sufijos disponibles.'));
+          }
+        }
+
+        draft.guildStorage = draft.guildStorage || { role: 'bot', depositMaterials: true, withdrawMaterials: true, storeInForge: true };
+        const gsCard = makeEl('div', 'card');
+        gsCard.append(makeEl('div', 'card-title', 'Baúl de la alianza (Puente de materiales y objetos)'));
+        gsCard.append(makeSwitchRow('Sincronizar con Baúl de la alianza', 'Los bots depositan materiales (18-*) al baúl y la cuenta main los recoge al Depósito de recursos.', draft.modules.guildStorage, val => {
+          draft.modules.guildStorage = val;
+          render();
+        }));
+        if (draft.modules.guildStorage) {
+          const rField = makeEl('div', 'field');
+          rField.append(makeEl('label', '', 'Rol de esta cuenta'));
+          const rSel = makeEl('select', 'select');
+          for (const [val, label] of [['bot', 'Bot proveedor (deposita 18-* al baúl)'], ['main', 'Cuenta Main (recoge 18-* al Depósito de recursos)']]) {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = label;
+            if (draft.guildStorage.role === val) opt.selected = true;
+            rSel.append(opt);
+          }
+          rSel.onchange = () => { draft.guildStorage.role = rSel.value; render(); };
+          rField.append(rSel);
+          gsCard.append(rField);
+          if (draft.guildStorage.role === 'main') {
+            gsCard.append(makeSwitchRow('Guardar materiales recogidos en Depósito de recursos', 'Tras retirar materiales (18-*) del baúl de la alianza, los guarda automáticamente en Herrería.', draft.guildStorage.storeInForge !== false, val => {
+              draft.guildStorage.storeInForge = val;
+            }));
+          }
+        }
+
+        scroll.append(aucCard, forgeCard, smithyCard, gsCard);
       } else if (activeTab === 'bot24h') {
         draft.bot24hConfig = draft.bot24hConfig || { minBid: 1, maxBid: 5000, goldReserve: 2000, sellScrolls: true, claimGold: true, categories: [8, 4, 5, 2, 3] };
         const apply24hProfile = (enable24h) => {
@@ -1188,6 +1362,9 @@
 
       main.append(mainHead, scroll);
       dialog.append(sidebar, main, footer);
+      scroll.scrollTop = previousScroll;
+      renderedTab = activeTab;
+      if (focusedLabel) [...dialog.querySelectorAll('[aria-label]')].find(el => el.getAttribute('aria-label') === focusedLabel)?.focus({ preventScroll: true });
     }
 
     render();

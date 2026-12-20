@@ -12,6 +12,17 @@ function extractPanelHelpers() {
   return panelSrc.slice(start, end);
 }
 
+test('observa una forja fallida sin confundirla con pieza terminada', () => {
+  const state={};
+  const slot = classes => ({classList:{contains:c=>classes.includes(c)}});
+  const slots=[slot(['tabActive','forge_finished-failed']),...Array.from({length:5},()=>slot(['forge_closed']))];
+  const document={querySelector:()=>null,querySelectorAll:s=>s==='#forge_nav > div'?slots:[]};
+  vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()', {document,state,mod:'forge',sub:'forge',params:new URLSearchParams(),Date,Number,Set,Map,JSON,visible:()=>true,save(){}});
+  assert.equal(state.experimentalForgeTx.stage,'collect');
+  assert.equal(state.experimentalForgeTx.outcome,'failed');
+  assert.equal(state.experimentalForgeTx.slot,0);
+});
+
 test('extractores visuales detectan gfsrv.net, todas las calidades y Horreum con imagen y 6 tiers', () => {
   const code = extractPanelHelpers();
   const makeClassList = cls => ({ contains: c => cls.split(/\s+/).includes(c) });
@@ -83,7 +94,7 @@ test('extractores visuales detectan gfsrv.net, todas las calidades y Horreum con
       querySelector: s => (s === '#char_f0' ? { textContent: '250' } : null),
       querySelectorAll: s => {
         if (s === '#content table') return [table];
-        if (s === '#char .ui-draggable') return [itemOrange];
+        if (s === '#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]') return [itemOrange];
         return [];
       },
     },
@@ -182,4 +193,57 @@ test('Horreum prioriza #remove-resource-amount[data-max] e ignora celdas espacia
   });
   assert.deepEqual(Array.from(stateTbl.horreumMaterials.items[0].tiers), [10, 326, 161, 14, 5, 2]);
   assert.equal(stateTbl.horreumMaterials.items[0].total, 518);
+});
+
+test('la lectura conserva atributos anidados de piezas refinadas y su durabilidad', () => {
+  const start=panelSrc.indexOf('    function readTooltipDetails('), end=panelSrc.indexOf('    function ',start+10);
+  assert.ok(start>0 && end>start);
+  const tooltip=JSON.stringify([[['Gladius','#E303E0'],['Vinculado al alma de: Personaje','#DDD'],[['Daño +4','0'],['#DDD','#DDD']],[['Destreza +3','+1'],['#DDD','#DDD']],['Durabilidad 5/10 (50%)','#DDD']]]);
+  const result=vm.runInNewContext(panelSrc.slice(start,end)+'\nreadTooltipDetails(el)',{el:{getAttribute:key=>key==='data-tooltip'?tooltip:null}});
+  assert.deepEqual(Array.from(result.stats),['Daño +4','Destreza +3','Durabilidad 5/10 (50%)']);
+});
+
+test('la herrería transmite una vista previa sin iniciar fabricación ni confundir el guion con pergamino', () => {
+  const code=extractPanelHelpers(); const state={}; let saved=0;
+  const opt=(value,name,text)=>({value,textContent:text,getAttribute:k=>k==='data-name'?name:null});
+  const prefix=opt('0','','-'), suffix=opt('20','del conflicto','del conflicto [15]');
+  const el={ '#basic0':{value:'1-1',selectedOptions:[opt('1-1','','Garrote')]}, '#prefix0':{value:'0',selectedOptions:[prefix]}, '#suffix0':{value:'20',selectedOptions:[suffix]}, '#forge_start':{classList:{contains:()=>true},hasAttribute:()=>false}, '#forge_infobox':{textContent:'Objeto seleccionado: Garrote del conflicto Información'}, '#forge_chance_of_success':{textContent:'Probabilidad de éxito: 54%'}, '#forge_duration':{textContent:'Duración: 00:00:09'} };
+  el['#prefix0'].options=[prefix,opt('8','Lucius','Lucius')];
+  el['#suffix0'].options=[prefix,suffix];
+  const document={querySelector:s=>s.includes('select[name*="prefix"') ? {} : el[s]||null,querySelectorAll:s=>s.startsWith('select[name*="prefix"')?[prefix]:s.startsWith('select[name*="suffix"')?[prefix,suffix]:[]};
+  const ctx={document,state,mod:'forge',sub:'forge',params:new URLSearchParams(),Date,Number,Set,Map,JSON,visible:()=>true,save(){saved++;}};
+  vm.runInNewContext(code+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.forgePreview.base,'Garrote'); assert.equal(state.forgePreview.prefix,''); assert.equal(state.forgePreview.suffix,'del conflicto'); assert.equal(state.forgePreview.canStart,false);
+  assert.equal(state.forgePreview.baseValue,'1-1'); assert.equal(state.forgePreview.suffixValue,'20');
+  assert.equal(state.forgeCatalog.prefixes[0].name,'Lucius');
+  assert.equal(state.forgeCatalog.suffixes[0].value,'20');
+  assert.deepEqual(Array.from(state.knownScrolls.prefixes),[]); assert.deepEqual(Array.from(state.knownScrolls.suffixes),['del conflicto']); assert.equal(saved,1);
+  // El servidor aún muestra la receta anterior: no registrar su probabilidad.
+  el['#forge_infobox'].textContent='Objeto seleccionado: Garrote Información';
+  el['#forge_chance_of_success'].textContent='Probabilidad de éxito: 1%';
+  vm.runInNewContext(code+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.forgePreview.chance,'Probabilidad de éxito: 54%');
+  // La ruta general de la herrería carece de submod en algunos enlaces.
+  el['#forge_infobox'].textContent='Objeto seleccionado: Garrote del conflicto Información';
+  el['#forge_nav']={};ctx.sub='';delete state.forgePreview;
+  vm.runInNewContext(code+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.forgePreview.base,'Garrote');
+  // Una página distinta de forja sin los controles no debe generar receta.
+  delete el['#forge_nav'];delete state.forgePreview;
+  vm.runInNewContext(code+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.forgePreview,undefined);
+});
+
+test('captura contratos de subasta por separado y marca vista parcial',()=>{
+  const state={},tip=JSON.stringify([[['Lancero de Élite','white'],...['Puntos de vida','Fuerza','Destreza','Agilidad','Constitución','Carisma','Inteligencia'].map(k=>[k+': 274','#BA9700']),['Nivel 107','#808080']]]);
+  const item={className:'item-i-15-6',getAttribute:k=>({'data-tooltip':tip,'data-basis':'15-6','data-level':'107','data-hash':'opaque-1'}[k]||null)};
+  const form={querySelector(q){if(q.includes('auctionid'))return {value:'123'};if(q.includes('data-tooltip'))return item;if(q.includes('bid_amount'))return {value:'14914'};return null;},closest:()=>({textContent:'No hay pujas.'})};
+  let total=1,type='15',query='';const document={querySelector:s=>s==='#content'?{textContent:'Número de objetos : '+total}:s==='#content form select[name="itemType"]'?{value:type}:s==='#content form input[name="qry"]'?{value:query}:null,querySelectorAll:s=>s==='form[action*="mod=auction"]'?[form]:[]};
+  const ctx={document,state,mod:'auction',sub:'',params:new URLSearchParams('itemType=15'),Date,Number,Set,Map,JSON,visible:()=>true,save(){}};
+  vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.auctionCatalog.contracts[0].basis,'15-6');assert.equal(state.auctionCatalog.contracts[0].hash,'opaque-1');assert.equal(state.auctionCatalog.contractsComplete,true);assert.equal(state.auctionCatalog.gladiator.length,0);
+  type='7'; vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contracts[0].basis,'15-6');
+  type='15';query='Antonius';vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contracts[0].basis,'15-6');query='';
+  total=2;vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contractsComplete,false);
+  total=1;item.getAttribute=k=>({'data-tooltip':JSON.stringify([[['Lancero','white'],['Fuerza: 274','#BA9700']]]),'data-basis':'15-6','data-level':'107','data-hash':'opaque-1'}[k]||null);vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contractsComplete,false);
 });

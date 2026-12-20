@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.129';
+export const EXTENSION_VERSION = '0.12.271';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 
@@ -189,16 +189,26 @@ export function buildExtensionContentScript({
     `    const remoteApiBase = 'http://127.0.0.1:47631';
     async function __extBotFetch(url, options) {
       try {
+        const boundedReply = String(url).includes('/api/bot/heartbeat') || String(url).includes('/api/bot/commands/');
+        const waitForReply = async promise => {
+          if (!boundedReply) return promise;
+          let timer;
+          try {
+            return await Promise.race([promise, new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error('Tiempo de espera del enlace remoto agotado.')), 8000);
+            })]);
+          } finally { clearTimeout(timer); }
+        };
         let resp = null;
         if (typeof browser !== 'undefined' && browser?.runtime?.sendMessage) {
-          resp = await browser.runtime.sendMessage({
+          resp = await waitForReply(browser.runtime.sendMessage({
             type: 'localApiFetch',
             url,
             method: options?.method || 'GET',
             body: options?.body ?? null,
-          });
+          }));
         } else if (typeof chrome !== 'undefined' && chrome?.runtime?.sendMessage) {
-          resp = await new Promise((resolve, reject) => {
+          resp = await waitForReply(new Promise((resolve, reject) => {
             chrome.runtime.sendMessage(
               { type: 'localApiFetch', url, method: options?.method || 'GET', body: options?.body ?? null },
               r => {
@@ -206,7 +216,7 @@ export function buildExtensionContentScript({
                 resolve(r);
               }
             );
-          });
+          }));
         } else {
           return fetch(url, options);
         }
@@ -359,7 +369,7 @@ export function buildExtensionContentScript({
   );
   panel = assertReplace(
     panel,
-    "            botVersion: '0.12.104',",
+    "            botVersion: '0.12.113',",
     `            botVersion: 'ext-${extensionVersion}',\n            config: toInputConfig(BUILD_CONFIG, EXT_CATALOG),`,
     'telemetría de config y versión en heartbeat'
   );
@@ -373,6 +383,12 @@ export function buildExtensionContentScript({
               if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Configuración no válida.');
               const merged = mergeConfigPatch(BUILD_CONFIG, patch, EXT_CATALOG);
               applyHotConfig(BUILD_CONFIG, state, merged, EXT_CATALOG, localStorage, extConfigStorageKey(host, accountName), log);
+              if (typeof patch.running === 'boolean') {
+                state.running = patch.running;
+                state.message = patch.running ? 'Configuración aplicada y bot reanudado.' : 'Configuración aplicada y bot pausado.';
+                save(); renderStatus();
+                if (patch.running) combatTick();
+              }
               if (Array.isArray(patch.blockedMarketSellers)) {
                 state.blockedMarketSellers = [...new Set(patch.blockedMarketSellers.map(s => String(s || '').trim()).filter(Boolean))];
                 save();

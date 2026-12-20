@@ -33,6 +33,24 @@ function runCombat(mod, state = {}) {
   return { calls, state: context.state };
 }
 
+test('una forja solicitada ejecuta su ciclo con el bot general pausado',()=>{
+ let calls=0;const state={running:false,forgeRecoveryTx:{stage:'scanBefore'}};
+ const context={state,ownerActive:true,BUILD_CONFIG:{modules:{}},captcha:()=>false,verified:()=>true,safeForgeRecoveryTick:()=>{calls++;return true;},Date,Number,save(){}};
+ vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',context);
+ assert.equal(calls,1);assert.equal(state.running,false);
+});
+test('espera remota permanece activa sin iniciar misiones ni navegación',()=>{
+ const calls=[],state={running:true};
+ const context={state,ownerActive:true,mod:'overview',sub:'',params:new URLSearchParams(),Date,Number,
+   BUILD_CONFIG:{remoteControl:true,bot24h:false,modules:{arenaCircus:false,missions:false,healing:false,expedition:false,dungeon:false,smelting:false,foodSale:false,auction:false}},
+   document:{querySelector:()=>null,querySelectorAll:()=>[]},visible:()=>false,captcha:()=>false,verified:()=>true,
+   lootTick:()=>{calls.push('loot');return false;},pveStallTick:()=>false,healthReading:()=>({current:100,maximum:100}),goldTick:()=>false,
+   pveTick:()=>{calls.push('pve');return false;},navigation:()=>{calls.push('navigation');return true;},
+   updateMessage:message=>{state.message=message;},save(){},log(){}};
+ vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',context);
+ assert.deepEqual(calls,[]);assert.equal(state.running,true);assert.equal(state.message,'En espera de órdenes del gestor.');
+});
+
 test('misiones visita Panteón sin Arena', () => {
   assert.deepEqual(runCombat('overview').calls, ['pve', 'navigation']);
 });
@@ -116,6 +134,14 @@ test('reparación bloqueada mantiene detenida la cola aunque no pueda reanudarse
  const context={state,ownerActive:true,mod:'overview',sub:'',params:new URLSearchParams(),Date,Number,BUILD_CONFIG:{modules:{repair:true}},document:{querySelector:()=>null},visible:()=>false,captcha:()=>false,verified:()=>true,lootTick:()=>false,pveStallTick:()=>false,healthReading:()=>({current:100,maximum:100}),safeRepairTick:()=>{calls.push('repair');return false;},safeSmeltingTick:()=>{calls.push('smelt');return true;},goldTick:()=>{calls.push('gold');return false;},pveTick:()=>{calls.push('pve');return false;},save(){},log(){}};
  vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',context);assert.deepEqual(calls,['repair']);
 });
+test('editor abierto detiene la cola sin cambiar el estado activo o pausado',()=>{
+ for(const running of [true,false]) {
+  const state={running},calls=[];
+  const c={window:{__GLADIBOT_DASHBOARD_OPEN__:true},state,ownerActive:true,captcha:()=>{calls.push('captcha');return false;}};
+  vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',c);
+  assert.equal(state.running,running);assert.deepEqual(calls,[]);
+ }
+});
 
 test('espera en página actual cuando arena y circo están en enfriamiento', () => {
   const state={running:true};let navigations=0,message='';
@@ -133,7 +159,7 @@ test('navega solo al modo PvP seleccionado y no comprueba participación de Turm
   const calls=[],state={running:true};
   const c={state,ownerActive:true,mod:'overview',sub:'',params:new URLSearchParams(),Date,Number,ID:'id',sessionStorage:{getItem:()=>JSON.stringify({at:Date.now()})},
    BUILD_CONFIG:{modules:{arenaCircus:true},pvp},document:{querySelector:s=>s.includes('cooldown_bar')?{textContent:'0:00'}:null},visible:x=>!!x,captcha:()=>false,verified:()=>true,lootTick:()=>false,pveStallTick:()=>false,healthReading:()=>({current:100,maximum:100}),
-   goldTick:()=>false,checkTurmaParticipation:()=>{calls.push('check');return false;},pveTick:()=>false,cooldownSeconds:()=>0,navigation:(_link,purpose)=>{calls.push(purpose);return true;},save(){},log(){}};
+   goldTick:()=>false,checkTurmaParticipation:()=>{calls.push('check');return false;},pveTick:()=>false,cooldownSeconds:()=>0,navigateProvinciarum:type=>{calls.push('Abriendo '+(type==='2'?'Arena':'Circo'));return true;},save(){},log(){}};
   vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()'))+'\ncombatTick()',c);
   assert.equal(calls.some(x=>x.includes('Abriendo '+expected)),true);
   assert.equal(calls.includes('check'),pvp.turma);
