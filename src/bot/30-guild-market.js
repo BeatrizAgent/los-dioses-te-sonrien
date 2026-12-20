@@ -2460,7 +2460,7 @@
     }
     if (cfg.gaiusMarcellus) {
       plan.push({ mode: '2', category: 0, query: 'Gaius' });
-      plan.push({ mode: '3', category: 0, query: 'Marcellus' });
+      plan.push({ mode: '3', category: 0, query: 'Marcelo' });
     }
     if (!scanOnly && cfg.usableFood) {
       const c2 = auctionClockFor('2');

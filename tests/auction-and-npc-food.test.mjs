@@ -155,7 +155,7 @@ test('plan de subastas busca Gaius y Marcellus solo si se activan', () => {
   const start=market.indexOf('  function auctionPlanList('), end=market.indexOf('  function desiredAuctionLevel(',start);
   const run=enabled=>vm.runInNewContext(market.slice(start,end)+'\nauctionPlanList(false)',{ BUILD_CONFIG:{bot24h:false}, auctionConfig:()=>({antoniusLucius:false,gaiusMarcellus:enabled,usableFood:false}), auctionClockFor:()=>({}) });
   assert.equal(run(false).length,0);
-  assert.deepEqual(Array.from(run(true), x=>`${x.mode}:${x.query}`),['2:Gaius','3:Marcellus']);
+  assert.deepEqual(Array.from(run(true), x=>`${x.mode}:${x.query}`),['2:Gaius','3:Marcelo']);
 });
 test('plan de subastas busca Antonius en gladiadores (2) y Lucius en mercenarios (3)', () => {
   const market=fragments[3];
