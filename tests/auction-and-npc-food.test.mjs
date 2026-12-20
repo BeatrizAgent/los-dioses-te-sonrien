@@ -155,7 +155,13 @@ test('plan de subastas busca Gaius y Marcellus solo si se activan', () => {
   const start=market.indexOf('  function auctionPlanList('), end=market.indexOf('  function desiredAuctionLevel(',start);
   const run=enabled=>vm.runInNewContext(market.slice(start,end)+'\nauctionPlanList(false)',{ BUILD_CONFIG:{bot24h:false}, auctionConfig:()=>({antoniusLucius:false,gaiusMarcellus:enabled,usableFood:false}), auctionClockFor:()=>({}) });
   assert.equal(run(false).length,0);
-  assert.deepEqual(Array.from(run(true), x=>`${x.mode}:${x.query}`),['2:Cayo','2:Marcelo','2:Gaius','2:Marcellus','3:Cayo','3:Marcelo','3:Gaius','3:Marcellus']);
+  assert.deepEqual(Array.from(run(true), x=>`${x.mode}:${x.query}`),['2:Gaius','3:Marcellus']);
+});
+test('plan de subastas busca Antonius en gladiadores (2) y Lucius en mercenarios (3)', () => {
+  const market=fragments[3];
+  const start=market.indexOf('  function auctionPlanList('), end=market.indexOf('  function desiredAuctionLevel(',start);
+  const run=()=>vm.runInNewContext(market.slice(start,end)+'\nauctionPlanList(false)',{ BUILD_CONFIG:{bot24h:false}, auctionConfig:()=>({antoniusLucius:true,gaiusMarcellus:false,usableFood:false}), auctionClockFor:()=>({}) });
+  assert.deepEqual(Array.from(run(), x=>`${x.mode}:${x.query}`),['2:Antonius','3:Lucius']);
 });
 test('una puja coordinada espera la reserva y no pulsa si el gestor falla o rechaza', async () => {
   const market=fragments[3].replace(/\r\n/g, '\n');

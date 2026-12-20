@@ -2455,12 +2455,12 @@
     const cfg = auctionConfig();
     const plan = [];
     if (cfg.antoniusLucius) {
-      for (const mode of ['2', '3']) {
-        for (const query of AUCTION_MERC_QUERIES) plan.push({ mode, category: 0, query });
-      }
+      plan.push({ mode: '2', category: 0, query: 'Antonius' });
+      plan.push({ mode: '3', category: 0, query: 'Lucius' });
     }
     if (cfg.gaiusMarcellus) {
-      for (const mode of ['2', '3']) for (const query of ['Cayo','Marcelo','Gaius','Marcellus']) plan.push({ mode, category: 0, query });
+      plan.push({ mode: '2', category: 0, query: 'Gaius' });
+      plan.push({ mode: '3', category: 0, query: 'Marcellus' });
     }
     if (!scanOnly && cfg.usableFood) {
       const c2 = auctionClockFor('2');
