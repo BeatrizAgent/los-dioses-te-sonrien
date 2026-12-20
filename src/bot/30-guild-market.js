@@ -2453,12 +2453,20 @@
       return plan;
     }
     const cfg = auctionConfig();
+    const lvl = Number((typeof document !== 'undefined' ? document.querySelector('#header_values_level')?.textContent || '' : '').replace(/\D/g, '')) || Number((typeof BUILD_CONFIG !== 'undefined' ? BUILD_CONFIG?.playerLevel : 0) || 0) || 0;
     const plan = [];
     if (cfg.antoniusLucius) {
-      plan.push({ mode: '2', category: 0, query: 'Antonius' });
-      plan.push({ mode: '3', category: 0, query: 'Lucius' });
+      if (lvl > 0 && lvl < 30) {
+        plan.push({ mode: '2', category: 0, query: 'Uróthiens' });
+      } else if (lvl >= 30 && lvl < 70) {
+        plan.push({ mode: '2', category: 0, query: 'Táliths' });
+        plan.push({ mode: '3', category: 0, query: 'Táliths' });
+      } else {
+        plan.push({ mode: '2', category: 0, query: 'Antonius' });
+        plan.push({ mode: '3', category: 0, query: 'Lucius' });
+      }
     }
-    if (cfg.gaiusMarcellus) {
+    if (cfg.gaiusMarcellus && (lvl === 0 || lvl >= 70)) {
       plan.push({ mode: '2', category: 0, query: 'Gaius' });
       plan.push({ mode: '3', category: 0, query: 'Marcelo' });
     }
@@ -2474,7 +2482,9 @@
     if (!opts.length) return String(levelSel.options[0].value);
     opts.sort((a, b) => a.n - b.n);
     const q = String(step.query || '').toLowerCase();
-    const targetMin = q === 'lucius' ? 85 : q === 'antonius' ? 93 : q === 'gaius' ? 90 : 0;
+    const lvl = Number((typeof document !== 'undefined' ? document.querySelector('#header_values_level')?.textContent || '' : '').replace(/\D/g, '')) || Number((typeof BUILD_CONFIG !== 'undefined' ? BUILD_CONFIG?.playerLevel : 0) || 0) || 0;
+    const prefixMin = q === 'lucius' ? 85 : q === 'marcelo' || q === 'marcellus' ? 85 : q === 'gaius' ? 90 : q === 'antonius' ? 93 : q === 'táliths' || q === 'taliths' ? 45 : q === 'uróthiens' || q === 'urothien' ? 25 : 0;
+    const targetMin = prefixMin && lvl >= 100 && prefixMin >= 85 ? Math.min(lvl - 10, prefixMin + 10) : prefixMin;
     if (!targetMin) return opts[0].v;
     const eligible = opts.filter(o => o.n <= targetMin);
     return (eligible.length ? eligible[eligible.length - 1] : opts[0]).v;

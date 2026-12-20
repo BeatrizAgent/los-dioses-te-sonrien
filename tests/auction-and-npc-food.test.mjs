@@ -160,8 +160,10 @@ test('plan de subastas busca Gaius y Marcellus solo si se activan', () => {
 test('plan de subastas busca Antonius en gladiadores (2) y Lucius en mercenarios (3)', () => {
   const market=fragments[3];
   const start=market.indexOf('  function auctionPlanList('), end=market.indexOf('  function desiredAuctionLevel(',start);
-  const run=()=>vm.runInNewContext(market.slice(start,end)+'\nauctionPlanList(false)',{ BUILD_CONFIG:{bot24h:false}, auctionConfig:()=>({antoniusLucius:true,gaiusMarcellus:false,usableFood:false}), auctionClockFor:()=>({}) });
-  assert.deepEqual(Array.from(run(), x=>`${x.mode}:${x.query}`),['2:Antonius','3:Lucius']);
+  const run=playerLevel=>vm.runInNewContext(market.slice(start,end)+'\nauctionPlanList(false)',{ BUILD_CONFIG:{bot24h:false,playerLevel}, auctionConfig:()=>({antoniusLucius:true,gaiusMarcellus:false,usableFood:false}), auctionClockFor:()=>({}) });
+  assert.deepEqual(Array.from(run(90), x=>`${x.mode}:${x.query}`),['2:Antonius','3:Lucius']);
+  assert.deepEqual(Array.from(run(50), x=>`${x.mode}:${x.query}`),['2:Táliths','3:Táliths']);
+  assert.deepEqual(Array.from(run(20), x=>`${x.mode}:${x.query}`),['2:Uróthiens']);
 });
 test('una puja coordinada espera la reserva y no pulsa si el gestor falla o rechaza', async () => {
   const market=fragments[3].replace(/\r\n/g, '\n');
