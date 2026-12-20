@@ -1766,14 +1766,21 @@
     if (tx.stage==='drop') {
       if (mod!=='guildMarket') { tx.stage='market'; save(); return true; }
       const clone=document.querySelector('#market_sell .ui-droppable [data-tooltip][data-basis]'), form=document.querySelector('#sellForm'), sellid=form?.querySelector('input[name="sellid"]');
-      if (!clone || !sellid?.value || !goldSame(goldItem(clone),tx.item)) { state.message='Esperando confirmación del objeto en el mercado.'; save(); return true; }
+      if (!clone || !sellid?.value || !goldSame(goldItem(clone),tx.item)) {
+        if (now-tx.at>15000) { goldPause('Arrastre al mercado sin confirmar.'); return false; }
+        state.message='Esperando confirmación del objeto en el mercado.'; save(); return true;
+      }
       const fee=goldFee(tx.price), submit=form.querySelector('input[name="anbieten"]'); let url;
       try { url=new URL(form.getAttribute('action'),location.href); } catch { goldPause('Formulario de venta no verificable.'); return false; }
       if (url.origin!==location.origin || url.pathname!=='/game/index.php' || url.searchParams.get('mod')!=='guildMarket' || String(form.method).toLowerCase()!=='post' || !visible(submit) || submit.disabled || /rub[ií]|diamant|premium/i.test(submit.outerHTML) || !Number.isSafeInteger(balance) || fee===null || balance-fee<100000) { goldPause('No se pudo verificar la tarifa de 24 horas o la reserva.'); return false; }
       tx.fee=fee;
       if(tx.ownBefore!==0){goldPause('Existe otro anuncio idéntico; no se puede atribuir la venta.');return false;}
       if(!goldSaleReadBaseline(tx)){state.message='Comprobando mensajes y paquetes antes de anunciar.';return true;}
-      if(!goldBackendPermit(tx,'sell'))return false;
+      if(!goldBackendPermit(tx,'sell')) {
+        if (tx.backendRequest==='sell' && now-tx.at<=30000) return true;
+        if (tx.backendRequest==='sell') goldPause('Coordinación de venta sin respuesta.');
+        return false;
+      }
       if(!Array.isArray(state.goldSaleWatches))state.goldSaleWatches=[];
       if(state.goldSaleWatches.some(w=>w.stage==='await_sale' && w.price===tx.price)){goldPause('Ya se sigue una venta del mismo importe.');return false;}
       const watch={id:tx.flowId||('gold-'+String(tx.offerId||'')+'-'+now),offerId:String(tx.offerId||''),name:tx.item.name,basis:tx.item.basis,price:tx.price,fee,stage:'await_sale',baseline:tx.saleBaseline,nextAt:now+30000};
