@@ -1016,8 +1016,8 @@
           if (!verified()) break;
           // Mantener en cola las operaciones que compiten por inventario. No
           // marcarlas como recibidas hasta que termine la operación anterior.
-          if (state.remoteMercCycleTx && cmd.id!==state.remoteMercCycleTx.cmdId && ['mercenary_cycle','package_equipment','equip_item','scan','snapshot','auction_bid','set_merc_role'].includes(cmd.action)) break;
-          if (state.remotePackageTx && cmd.id!==state.remotePackageTx.cmdId && ['mercenary_cycle','package_equipment','equip_item','scan','snapshot','auction_bid','set_merc_role'].includes(cmd.action)) break;
+          if (state.remoteMercCycleTx && cmd.id!==state.remoteMercCycleTx.cmdId && ['mercenary_cycle','package_equipment','equip_item','scan','snapshot','auction_bid','set_merc_role'].includes(cmd.action)) continue;
+          if (state.remotePackageTx && cmd.id!==state.remotePackageTx.cmdId && ['mercenary_cycle','package_equipment','equip_item','scan','snapshot','auction_bid','set_merc_role'].includes(cmd.action)) continue;
           let attempt;
           try { attempt = remoteCommandStart(cmd.id); } catch { break; }
           if (!attempt.fresh) {
