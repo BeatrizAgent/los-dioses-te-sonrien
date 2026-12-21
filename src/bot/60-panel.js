@@ -1048,7 +1048,8 @@
               state.pveNavLockUntil = 0;
               state.dungeonCombatUnknown = false;
               state.forgeNextAt = 0;
-              if (state.smeltTx?.blocked && !state.smeltTx.dragAt && !state.smeltTx.actionAt && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'El hueco cambió antes de fundir.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
+              if (state.smeltTx?.blocked && !state.smeltTx.dragAt && !state.smeltTx.actionAt && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
+              if (state.repairTx?.blocked && state.repairTx.problem === 'Vista previa de pieza no confirmada.') { state.repairTx.blocked = false; state.repairTx.stage = 'restore'; state.repairTx.at = Date.now(); delete state.repairTx.problem; }
               delete state.remoteScanQueue;
               delete state.remoteScanProgress;
               delete state.remoteScanProblem;
