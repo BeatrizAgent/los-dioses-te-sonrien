@@ -167,7 +167,7 @@
     }
     if (forgeActive && !state.repairTx && !state.goldTx && (!state.smeltTx || state.smeltTx.blocked) && !state.foodBuyTx && !state.npcFoodTx && !state.auctionTx && safeForgeRecoveryTick()) return;
     if (guildTransferActive && !state.repairTx && !state.goldTx && (!state.smeltTx || state.smeltTx.blocked) && !state.foodBuyTx && !state.npcFoodTx && !state.auctionTx && typeof safeGuildStorageTick === 'function' && safeGuildStorageTick()) return;
-    if (remoteOpsActive && !state.repairTx && !state.goldTx && (!state.smeltTx || state.smeltTx.blocked) && !state.foodBuyTx && !state.npcFoodTx && !state.auctionTx && typeof safeRemoteActionTick === 'function' && safeRemoteActionTick()) return;
+    if (remoteOpsActive && !state.repairTx && !state.goldTx && (!state.smeltTx || state.smeltTx.blocked) && !state.foodBuyTx && !state.npcFoodTx && !state.auctionTx) { if (typeof safeRemoteActionTick === 'function') safeRemoteActionTick(); return; }
     if (!state.running) return;
     if (typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) return;
     if (Array.isArray(state.remoteScanQueue) && state.remoteScanQueue.length) return;
