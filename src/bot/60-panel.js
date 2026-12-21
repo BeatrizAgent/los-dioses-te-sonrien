@@ -1050,6 +1050,8 @@
               state.forgeNextAt = 0;
               if (state.smeltTx?.blocked && !state.smeltTx.dragAt && !state.smeltTx.actionAt && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
               if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.'].includes(state.repairTx.problem)) { state.repairTx.blocked = false; state.repairTx.stage = 'restore'; state.repairTx.at = Date.now(); delete state.repairTx.problem; }
+              if (state.remotePackageTx && Date.now() - Number(state.remotePackageTx.at || 0) > 300000) delete state.remotePackageTx;
+              if (state.remoteMercCycleTx && Date.now() - Number(state.remoteMercCycleTx.at || 0) > 300000) delete state.remoteMercCycleTx;
               delete state.remoteScanQueue;
               delete state.remoteScanProgress;
               delete state.remoteScanProblem;
