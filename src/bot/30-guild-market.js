@@ -2290,6 +2290,7 @@
         if(now-tx.actionAt>20000)return fail('Reequipamiento sin confirmar.');return true;
       }
       {const hash=tx.stage==='equip'?tx.newHash:tx.stage==='restore'?tx.item?.hash:null;const ready=repairBagReady(bag,inv,hash?{hash,item:tx.item,allowMissingContainer:tx.stage==='equip'}:null);if(ready===null)return fail('Baúl III sin confirmar.');if(!ready)return true;}
+      if(tx.stage==='restore'&&equipped&&equipped.hash===tx.item?.hash&&repairSame(equipped,tx.item)&&!bagItems().some(x=>x.hash===tx.item.hash)){state.repairTx=null;state.repairNextAt=now+300000;state.message='Pieza original ya equipada; reparación aplazada.';log(state.message,'warn');save();return true;}
       if(equipped||target.querySelector('[data-basis]'))return fail('Ranura original ocupada.');
       if(tx.stage==='restore'){
         const original=bagItems().filter(x=>x.hash===tx.item.hash&&repairSame(x,tx.item));
