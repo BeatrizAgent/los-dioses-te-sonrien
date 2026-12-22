@@ -3315,7 +3315,7 @@
       if(!enter(doll))return true;
       const els=[...document.querySelectorAll('#char .ui-draggable[data-basis]')].filter(visible),active=[...document.querySelectorAll('#task1.active,#task2.active,#task3.active,#task4.active')];
       const gear=els.map(e=>({slot:e.getAttribute('data-container-number'),hash:e.getAttribute('data-hash'),basis:e.getAttribute('data-basis'),name:name(e),w:Number(e.getAttribute('data-measurement-x')),h:Number(e.getAttribute('data-measurement-y'))}));
-      if(active.length!==1||!Number.isInteger(tx.expectedGearCount)||gear.length!==tx.expectedGearCount||gear.some(x=>!/^([2-7]|9|10|11)$/.test(x.slot)||!validItemHash(x.hash)||!x.name||!Number.isInteger(x.w)||!Number.isInteger(x.h)||x.w<1||x.h<1)||new Set(gear.map(x=>x.slot)).size!==gear.length||new Set(gear.map(x=>x.hash)).size!==gear.length)return fail('equipo o rol no identificables, o cantidad distinta a la captura previa.');
+      if(active.length!==1||!Number.isInteger(tx.expectedGearCount)||gear.length!==tx.expectedGearCount||gear.some(x=>!/^([2-7]|9|10|11)$/.test(x.slot)||!validItemHash(x.hash)||!x.name||!Number.isInteger(x.w)||!Number.isInteger(x.h)||x.w<1||x.h<1)||new Set(gear.map(x=>x.slot)).size!==gear.length)return fail('equipo o rol no identificables, o cantidad distinta a la captura previa.');
       tx.role=active[0].id;tx.gear=gear.sort((a,b)=>b.h*b.w-a.h*a.w);tx.index=0;tx.stage='checkCandidate';tx.progressAt=now;save();
       log('Ciclo mercenario ['+String(tx.cmdId).slice(0,40)+']: diario con '+gear.length+' piezas y rol '+tx.role+'.');
       for(const piece of gear)log('Ciclo mercenario ['+String(tx.cmdId).slice(0,40)+']: ranura '+piece.slot+', identificador '+piece.hash+', '+piece.name+'.');
