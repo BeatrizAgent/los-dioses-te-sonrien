@@ -2122,7 +2122,7 @@
       if (!dragFood(choice.el,{getBoundingClientRect:()=>freeRect})) repairBlock('No se pudo iniciar el traslado al baúl III.'); return true;
     }
     const fail=(message)=>{repairBlock(message);return true;};
-    if (!Number.isFinite(tx.at)||now-tx.at>180000) return fail('Tiempo agotado con pieza pendiente.');
+    if (!Number.isFinite(tx.at)||now-tx.at>180000) return tx.stage==='workbench' ? repairRestore('Tiempo agotado antes de presentar pieza; restaurando.') : fail('Tiempo agotado con pieza pendiente.');
     const bag=document.querySelector('#inventory_nav a[data-bag-number="514"]'),inv=document.querySelector('#inv');
     const bagItems=()=>inv?[...inv.querySelectorAll('[data-tooltip][data-basis]')].map(repairItem).filter(Boolean):[];
     if (mod==='overview' && ['unequip','equip','verifyEquip','restore','verifyRestore'].includes(tx.stage)) {
