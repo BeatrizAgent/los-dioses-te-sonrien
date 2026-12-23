@@ -176,3 +176,24 @@ test('save selecciona hueco tras recarga antes de confirmar recogida',()=>{
   assert.equal(c.smeltingTick(),true);assert.equal(activeSlot,3);assert.equal(state.smeltTx.stage,'save');
   assert.equal(c.smeltingTick(),true);assert.equal(state.smeltTx.stage,'forge');
 });
+
+test('recupera automáticamente atascos transitorios previos a cualquier pago o traslado',()=>{
+  const now=Date.now();
+  const tx={stage:'packages',blocked:true,blockedAt:now-65000,at:now-65000,problem:'Paquetes o baúl II no disponibles.'};
+  const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===0&&['tabActive','forge_closed'].includes(s)}}));
+  const {c,state}=setup(tx,{mod:'forge',sub:'smeltery',document:{querySelectorAll:s=>s==='#forge_nav > div'?slots:[],querySelector:()=>null}});
+  assert.equal(c.smeltingTick(),true);
+  assert.equal(state.smeltTx.stage,'packages');
+  assert.equal(state.smeltTx.blocked,undefined);
+});
+
+test('bot24h aprovecha equipo verde/azul en baúl II sin exigir prefijo de pergamino',()=>{
+  const generic=item('1',['item-i-blue'],'8','Sandalias Zickezackes de la Consagración');
+  const bag={classList:{contains:()=>true},getAttribute:()=>'true'};
+  const inv={querySelectorAll:()=>[generic]};
+  const doc={querySelectorAll:()=>[],querySelector:s=>s.includes('data-bag-number')?bag:s==='#inv'?inv:s==='#packages'?{}:null};
+  const x=setup({stage:'packages',slot:1,at:Date.now()},{mod:'packages',document:doc,BUILD_CONFIG:{modules:{smelting:true},smeltingPriority:'scrolls',bot24h:true}});
+  assert.equal(x.c.smeltingTick(),true);
+  assert.equal(x.state.smeltTx.stage,'place');
+  assert.equal(x.state.smeltTx.name,'Sandalias Zickezackes de la Consagración');
+});

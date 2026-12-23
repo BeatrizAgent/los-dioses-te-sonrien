@@ -1842,7 +1842,7 @@
       if (tx.stage==='place' && tx.problem==='Coste, saldo o vista previa no verificables.') {
         if (now<(tx.retryAt || (tx.at+120000))) return false;
         tx.blocked=false; tx.recheckPlace=true; tx.recheckCount=(tx.recheckCount||0)+1; tx.at=now; delete tx.problem; save();
-      } else if (tx.problem==='El hueco cambió antes de fundir.' || (readOnlyStage() && tx.problem==='Búsqueda de paquetes sin confirmar.')) {
+      } else if (tx.problem==='El hueco cambió antes de fundir.' || (readOnlyStage() && tx.problem==='Búsqueda de paquetes sin confirmar.') || (!tx.actionAt && ['forge','packages','search','place'].includes(tx.stage) && tx.problem!=='Coste, saldo o vista previa no verificables.' && tx.problem!=='Operación sin confirmar; revisión necesaria.')) {
         if (now-(tx.blockedAt || tx.at)<60000) return false;
         state.smeltTx=null;state.smeltNextAt=0;tx=null;
         state.message='Reanudando fundición tras bloqueo previo.';log(state.message);save();
@@ -1938,10 +1938,12 @@
         }
         if (!displayed || displayed.getAttribute('data-hash')!==tx.hash) {if(now-tx.dragAt>20000) smeltBlock('Arrastre a fundición sin confirmar.');return true;}
         const rent=document.querySelector('#slot-closed [data-rent="2"]'),goldIcon=rent?.querySelector('.icon_gold'),cost=parseGold(rent?.textContent),balance=goldBalance();
+        const smeltReserve = BUILD_CONFIG.bot24h === true ? bot24hConfig().goldReserve : 20000;
         const itemName=document.querySelector('#forge_item_name')?.textContent || '';
-        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<20000||!itemName.includes(tx.name)) {
+        if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<smeltReserve||!itemName.includes(tx.name)) {
           if(now-tx.dragAt>15000) {
-            const reason=!visible(rent)?'botón de oro no visible':!goldIcon?'icono de oro no reconocido':rent.querySelector('.icon_rubies')?'precio premium':!Number.isSafeInteger(cost)||cost<=0?'coste ilegible':!Number.isSafeInteger(balance)?'saldo ilegible':balance-cost<20000?'reserva de oro insuficiente':'nombre de vista previa distinto';
+            const reason=!visible(rent)?'botón de oro no visible':!goldIcon?'icono de oro no reconocido':rent.querySelector('.icon_rubies')?'precio premium':!Number.isSafeInteger(cost)||cost<=0?'coste ilegible':!Number.isSafeInteger(balance)?'saldo ilegible':balance-cost<smeltReserve?'reserva de oro insuficiente':'nombre de vista previa distinto';
+            if (BUILD_CONFIG.bot24h === true && Number.isSafeInteger(balance) && Number.isSafeInteger(cost) && balance - cost < smeltReserve) state.bot24hNeedGold = true;
             tx.retryAt=now+120000; log('Fundición aplazada: '+reason+'.','warn');
             smeltBlock('Coste, saldo o vista previa no verificables.');
           } return true;
@@ -1963,17 +1965,20 @@
       const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [];
       // Antes de buscar paquetes, aprovechar equipo ya presente en baúl II.
       // Aplicar exactamente los mismos filtros de tipo, calidad y prioridad.
-      const bagCandidates=items.map(e=>smeltItem(e,false)).filter(item=>item && (priority==='green-blue' || names.some(name=>item.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(name.toLocaleLowerCase('es')))));
+      const allBagItems=items.map(e=>smeltItem(e,false)).filter(Boolean);
+      const prioBagItems=allBagItems.filter(item=>priority==='green-blue' || names.some(name=>item.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(name.toLocaleLowerCase('es'))));
+      const bagCandidates=prioBagItems.length ? prioBagItems : (BUILD_CONFIG.bot24h === true ? allBagItems : []);
       const bagCandidate=bagCandidates.find(item=>items.filter(e=>e.getAttribute('data-hash')===item.hash).length===1);
       if (bagCandidate) {
         Object.assign(tx,{stage:'place',hash:bagCandidate.hash,name:bagCandidate.name,basis:bagCandidate.basis,quality:bagCandidate.quality,at:now});save();return true;
       }
       const greenBlueSteps=[{f:'0',fq:'0'},{f:'0',fq:'1'}];
-      const stepCount=priority==='green-blue' ? greenBlueSteps.length : Math.max(names.length,1);
-      const index=Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0;
-      const query=priority==='green-blue' ? '' : (names[index] || '');
-      const targetF=priority==='green-blue' ? greenBlueSteps[index].f : '0';
-      const targetFq=priority==='green-blue' ? greenBlueSteps[index].fq : '-1';
+      const useGreenBlueFallback = tx.fallbackGreenBlue === true && BUILD_CONFIG.bot24h === true;
+      const stepCount=(priority==='green-blue' || useGreenBlueFallback) ? greenBlueSteps.length : Math.max(names.length,1);
+      const index=useGreenBlueFallback ? (tx.fallbackStep || 0) % greenBlueSteps.length : (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0);
+      const query=(priority==='green-blue' || useGreenBlueFallback) ? '' : (names[index] || '');
+      const targetF=(priority==='green-blue' || useGreenBlueFallback) ? greenBlueSteps[index].f : '0';
+      const targetFq=(priority==='green-blue' || useGreenBlueFallback) ? greenBlueSteps[index].fq : '-1';
       if (tx.stage==='packages') {
         const form=document.querySelector('#pf'), input=form?.querySelector('input[name="qry"]'),filter=form?.querySelector('select[name="f"]'),quality=form?.querySelector('select[name="fq"]'),submit=form?.querySelector('input[type="submit"],button[type="submit"]'); let u;
         try {u=new URL(form?.getAttribute('action'),location.href);} catch {}
@@ -1987,12 +1992,16 @@
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
       const listedPackages=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')];
       if (listedPackages.length && !listedPackages.some(e=>e.hasAttribute('data-gca-flag_double-click-event')) && now-tx.at<8000) return true;
-      const candidates=listedPackages.map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
+      const candidates=listedPackages.map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||tx.fallbackGreenBlue===true||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
       const hasSpace=goldSpace({inv,items},{width:1,height:1});
       const candidate=hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null;
       if (!candidate) {
-        state.smeltPrefixIndex=index+1;
+        if (!useGreenBlueFallback) state.smeltPrefixIndex=index+1;
+        else tx.fallbackStep=(tx.fallbackStep||0)+1;
         if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
+        if (useGreenBlueFallback && hasSpace && (tx.fallbackStep||0)<greenBlueSteps.length) { tx.stage='packages'; tx.at=now; save(); return true; }
+        if (BUILD_CONFIG.bot24h===true && priority!=='green-blue' && !useGreenBlueFallback && hasSpace && (tx.triedSteps||0)+1<Math.min(stepCount,5)) { tx.triedSteps=(tx.triedSteps||0)+1; tx.stage='packages'; tx.at=now; save(); return true; }
+        if (BUILD_CONFIG.bot24h===true && priority!=='green-blue' && !tx.fallbackGreenBlue && hasSpace) { tx.fallbackGreenBlue=true; tx.fallbackStep=0; tx.stage='packages'; tx.at=now; save(); return true; }
         smeltDone('Sin equipo apto o sin espacio; continúo la rutina.');return true;
       }
       Object.assign(tx,{stage:'transfer',hash:candidate.hash,name:candidate.name,basis:candidate.basis,quality:candidate.quality,actionAt:now,at:now});save();candidate.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return true;
