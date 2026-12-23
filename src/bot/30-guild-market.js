@@ -1973,12 +1973,12 @@
         Object.assign(tx,{stage:'place',hash:bagCandidate.hash,name:bagCandidate.name,basis:bagCandidate.basis,quality:bagCandidate.quality,at:now});save();return true;
       }
       const greenBlueSteps=[{f:'0',fq:'0'},{f:'0',fq:'1'}];
-      const useGreenBlueFallback = tx.fallbackGreenBlue === true && BUILD_CONFIG.bot24h === true;
-      const stepCount=(priority==='green-blue' || useGreenBlueFallback) ? greenBlueSteps.length : Math.max(names.length,1);
-      const index=useGreenBlueFallback ? (tx.fallbackStep || 0) % greenBlueSteps.length : (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0);
-      const query=(priority==='green-blue' || useGreenBlueFallback) ? '' : (names[index] || '');
-      const targetF=(priority==='green-blue' || useGreenBlueFallback) ? greenBlueSteps[index].f : '0';
-      const targetFq=(priority==='green-blue' || useGreenBlueFallback) ? greenBlueSteps[index].fq : '-1';
+      const fast24h = BUILD_CONFIG.bot24h === true && priority !== 'green-blue';
+      const stepCount=(priority==='green-blue' || fast24h) ? greenBlueSteps.length : Math.max(names.length,1);
+      const index=fast24h ? (tx.fallbackStep || 0) % greenBlueSteps.length : (priority==='green-blue' ? (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0) : (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0));
+      const query=(priority==='green-blue' || fast24h) ? '' : (names[index] || '');
+      const targetF=(priority==='green-blue' || fast24h) ? greenBlueSteps[index].f : '0';
+      const targetFq=(priority==='green-blue' || fast24h) ? greenBlueSteps[index].fq : '-1';
       if (tx.stage==='packages') {
         const form=document.querySelector('#pf'), input=form?.querySelector('input[name="qry"]'),filter=form?.querySelector('select[name="f"]'),quality=form?.querySelector('select[name="fq"]'),submit=form?.querySelector('input[type="submit"],button[type="submit"]'); let u;
         try {u=new URL(form?.getAttribute('action'),location.href);} catch {}
@@ -1992,17 +1992,19 @@
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
       const listedPackages=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')];
       if (listedPackages.length && !listedPackages.some(e=>e.hasAttribute('data-gca-flag_double-click-event')) && now-tx.at<8000) return true;
-      const candidates=listedPackages.map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||tx.fallbackGreenBlue===true||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
+      const candidates=listedPackages.map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||fast24h||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
       const hasSpace=goldSpace({inv,items},{width:1,height:1});
-      const candidate=hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null;
+      const prioCandidate=hasSpace && fast24h && names.length ? candidates.find(x=>names.some(n=>x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(n.toLocaleLowerCase('es'))) && goldSpace({inv,items},x)) : null;
+      const candidate=prioCandidate || (hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null);
       if (!candidate) {
-        if (!useGreenBlueFallback) state.smeltPrefixIndex=index+1;
-        else tx.fallbackStep=(tx.fallbackStep||0)+1;
-        if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
-        if (useGreenBlueFallback && hasSpace && (tx.fallbackStep||0)<greenBlueSteps.length) { tx.stage='packages'; tx.at=now; save(); return true; }
-        if (BUILD_CONFIG.bot24h===true && priority!=='green-blue' && !useGreenBlueFallback && hasSpace && (tx.triedSteps||0)+1<Math.min(stepCount,5)) { tx.triedSteps=(tx.triedSteps||0)+1; tx.stage='packages'; tx.at=now; save(); return true; }
-        if (BUILD_CONFIG.bot24h===true && priority!=='green-blue' && !tx.fallbackGreenBlue && hasSpace) { tx.fallbackGreenBlue=true; tx.fallbackStep=0; tx.stage='packages'; tx.at=now; save(); return true; }
-        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.');return true;
+        if (fast24h) {
+          tx.fallbackStep=(tx.fallbackStep||0)+1;
+          if (hasSpace && tx.fallbackStep<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
+        } else {
+          state.smeltPrefixIndex=index+1;
+          if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
+        }
+        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.', fast24h ? 30000 : 120000);return true;
       }
       Object.assign(tx,{stage:'transfer',hash:candidate.hash,name:candidate.name,basis:candidate.basis,quality:candidate.quality,actionAt:now,at:now});save();candidate.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return true;
     }
@@ -2533,6 +2535,7 @@
       if (goldDropped || (accepted && ownWin)) {
         clock.bidIds = clock.bidIds || {};
         clock.bidIds[tx.id] = true;
+        if (is24h) state.smeltNextAt = 0;
         if (tx.category === 7) clock.usableBidsThisCycle = (clock.usableBidsThisCycle || 0) + 1;
         log('Puja confirmada (' + (tx.category === 7 ? 'utilizable ' + clock.usableBidsThisCycle + '/' + cfg.usableLimit : (tx.mode === '3' ? 'mercenarios' : 'gladiadores')) + '): ' + tx.name + ' por ' + tx.amount + ' oro.', 'success');
         state.auctionTx = null; save(); return true;
