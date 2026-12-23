@@ -886,7 +886,7 @@
             server: host.split('.')[0],
             identityVisible: remoteIdentityVisible(),
             botState,
-            botVersion: '0.12.113',
+            botVersion: '0.12.275',
             activeModules,
             expId,
             expLabel,
@@ -1048,8 +1048,17 @@
               state.pveNavLockUntil = 0;
               state.dungeonCombatUnknown = false;
               state.forgeNextAt = 0;
-              if (state.smeltTx?.blocked && !state.smeltTx.dragAt && !state.smeltTx.actionAt && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
-              if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.', 'Tiempo agotado con pieza pendiente.'].includes(state.repairTx.problem)) { const p = state.repairTx.problem; state.repairTx.blocked = false; if (p !== 'Tiempo agotado con pieza pendiente.' || state.repairTx.stage !== 'workbench') state.repairTx.stage = 'restore'; state.repairTx.at = Date.now(); state.repairTx.actionAt = Date.now(); delete state.repairTx.problem; }
+              if (state.smeltTx?.blocked && !state.smeltTx.actionAt && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
+              if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.', 'Tiempo agotado con pieza pendiente.'].includes(state.repairTx.problem)) {
+                const p = state.repairTx.problem, st = state.repairTx.stage;
+                state.repairTx.blocked = false;
+                if (p !== 'Tiempo agotado con pieza pendiente.') state.repairTx.stage = 'restore';
+                else if (['crafting', 'package', 'awaitPackage'].includes(st)) state.repairTx.stage = 'crafting';
+                else if (['search', 'find', 'collect'].includes(st)) state.repairTx.stage = 'search';
+                else if (['equip', 'verifyEquip'].includes(st)) state.repairTx.stage = state.repairTx.newHash ? 'equip' : 'search';
+                else if (st !== 'workbench') state.repairTx.stage = 'restore';
+                state.repairTx.at = Date.now(); state.repairTx.actionAt = Date.now(); delete state.repairTx.problem;
+              }
               if (state.remotePackageTx && Date.now() - Number(state.remotePackageTx.at || 0) > 300000) delete state.remotePackageTx;
               if (state.remoteMercCycleTx && Date.now() - Number(state.remoteMercCycleTx.at || 0) > 300000) delete state.remoteMercCycleTx;
               delete state.remoteScanQueue;

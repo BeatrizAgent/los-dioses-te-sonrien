@@ -240,6 +240,7 @@
     if (!onCraftForge) {
       if (tx.stage==='readyForge' && now-(state.lastNavigationAt||0)<1200) return true;
       if (tx.stage==='readyForge' && smeltNav('#mainnav a[href*="mod=forge"][href*="submod=forge"],#mainmenu a[href*="mod=forge"][href*="submod=forge"]','forge','forge','Abriendo herrería para fabricar.')) return true;
+      if (tx.stage==='readyForge' && smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]','map','city','Abriendo ciudad para fabricar.')) return true;
       return block('Herrería o etapa pendiente fuera de la página esperada.');
     }
     const slots=[...document.querySelectorAll('#forge_nav > div')];
@@ -1840,7 +1841,7 @@
       // Volver a comprobar el mismo objeto; nunca reiniciar un pago incierto.
       if (tx.stage==='place' && tx.problem==='Coste, saldo o vista previa no verificables.') {
         if (now<(tx.retryAt || (tx.at+120000))) return false;
-        tx.blocked=false; tx.recheckPlace=true; tx.at=now; delete tx.problem; save();
+        tx.blocked=false; tx.recheckPlace=true; tx.recheckCount=(tx.recheckCount||0)+1; tx.at=now; delete tx.problem; save();
       } else if (tx.problem==='El hueco cambió antes de fundir.' || (readOnlyStage() && tx.problem==='Búsqueda de paquetes sin confirmar.')) {
         if (now-(tx.blockedAt || tx.at)<60000) return false;
         state.smeltTx=null;state.smeltNextAt=0;tx=null;
@@ -1914,6 +1915,10 @@
         if (tx.recheckPlace) {
           const safe=smeltItem(item,false);
           if (!visible(target) || !safe || safe.name!==tx.name || safe.basis!==tx.basis || safe.quality!==tx.quality || (displayed && displayed.getAttribute('data-hash')!==tx.hash) || (!displayed && target.querySelector('[data-basis]'))) {
+            if (!tx.actionAt && (tx.recheckCount||0)>=2) {
+              smeltDone('Fundición aplazada: ' + (!safe ? 'pieza ya no está en baúl II.' : 'coste, saldo o vista previa no verificables.'), 120000);
+              return false;
+            }
             tx.retryAt=now+120000; delete tx.recheckPlace;
             smeltBlock('Coste, saldo o vista previa no verificables.');return false;
           }
@@ -2212,7 +2217,7 @@
       if(tx.stage==='crafting') {
         if(active!==tx.slotIndex){slots[tx.slotIndex]?.click();return true;}
         if(slots[active].classList.contains('forge_finished-succeeded')){tx.stage='package';tx.at=now;save();return true;}
-        if(slots[active].classList.contains('forge_crafting')) { if(now-tx.actionAt>10000 && now-(tx.refreshedAt||0)>15000){const link=document.querySelector('#mainnav a[href*="submod=workbench"]');if(navigation(link,'Comprobando reparación.')){tx.refreshedAt=now;tx.at=now;save();}} return true; }
+        if(slots[active].classList.contains('forge_crafting')) { if(now-tx.actionAt>10000 && now-(tx.refreshedAt||0)>15000){const link=document.querySelector('#mainmenu a[href*="submod=workbench"],#mainnav a[href*="submod=workbench"]');if(navigation(link,'Comprobando reparación.')){tx.refreshedAt=now;tx.at=now;save();}} return true; }
         if(now-tx.actionAt>20000)return fail('Inicio de reparación sin confirmar.');return true;
       }
       if(tx.stage==='package') {
@@ -2246,7 +2251,7 @@
       if(!tx.packageFilter){tx.stage='search';tx.at=now;save();return true;}
       if(params.get('f')!==tx.packageFilter.type||params.get('fq')!=='-1'||params.get('qry')!==tx.packageFilter.query||params.getAll('page').length>1){if(tx.searchRequestedAt && now-tx.searchRequestedAt<15000)return true;return fail('Filtro o página de paquetes ambiguos.');}
       if(tx.searchRequestedAt){delete tx.searchRequestedAt;save();}
-      if(!tx.loadedAt){tx.loadedAt=now;save();return true;} if(now-tx.loadedAt<5000)return true;
+      if(!tx.loadedAt){tx.loadedAt=now;tx.at=now;save();return true;} if(now-tx.loadedAt<5000)return true;
       const page=Number(params.get('page')||'1'),scan=tx.scan,listed=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')].filter(visible);
       if(!scan||!Number.isSafeInteger(page)||page<1||page>100)return fail('Paginación de paquetes no verificable.');
       const matches=listed.map(repairItem).filter(x=>x&&(tx.cancelled?x.refinementValue===tx.item.refinementValue&&x.refinementMax===tx.item.refinementMax:x.refinement===100)&&repairSame(x,tx.item)&&/^Banco de trabajo\b/i.test((x.el.closest('.packageItem')?.textContent||'').trim()));

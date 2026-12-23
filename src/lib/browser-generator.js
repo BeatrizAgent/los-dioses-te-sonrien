@@ -3,7 +3,7 @@ import catalog from '../data/catalog.json';
 import { fragments } from './userscript-fragments.js';
 import { buildUserscript, DEFAULT_CONFIG, eligibleDungeons, eligibleExpeditions, normalizeBuildConfig } from './build-config.mjs';
 
-const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
+const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
 let currentObjectUrl = '';
 
 function option(select, value, label) {
@@ -210,6 +210,8 @@ export function initializeGenerator() {
   document.querySelector('#remote-control').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   dungeonLossLimit.addEventListener('input', () => { result.hidden = true; error.hidden = true; });
   document.querySelector('#smelting-priority').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#smelt-first')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#pvp-blacklist-only')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   expeditionToggle.addEventListener('change', updateModuleControls);
   dungeonToggle.addEventListener('change', updateModuleControls);
   form.querySelector('input[name=smelting]').addEventListener('change', updateModuleControls);
@@ -232,7 +234,7 @@ export function initializeGenerator() {
     event.preventDefault();
     error.hidden = true;
     try {
-      const pvp = {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked};
+      const pvp = {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked,blacklistOnly:document.querySelector('#pvp-blacklist-only')?.checked === true};
       const modules = Object.fromEntries(moduleKeys.map(key => [key, key==='arenaCircus' ? pvp.arena || pvp.turma : form.querySelector(`input[name="${key}"]`).checked]));
       const input = {
         tabernaSync: document.querySelector('#taberna-sync').checked,
@@ -248,6 +250,7 @@ export function initializeGenerator() {
         dungeonId: dungeonSelect.value,
         dungeonLossLimit: dungeonLossLimit.value,
         smeltingPriority: document.querySelector('#smelting-priority').value,
+        smeltFirst: document.querySelector('#smelt-first')?.checked === true,
         auction: modules.auction ? {
           antoniusLucius: document.querySelector('#auction-antonius')?.checked !== false,
           gaiusMarcellus: document.querySelector('#auction-gaius')?.checked === true,

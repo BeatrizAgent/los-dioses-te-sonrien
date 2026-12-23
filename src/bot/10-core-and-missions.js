@@ -168,7 +168,7 @@
   }
   const rivalIndex=makeRivalIndex();
   function act(el, fingerprint) {
-    state.pending = fingerprint; state.message = 'Esperando confirmación del juego…'; log(({accept:'Aceptando misión',restart:'Reiniciando misión',claim:'Cobrando misión',reroll:'Solicitando misiones nuevas'})[fingerprint.kind] + (fingerprint.title ? ': ' + fingerprint.title : ''), 'action'); save(); el.click();
+    state.pending = { ...fingerprint, at: Date.now() }; state.message = 'Esperando confirmación del juego…'; log(({accept:'Aceptando misión',restart:'Reiniciando misión',claim:'Cobrando misión',reroll:'Solicitando misiones nuevas'})[fingerprint.kind] + (fingerprint.title ? ': ' + fingerprint.title : ''), 'action'); save(); el.click();
   }
   function questTick() {
     if (!ownerActive || !state.running || mod !== 'quests') return;
@@ -189,6 +189,7 @@
         (p.kind === 'claim' && same?.querySelector('.quest_slot_button_finish')) ||
         (p.kind === 'reroll' && p.signature === slots.map(s => s.querySelector('.quest_slot_title')?.textContent.trim()).join('|'));
       if (uncertain) {
+        if (Number.isFinite(p.at) && Date.now() - p.at < 5000) return;
         if (p.kind === 'claim') state.statsEvents.push({kind:'claim',at:Date.now(),gold:null});
         state.pending=null; state.questRetryAt=Date.now()+60000;
         state.message='Misión sin confirmar; reanudo la cola y revisaré más tarde.'; log(state.message,'warn'); save(); return;
@@ -209,7 +210,7 @@
     }
     for (const slot of slots.filter(s => s.classList.contains('contentboard_slot_inactive') && relevant(s))) {
       const button = slot.querySelector('a.quest_slot_button_accept');
-      if (safeLink(button, 'startQuest')) return act(button, {kind:'accept', title:slot.querySelector('.quest_slot_title').textContent.trim()});
+      if (safeLink(button, 'startQuest')) return act(button, {kind:'accept', title:slot.querySelector('.quest_slot_title')?.textContent?.trim() || ''});
     }
     const count = document.querySelector('#content')?.textContent.match(/Misiones aceptadas:\s*(\d+)\s*\/\s*(\d+)/i);
     if (!count || Number(count[1]) >= Number(count[2])) { state.message = 'Esperando: misiones completas o plazas ocupadas.'; save(); return renderStatus(); }

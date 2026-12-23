@@ -103,6 +103,7 @@
     // Nivel 1: limpiar bloqueos transitorios caducados sin recargar la página si es posible.
     let clearedLock = false;
     if (state.pveEntryAt && now - state.pveEntryAt >= 20000) { delete state.pveEntryAt; clearedLock = true; }
+    if (state.pending && (mod !== 'quests' || now - (state.pending.at || 0) >= 25000)) { state.pending = null; clearedLock = true; }
     if (state.pendingLoot && now - (state.pendingLoot.at || 0) >= 25000) { state.pendingLoot = null; clearedLock = true; }
     if (state.packageFoodTrip && !state.pendingPackageFood && now - (state.packageWaitAt || state.packageCollectAt || 0) >= 45000) { state.packageFoodTrip = false; delete state.packageWaitAt; clearedLock = true; }
     if (clearedLock) {
@@ -372,6 +373,7 @@
       if (smeltTurn && safeSmeltingTick()) {delete state.smeltWaitingSince;save();return;}
     } else if (!BUILD_CONFIG.modules.smelting && state.smeltWaitingSince) {delete state.smeltWaitingSince;save();}
     if ((!combatReadyNow || mod === 'auction') && BUILD_CONFIG.modules.auction && auctionTick(true)) return;
+    if (state.pending && mod !== 'quests' && (!Number.isFinite(state.pending.at) || Date.now() - state.pending.at >= 15000)) { state.pending = null; save(); }
     if (mod === 'quests' && BUILD_CONFIG.modules.missions && (state.pending || Date.now() - (state.lastQuestVisit || 0) >= 30000)) {
       questTick();
       if (!state.running) return;
