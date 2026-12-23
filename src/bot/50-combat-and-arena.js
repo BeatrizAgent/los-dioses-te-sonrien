@@ -221,8 +221,9 @@
     // No ejecutar otras tareas mientras la ubicación del equipo siga pendiente.
     if (state.repairTx) { safeRepairTick(); return; }
     if (BUILD_CONFIG.bot24h === true) {
-      if (typeof bot24hTick === 'function') bot24hTick();
-      return;
+      if (typeof bot24hTick === 'function' && bot24hTick()) return;
+      const hasFallbackFarm = BUILD_CONFIG.modules.expedition || BUILD_CONFIG.modules.dungeon || BUILD_CONFIG.modules.arenaCircus || BUILD_CONFIG.modules.missions || BUILD_CONFIG.modules.healing;
+      if (!hasFallbackFarm) return;
     }
     const standbyPending=['pending','pendingFight','pendingPve','pendingHeal','pendingPackageFood','pendingLoot','foodSaleTx','foodBuyTx','npcFoodTx','goldTx','auctionTx','smeltTx','packageCollectTrip','packageFoodTrip'].some(key=>!!state[key]);
     if (remoteStandby && !standbyPending) {

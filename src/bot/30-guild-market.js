@@ -2876,7 +2876,7 @@
           cand.el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
           return true;
         }
-        state.bot24hGoldRetryAt = now + 120000;
+        state.bot24hGoldRetryAt = now + 600000;
       }
     }
     if (cfg24.sellScrolls && now >= (state.bot24hScrollRetryAt || 0)) {
@@ -2901,10 +2901,10 @@
           }
         }
       }
-      state.bot24hScrollRetryAt = now + 120000;
+      state.bot24hScrollRetryAt = now + 600000;
     }
     state.bot24hNeedGold = false;
-    state.bot24hFinanceRetryAt = now + 120000;
+    state.bot24hFinanceRetryAt = now + 600000;
     save();
     return false;
   }
@@ -2913,9 +2913,9 @@
     if ((state.bot24hGoldClaim || state.bot24hScrollTx) && bot24hFinanceTick()) return true;
     if (state.auctionTx && auctionTick(true)) return true;
     if (state.smeltTx && safeSmeltingTick()) return true;
-    if (bot24hFinanceTick()) return true;
     if (Date.now() >= (state.smeltNextAt || 0) && safeSmeltingTick()) return true;
     if (auctionTick(false)) return true;
+    if (bot24hFinanceTick()) return true;
     return false;
   }
 
