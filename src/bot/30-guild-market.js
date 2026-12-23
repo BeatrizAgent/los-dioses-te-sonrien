@@ -2521,7 +2521,7 @@
     const tx = state.auctionTx;
     if (tx) {
       if (mod !== 'auction') {
-        if (now - tx.at > 15000) { const clock=auctionClockFor(tx.mode);clock.bidIds=clock.bidIds || {};clock.bidIds[tx.id]=true;log('Puja de subasta sin confirmar (' + tx.name + '); no se repetirá.', 'warn'); state.auctionTx = null; save(); return false; }
+        if (now - tx.at > 15000) { const clock=auctionClockFor(tx.mode);clock.unconfirmedBidIds=clock.unconfirmedBidIds || {};clock.unconfirmedBidIds[tx.id]=true;log('Puja de subasta sin confirmar (' + tx.name + '); no se repetirá.', 'warn'); state.auctionTx = null; save(); return false; }
         return false;
       }
       const clock = updateAuctionClock(tx.mode, now);
@@ -2539,8 +2539,8 @@
       }
       if (now - tx.at > 15000) {
         log('Puja sin confirmar (' + tx.name + '); no se repetirá.', 'warn');
-        clock.bidIds = clock.bidIds || {};
-        clock.bidIds[tx.id] = true;
+        clock.unconfirmedBidIds = clock.unconfirmedBidIds || {};
+        clock.unconfirmedBidIds[tx.id] = true;
         state.auctionTx = null; save(); return false;
       }
       return true;
@@ -2631,9 +2631,12 @@
       const text = (form.textContent || '').replace(/\s+/g, ' ');
       const lowerText = text.toLowerCase();
       const isPremium = Boolean(bidBtn && /rub[ií]|diamant|premium/i.test(bidBtn.outerHTML + ' ' + text));
-      const isOwnBid = Boolean(clock.bidIds?.[id] || /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text));
+      const ownBidText = /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text);
       const isPlayerItem = Boolean(form.querySelector('a[href*="mod=player"]'));
       const isTeamBid = AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b));
+      const wasOurBid = Boolean(clock.bidIds?.[id]);
+      if (wasOurBid && !ownBidText && !isTeamBid && !is24h && clock.bidIds) delete clock.bidIds[id];
+      const isOwnBid = Boolean(ownBidText || (is24h && wasOurBid));
       const hasExistingBid = Boolean(is24h && !/no hay pujas existentes/i.test(text) && /\bya hay pujas existentes\b|\bpuja existente\b/i.test(text));
       const canClickBid = Boolean(id && bidBtn && visible(bidBtn) && !bidBtn.disabled && Number.isSafeInteger(amount) && amount > 0);
       if (step.category === 0 && /\b(?:antonius|lucius|gaius|cayo|marcellus|marcelo|ichorus)\b/i.test(rawName)) {
@@ -2643,12 +2646,12 @@
       }
       if (!canClickBid) continue;
       if ((state.auctionTeamReservations?.[step.mode + ':' + id] || 0) > now) continue;
-      if (clock.bidIds?.[id]) continue;
+      if (clock.unconfirmedBidIds?.[id]) continue;
       if (isPremium) continue;
       if (isOwnBid) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
-      if (isPlayerItem) continue;
       if (isTeamBid) continue;
-      if (hasExistingBid) continue;
+      if (is24h && (isPlayerItem || hasExistingBid)) continue;
+      if (!is24h && step.category !== 0 && isPlayerItem && !wasOurBid) continue;
       const name = auctionItemName(form, item);
       if (step.cheapest === true && is24h) {
         const basis = item?.getAttribute('data-basis') || '';

@@ -211,4 +211,7 @@ test('bot24h funciona sin telemetría, sobrevive al enlace web y omite pujas exi
   const astro = await readFile(new URL('../src/pages/index.astro', import.meta.url), 'utf8');
   assert.match(astro, /id="bot24h-mode"/);
   assert.match(astro, /id="bot24h-fields"/);
+  assert.match(market, /unconfirmedBidIds/);
+  assert.match(market, /if \(wasOurBid && !ownBidText && !isTeamBid && !is24h && clock\.bidIds\) delete clock\.bidIds\[id\]/);
+  assert.match(market, /if \(is24h && \(isPlayerItem \|\| hasExistingBid\)\) continue;/);
 });
