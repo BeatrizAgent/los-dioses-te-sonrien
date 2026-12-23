@@ -886,7 +886,7 @@
             server: host.split('.')[0],
             identityVisible: remoteIdentityVisible(),
             botState,
-            botVersion: '0.12.275',
+            botVersion: '0.12.276',
             activeModules,
             expId,
             expLabel,
