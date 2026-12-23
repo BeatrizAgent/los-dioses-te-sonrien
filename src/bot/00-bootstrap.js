@@ -18,7 +18,8 @@
   const initialParams = new URLSearchParams(location.search);
   // The server can retain a mercenary selection even when the URL has no doll.
   const activeDoll = document.querySelector('.charmercsel.active .charmercpic');
-  const mainDollSelected = activeDoll ? activeDoll.classList.contains('doll1') : initialParams.has('doll') && ['0','1'].includes(initialParams.get('doll'));
+  const hasMercSelector = Boolean(document.querySelector('.charmercsel'));
+  const mainDollSelected = activeDoll ? activeDoll.classList.contains('doll1') : initialParams.has('doll') ? ['0','1'].includes(initialParams.get('doll')) : !hasMercSelector;
   if (initialParams.get('mod') === 'overview' && mainDollSelected) {
     if (character?.textContent.trim() && character.getClientRects().length) {
       accountName = character.textContent.trim();
