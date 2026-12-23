@@ -189,7 +189,10 @@ export function initializeGenerator() {
     const auctionFields = document.querySelector('#auction-fields');
     if (auctionFields) auctionFields.hidden = bot24hOn || !form.querySelector('input[name=auction]').checked;
     const bot24hFields = document.querySelector('#bot24h-fields');
-    if (bot24hFields) bot24hFields.hidden = !bot24hOn;
+    if (bot24hFields) {
+      bot24hFields.hidden = !bot24hOn;
+      for (const control of bot24hFields.querySelectorAll('input')) control.disabled = !bot24hOn;
+    }
     document.querySelector('#expedition-fields').classList.toggle('inactive', !expOn);
     document.querySelector('#dungeon-fields').classList.toggle('inactive', !dungeonOn);
     document.querySelector('#expedition-status').textContent = expOn ? 'ACTIVA' : 'APAGADA';
