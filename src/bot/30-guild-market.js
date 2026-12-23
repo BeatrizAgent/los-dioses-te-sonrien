@@ -2625,6 +2625,7 @@
       const isOwnBid = Boolean(clock.bidIds?.[id] || /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text));
       const isPlayerItem = Boolean(form.querySelector('a[href*="mod=player"]'));
       const isTeamBid = AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b));
+      const hasExistingBid = Boolean(is24h && !/no hay pujas existentes/i.test(text) && /\bya hay pujas existentes\b|\bpuja existente\b/i.test(text));
       const canClickBid = Boolean(id && bidBtn && visible(bidBtn) && !bidBtn.disabled && Number.isSafeInteger(amount) && amount > 0);
       if (step.category === 0 && /\b(?:antonius|lucius|gaius|cayo|marcellus|marcelo|ichorus)\b/i.test(rawName)) {
         const hasGold = Number.isSafeInteger(gold) && Number.isSafeInteger(amount) && (gold - amount >= cfg.goldReserve);
@@ -2638,6 +2639,7 @@
       if (isOwnBid) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
       if (isPlayerItem) continue;
       if (isTeamBid) continue;
+      if (hasExistingBid) continue;
       const name = auctionItemName(form, item);
       if (step.cheapest === true && is24h) {
         const basis = item?.getAttribute('data-basis') || '';

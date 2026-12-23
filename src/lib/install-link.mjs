@@ -22,6 +22,16 @@ export function configToSearch(input) {
     if (input.auction.goldReserve != null) params.set('auctionReserve', String(input.auction.goldReserve));
     if (input.auction.packageFoodLimit != null) params.set('auctionFoodCap', String(input.auction.packageFoodLimit));
   }
+  if (input.bot24h === true) {
+    params.set('bot24h', '1');
+    if (input.bot24hConfig) {
+      if (input.bot24hConfig.minBid != null) params.set('b24Min', String(input.bot24hConfig.minBid));
+      if (input.bot24hConfig.maxBid != null) params.set('b24Max', String(input.bot24hConfig.maxBid));
+      if (input.bot24hConfig.goldReserve != null) params.set('b24Res', String(input.bot24hConfig.goldReserve));
+      if (input.bot24hConfig.sellScrolls === false) params.set('b24Sell', '0');
+      if (input.bot24hConfig.claimGold === false) params.set('b24Claim', '0');
+    }
+  }
   return params;
 }
 
@@ -36,8 +46,17 @@ export function searchToConfig(params) {
   if (params.has('remoteControl') && params.get('remoteControl') !== '1') throw new TypeError('Selección de control remoto no válida.');
   if (params.has('blacklist') && params.get('blacklist') !== '1') throw new TypeError('Selección de lista negra no válida.');
   if (params.has('smeltFirst') && params.get('smeltFirst') !== '1') throw new TypeError('Selección de prioridad de fundición no válida.');
+  if (params.has('bot24h') && params.get('bot24h') !== '1') throw new TypeError('Selección de modo farmeador de pergaminos no válida.');
+  const bot24h = params.get('bot24h') === '1';
   const auctionKeys = params.has('auction') ? params.get('auction').split(',').filter(Boolean) : ['antonius','food'];
   if (params.has('auction') && (!auctionKeys.length || !keys.includes('auction') || auctionKeys.some(k => !['antonius','gaius','food'].includes(k)))) throw new TypeError('Selección de subasta no válida.');
   const auction = keys.includes('auction') ? { antoniusLucius: auctionKeys.includes('antonius'), gaiusMarcellus: auctionKeys.includes('gaius'), usableFood: auctionKeys.includes('food'), goldReserve: params.has('auctionReserve') ? Number(params.get('auctionReserve')) : 50000, packageFoodLimit: params.has('auctionFoodCap') ? Number(params.get('auctionFoodCap')) : 20 } : undefined;
-  return { allianceMember: params.get('member') || '', tabernaSync: params.get('taberna') === '1', allianceChat: params.get('allianceChat') === '1', remoteControl: params.get('remoteControl') === '1', marketProfile: params.get('marketProfile') || '', playerLevel: params.get('level'), campaignRegion: params.get('region'), modules: Object.fromEntries(MODULE_KEYS.map(key => [key, keys.includes(key)])), pvp:{arena:pvpKeys.includes('arena'),turma:pvpKeys.includes('turma'),...(params.has('blacklist')?{blacklistOnly:params.get('blacklist')==='1'}:{})}, expeditionAreaId: params.get('area'), expeditionEnemyId: params.get('enemy'), dungeonId: params.get('dungeon'), dungeonLossLimit: params.has('losses') ? params.get('losses') : undefined, smeltingPriority: params.get('smelting') || 'crystal', ...(params.has('smeltFirst')?{smeltFirst:params.get('smeltFirst')==='1'}:{}), auction };
+  const bot24hConfig = bot24h ? {
+    ...(params.has('b24Min') ? { minBid: Number(params.get('b24Min')) } : {}),
+    ...(params.has('b24Max') ? { maxBid: Number(params.get('b24Max')) } : {}),
+    ...(params.has('b24Res') ? { goldReserve: Number(params.get('b24Res')) } : {}),
+    ...(params.has('b24Sell') ? { sellScrolls: params.get('b24Sell') !== '0' } : {}),
+    ...(params.has('b24Claim') ? { claimGold: params.get('b24Claim') !== '0' } : {}),
+  } : undefined;
+  return { allianceMember: params.get('member') || '', tabernaSync: params.get('taberna') === '1', allianceChat: params.get('allianceChat') === '1', remoteControl: params.get('remoteControl') === '1', marketProfile: params.get('marketProfile') || '', playerLevel: params.get('level'), campaignRegion: params.get('region'), modules: Object.fromEntries(MODULE_KEYS.map(key => [key, keys.includes(key)])), pvp:{arena:pvpKeys.includes('arena'),turma:pvpKeys.includes('turma'),...(params.has('blacklist')?{blacklistOnly:params.get('blacklist')==='1'}:{})}, expeditionAreaId: params.get('area'), expeditionEnemyId: params.get('enemy'), dungeonId: params.get('dungeon'), dungeonLossLimit: params.has('losses') ? params.get('losses') : undefined, smeltingPriority: params.get('smelting') || 'crystal', ...(params.has('smeltFirst')?{smeltFirst:params.get('smeltFirst')==='1'}:{}), ...(bot24h ? { bot24h: true, bot24hConfig } : {}), auction };
 }

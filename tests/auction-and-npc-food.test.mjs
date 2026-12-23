@@ -183,3 +183,32 @@ test('la reserva de subasta usa el relay y conserva el aislamiento de cuenta', (
   assert.match(panel,/\/api\/bot\/auction-reserve/);
   assert.match(panel,/botId: remoteCfg\.botId, character: accountName, server: host\.split/);
 });
+test('bot24h funciona sin telemetría, sobrevive al enlace web y omite pujas existentes', async () => {
+  const input = {
+    ...DEFAULT_CONFIG,
+    remoteControl: false,
+    modules: { ...DEFAULT_CONFIG.modules, smelting: true, auction: true },
+    smeltingPriority: 'scrolls',
+    smeltFirst: true,
+    bot24h: true,
+    bot24hConfig: { minBid: 10, maxBid: 4500, goldReserve: 3000, sellScrolls: true, claimGold: false, categories: [8, 4, 5, 2, 3] },
+  };
+  const cfg = normalizeBuildConfig(input, catalog);
+  assert.equal(cfg.bot24h, true);
+  assert.equal(cfg.remoteControl, false);
+  assert.equal(cfg.modules.smelting, true);
+  assert.equal(cfg.modules.auction, true);
+  assert.equal(cfg.smeltFirst, true);
+  assert.deepEqual(cfg.bot24hConfig, { minBid: 10, maxBid: 4500, goldReserve: 3000, sellScrolls: true, claimGold: false, categories: [8, 4, 5, 2, 3] });
+  const qs = configToSearch(input);
+  assert.equal(qs.get('bot24h'), '1');
+  const roundtrip = normalizeBuildConfig(searchToConfig(qs), catalog);
+  assert.equal(roundtrip.bot24h, true);
+  assert.equal(roundtrip.bot24hConfig.maxBid, 4500);
+  assert.equal(roundtrip.bot24hConfig.claimGold, false);
+  const market = fragments[3];
+  assert.match(market, /hasExistingBid/);
+  const astro = await readFile(new URL('../src/pages/index.astro', import.meta.url), 'utf8');
+  assert.match(astro, /id="bot24h-mode"/);
+  assert.match(astro, /id="bot24h-fields"/);
+});

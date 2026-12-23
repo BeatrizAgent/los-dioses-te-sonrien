@@ -179,14 +179,17 @@ export function initializeGenerator() {
   }
 
   function updateModuleControls() {
-    const expOn = expeditionToggle.checked;
-    const dungeonOn = dungeonToggle.checked;
+    const bot24hOn = document.querySelector('#bot24h-mode')?.checked === true;
+    const expOn = !bot24hOn && expeditionToggle.checked;
+    const dungeonOn = !bot24hOn && dungeonToggle.checked;
     document.querySelector('#campaign-region-fields').hidden = !(expOn || dungeonOn);
     document.querySelector('#expedition-fields').hidden = !expOn;
     document.querySelector('#dungeon-fields').hidden = !dungeonOn;
-    document.querySelector('#smelting-fields').hidden = !form.querySelector('input[name=smelting]').checked;
+    document.querySelector('#smelting-fields').hidden = bot24hOn || !form.querySelector('input[name=smelting]').checked;
     const auctionFields = document.querySelector('#auction-fields');
-    if (auctionFields) auctionFields.hidden = !form.querySelector('input[name=auction]').checked;
+    if (auctionFields) auctionFields.hidden = bot24hOn || !form.querySelector('input[name=auction]').checked;
+    const bot24hFields = document.querySelector('#bot24h-fields');
+    if (bot24hFields) bot24hFields.hidden = !bot24hOn;
     document.querySelector('#expedition-fields').classList.toggle('inactive', !expOn);
     document.querySelector('#dungeon-fields').classList.toggle('inactive', !dungeonOn);
     document.querySelector('#expedition-status').textContent = expOn ? 'ACTIVA' : 'APAGADA';
@@ -216,7 +219,8 @@ export function initializeGenerator() {
   dungeonToggle.addEventListener('change', updateModuleControls);
   form.querySelector('input[name=smelting]').addEventListener('change', updateModuleControls);
   form.querySelector('input[name=auction]')?.addEventListener('change', updateModuleControls);
-  for (const id of ['#auction-antonius','#auction-food','#auction-reserve']) {
+  document.querySelector('#bot24h-mode')?.addEventListener('change', () => { error.hidden = true; result.hidden = true; updateModuleControls(); });
+  for (const id of ['#auction-antonius','#auction-food','#auction-reserve','#bot24h-min-bid','#bot24h-max-bid','#bot24h-gold-reserve','#bot24h-sell-scrolls','#bot24h-claim-gold']) {
     document.querySelector(id)?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   }
   for (const key of moduleKeys) {
@@ -234,8 +238,13 @@ export function initializeGenerator() {
     event.preventDefault();
     error.hidden = true;
     try {
-      const pvp = {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked,blacklistOnly:document.querySelector('#pvp-blacklist-only')?.checked === true};
-      const modules = Object.fromEntries(moduleKeys.map(key => [key, key==='arenaCircus' ? pvp.arena || pvp.turma : form.querySelector(`input[name="${key}"]`).checked]));
+      const bot24h = document.querySelector('#bot24h-mode')?.checked === true;
+      const pvp = bot24h
+        ? { arena: false, turma: false, blacklistOnly: false }
+        : {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked,blacklistOnly:document.querySelector('#pvp-blacklist-only')?.checked === true};
+      const modules = bot24h
+        ? Object.fromEntries(moduleKeys.map(key => [key, key === 'smelting' || key === 'auction']))
+        : Object.fromEntries(moduleKeys.map(key => [key, key==='arenaCircus' ? pvp.arena || pvp.turma : form.querySelector(`input[name="${key}"]`).checked]));
       const input = {
         tabernaSync: document.querySelector('#taberna-sync').checked,
         allianceChat: document.querySelector('#alliance-chat').checked,
@@ -249,9 +258,18 @@ export function initializeGenerator() {
         expeditionEnemyId: enemySelect.value,
         dungeonId: dungeonSelect.value,
         dungeonLossLimit: dungeonLossLimit.value,
-        smeltingPriority: document.querySelector('#smelting-priority').value,
-        smeltFirst: document.querySelector('#smelt-first')?.checked === true,
-        auction: modules.auction ? {
+        smeltingPriority: bot24h ? 'scrolls' : document.querySelector('#smelting-priority').value,
+        smeltFirst: bot24h || document.querySelector('#smelt-first')?.checked === true,
+        bot24h,
+        bot24hConfig: bot24h ? {
+          minBid: Number(document.querySelector('#bot24h-min-bid')?.value || 1),
+          maxBid: Number(document.querySelector('#bot24h-max-bid')?.value || 5000),
+          goldReserve: Number(document.querySelector('#bot24h-gold-reserve')?.value ?? 2000),
+          sellScrolls: document.querySelector('#bot24h-sell-scrolls')?.checked !== false,
+          claimGold: document.querySelector('#bot24h-claim-gold')?.checked !== false,
+          categories: [8, 4, 5, 2, 3],
+        } : undefined,
+        auction: !bot24h && modules.auction ? {
           antoniusLucius: document.querySelector('#auction-antonius')?.checked !== false,
           gaiusMarcellus: document.querySelector('#auction-gaius')?.checked === true,
           usableFood: document.querySelector('#auction-food')?.checked !== false,
@@ -270,7 +288,8 @@ export function initializeGenerator() {
       document.querySelector('#result-title').textContent = 'Userscript generado';
       const enabled = Object.values(config.modules).filter(Boolean).length;
       const pveRegion = config.modules.expedition || config.modules.dungeon ? ` · región PvE ${config.campaignRegion}` : '';
-      document.querySelector('#result-detail').textContent = `${enabled} módulo(s) activo(s) · nivel declarado ${config.playerLevel}${pveRegion} · ${Math.ceil(userscript.length / 1024)} KB`;
+      const modeDetail = config.bot24h ? 'Modo farmeador de pergaminos (Bot 24h)' : `${enabled} módulo(s) activo(s)`;
+      document.querySelector('#result-detail').textContent = `${modeDetail} · nivel declarado ${config.playerLevel}${pveRegion} · ${Math.ceil(userscript.length / 1024)} KB`;
       const installOrigin = import.meta.env.PUBLIC_INSTALL_ORIGIN;
       installBlock.hidden = !installOrigin;
       if (installOrigin) {
