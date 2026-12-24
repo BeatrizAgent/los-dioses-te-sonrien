@@ -1901,7 +1901,7 @@
           tx.stage='save';tx.slot=active;tx.actionAt=now;tx.at=now;save();button.click();return true;
         }
         const free=slots.findIndex(e=>e.classList.contains('forge_closed'));
-        if (free<0) {smeltDone('Sin huecos libres; continúo la rutina.');return true;}
+        if (free<0) {smeltDone('Sin huecos libres; continúo la rutina.', BUILD_CONFIG.bot24h === true ? 45000 : 120000);return true;}
         tx.slot=free;tx.stage='packages';tx.at=now;save();return true;
       }
       if (tx.stage==='place') {
@@ -2013,7 +2013,7 @@
           state.smeltPrefixIndex=index+1;
           if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
         }
-        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.', fast24h ? 30000 : 120000);return true;
+        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.', fast24h ? 15000 : 120000);return true;
       }
       Object.assign(tx,{stage:'transfer',hash:candidate.hash,name:candidate.name,basis:candidate.basis,quality:candidate.quality,actionAt:now,at:now});save();candidate.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return true;
     }
