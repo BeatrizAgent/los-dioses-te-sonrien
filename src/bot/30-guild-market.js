@@ -2722,25 +2722,41 @@
     }
     if (picked) {
       if (BUILD_CONFIG.remoteControl === true || cfg.gaiusMarcellus) {
+        const requireReservation = cfg.gaiusMarcellus === true;
         const key = step.mode + ':' + picked.id;
         if (!auctionReservationPermit || auctionReservationPermit.key !== key || auctionReservationPermit.until <= now) {
-          if (now < auctionReservationRetryAt) return false;
-          if (!auctionReservationPending) {
+          if (now < auctionReservationRetryAt) {
+            if (requireReservation) return false;
+          } else if (!auctionReservationPending) {
             const claim = window.__GLADIBOT_AUCTION_RESERVE__;
-            if (typeof claim !== 'function') { auctionReservationRetryAt = now + 60000; updateMessage('Subasta aplazada: coordinación local no disponible.'); return false; }
-            auctionReservationPending = key;
-            Promise.resolve(claim({ auctionId: picked.id, mode: step.mode })).then(result => {
-              if (result?.granted === true) auctionReservationPermit = { key, until: Date.now() + 15000 };
-              else if (result && result.granted === false) {
-                state.auctionTeamReservations = state.auctionTeamReservations || {};
-                state.auctionTeamReservations[key] = Number.isSafeInteger(result.expiresAt) ? result.expiresAt : Date.now() + 60000;
-                state.message = 'Subasta reservada por otro bot; buscaré otra pieza.'; save();
-              } else { auctionReservationRetryAt = Date.now() + 60000; state.message = 'Subasta aplazada: coordinación local no disponible.'; save(); }
-            }).catch(() => { auctionReservationRetryAt = Date.now() + 60000; state.message = 'Subasta aplazada: coordinación local no disponible.'; save(); }).finally(() => { auctionReservationPending = null; });
+            if (typeof claim !== 'function') {
+              auctionReservationRetryAt = now + 60000;
+              if (requireReservation) { updateMessage('Subasta aplazada: coordinación local no disponible.'); return false; }
+            } else {
+              auctionReservationPending = key;
+              Promise.resolve(claim({ auctionId: picked.id, mode: step.mode })).then(result => {
+                if (result?.granted === true) auctionReservationPermit = { key, until: Date.now() + 15000 };
+                else if (result && result.granted === false) {
+                  state.auctionTeamReservations = state.auctionTeamReservations || {};
+                  state.auctionTeamReservations[key] = Number.isSafeInteger(result.expiresAt) ? result.expiresAt : Date.now() + 60000;
+                  state.message = 'Subasta reservada por otro bot; buscaré otra pieza.'; save();
+                } else {
+                  auctionReservationRetryAt = Date.now() + 60000;
+                  if (requireReservation) { state.message = 'Subasta aplazada: coordinación local no disponible.'; save(); }
+                  else auctionReservationPermit = { key, until: Date.now() + 15000 };
+                }
+              }).catch(() => {
+                auctionReservationRetryAt = Date.now() + 60000;
+                if (requireReservation) { state.message = 'Subasta aplazada: coordinación local no disponible.'; save(); }
+                else auctionReservationPermit = { key, until: Date.now() + 15000 };
+              }).finally(() => { auctionReservationPending = null; });
+              return false;
+            }
+          } else {
+            return false;
           }
-          return false;
         }
-        auctionReservationPermit = null;
+        if (auctionReservationPermit?.key === key) auctionReservationPermit = null;
       }
       state.auctionTx = { id: picked.id, mode: step.mode, category: step.category, name: picked.name, amount: picked.amount, beforeGold: gold, at: now };
       state.message = 'Pujando en subasta: ' + picked.name + ' (' + picked.amount + ' oro).';
