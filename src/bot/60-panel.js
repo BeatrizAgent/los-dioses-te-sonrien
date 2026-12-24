@@ -232,6 +232,22 @@
         state.packageFoodCount = { page: Number(params.get('page') || 1), count: foodEls.length, hasMore: !!visible(document.querySelector('.paging_right_step')), at: Date.now() };
         changed = true;
       }
+      if (mod === 'packages') {
+        const catFilter = params.get('f') || '';
+        const qryFilter = params.get('qry') || '';
+        const smeltCats = ['1', '2', '3', '4', '5', '8'];
+        if (smeltCats.includes(catFilter) || (!catFilter && !qryFilter)) {
+          const smeltEls = [...document.querySelectorAll('#packages .ui-draggable[data-basis][data-hash]')].filter(el => visible(el) && /^(1|2|3|4|5|8)-\d+$/.test(el.getAttribute('data-basis') || ''));
+          const hasMore = !!visible(document.querySelector('.paging_right_step'));
+          if (smeltCats.includes(catFilter)) {
+            state.packageSmeltByCat = state.packageSmeltByCat && typeof state.packageSmeltByCat === 'object' ? state.packageSmeltByCat : {};
+            state.packageSmeltByCat[catFilter] = { count: smeltEls.length, hasMore, at: Date.now() };
+          } else {
+            state.packageSmeltAll = { count: smeltEls.length, hasMore, at: Date.now() };
+          }
+          changed = true;
+        }
+      }
       if (mod === 'packages' && !params.get('f') && !params.get('qry')) {
         const contentTxt = (document.querySelector('#content')?.innerText || document.querySelector('#content')?.textContent || '').replace(/\s+/g, ' ');
         const totalMatch = /valor de todos los paquetes\s*:?\s*([\d.,]+)/i.exec(contentTxt);
@@ -950,7 +966,17 @@
             stuckReason,
             captcha: hasCaptcha,
             lastAction: String(state.message || '').slice(0, 140),
-            moduleMetrics: state.moduleMetrics && typeof state.moduleMetrics === 'object' ? state.moduleMetrics : null,
+            moduleMetrics: (() => {
+              const base = state.moduleMetrics && typeof state.moduleMetrics === 'object' ? { ...state.moduleMetrics } : {};
+              const nowTs = Date.now();
+              const catEntries = Object.values(state.packageSmeltByCat || {}).filter(e => e && Number.isFinite(e.count) && Number.isFinite(e.at) && nowTs - e.at < 30 * 60 * 1000);
+              if (catEntries.length) {
+                base.packageSmeltCount = { count: catEntries.reduce((s, e) => s + e.count, 0), at: Math.max(...catEntries.map(e => e.at)) };
+              } else if (state.packageSmeltAll && Number.isFinite(state.packageSmeltAll.count) && nowTs - (state.packageSmeltAll.at || 0) < 30 * 60 * 1000) {
+                base.packageSmeltCount = { count: state.packageSmeltAll.count, at: state.packageSmeltAll.at };
+              }
+              return Object.keys(base).length ? base : null;
+            })(),
             recentLogs,
             flowEvents,
             flowJournalOverflow: Number(state.flowJournal?.overflow) || 0,
