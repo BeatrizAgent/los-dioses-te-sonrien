@@ -1938,7 +1938,7 @@
         }
         if (!displayed || displayed.getAttribute('data-hash')!==tx.hash) {if(now-tx.dragAt>20000) smeltBlock('Arrastre a fundición sin confirmar.');return true;}
         const rent=document.querySelector('#slot-closed [data-rent="2"]'),goldIcon=rent?.querySelector('.icon_gold'),cost=parseGold(rent?.textContent),balance=goldBalance();
-        const smeltReserve = BUILD_CONFIG.bot24h === true ? bot24hConfig().goldReserve : 20000;
+        const smeltReserve = BUILD_CONFIG.bot24h === true ? 0 : 20000;
         const itemName=document.querySelector('#forge_item_name')?.textContent || '';
         if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<smeltReserve||!itemName.includes(tx.name)) {
           if(now-tx.dragAt>15000) {
@@ -1992,7 +1992,7 @@
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
       const listedPackages=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')];
       if (listedPackages.length && !listedPackages.some(e=>e.hasAttribute('data-gca-flag_double-click-event')) && now-tx.at<8000) return true;
-      const candidates=listedPackages.map(e=>smeltItem(e)).filter(x=>x && (priority==='green-blue'||fast24h||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
+      const candidates=listedPackages.map(e=>smeltItem(e, !fast24h)).filter(x=>x && (priority==='green-blue'||fast24h||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
       const hasSpace=goldSpace({inv,items},{width:1,height:1});
       const prioCandidate=hasSpace && fast24h && names.length ? candidates.find(x=>names.some(n=>x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(n.toLocaleLowerCase('es'))) && goldSpace({inv,items},x)) : null;
       const candidate=prioCandidate || (hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null);
