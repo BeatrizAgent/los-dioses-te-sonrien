@@ -1983,16 +1983,19 @@
       }
       const greenBlueSteps=[{f:'0',fq:'0'},{f:'0',fq:'1'}];
       const fast24h = BUILD_CONFIG.bot24h === true && priority !== 'green-blue';
-      const stepCount=(priority==='green-blue' || fast24h) ? greenBlueSteps.length : Math.max(names.length,1);
-      const index=fast24h ? (tx.fallbackStep || 0) % greenBlueSteps.length : (priority==='green-blue' ? (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0) : (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0));
+      const fast24hSteps = [{f:'8',fq:'-1'},{f:'4',fq:'-1'},{f:'5',fq:'-1'},{f:'2',fq:'-1'},{f:'3',fq:'-1'},{f:'1',fq:'-1'}];
+      const activeSteps = fast24h ? fast24hSteps : greenBlueSteps;
+      const stepCount=(priority==='green-blue' || fast24h) ? activeSteps.length : Math.max(names.length,1);
+      const index=fast24h ? (tx.fallbackStep || 0) % stepCount : (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0);
       const query=(priority==='green-blue' || fast24h) ? '' : (names[index] || '');
-      const targetF=(priority==='green-blue' || fast24h) ? greenBlueSteps[index].f : '0';
-      const targetFq=(priority==='green-blue' || fast24h) ? greenBlueSteps[index].fq : '-1';
+      const targetF=(priority==='green-blue' || fast24h) ? activeSteps[index].f : '0';
+      const targetFq=(priority==='green-blue' || fast24h) ? activeSteps[index].fq : '-1';
       if (tx.stage==='packages') {
         const form=document.querySelector('#pf'), input=form?.querySelector('input[name="qry"]'),filter=form?.querySelector('select[name="f"]'),quality=form?.querySelector('select[name="fq"]'),submit=form?.querySelector('input[type="submit"],button[type="submit"]'); let u;
         try {u=new URL(form?.getAttribute('action'),location.href);} catch {}
         if(!u||u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('submod')!=='search'||String(form.method).toLowerCase()!=='post'||!input||!filter||!quality||!visible(submit)) {smeltBlock('Buscador de paquetes no verificable.');return false;}
-        input.value=query;filter.value=targetF;quality.value=targetFq;tx.stage='search';tx.query=query;tx.typeFilter=targetF;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
+        const chosenF = (!filter.options?.length || [...filter.options].some(o => o.value === targetF)) ? targetF : '0';
+        input.value=query;filter.value=chosenF;quality.value=targetFq;tx.stage='search';tx.query=query;tx.typeFilter=chosenF;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
       }
       if (now-tx.at<1200) return true;
       const expectedF=tx.typeFilter || '0', expectedFq=tx.qualityFilter || '-1';
