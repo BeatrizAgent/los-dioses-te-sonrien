@@ -335,6 +335,12 @@
       updateMessage('En espera de órdenes del gestor.');
       return;
     }
+    if (state.pending && mod !== 'quests' && (!Number.isFinite(state.pending.at) || Date.now() - state.pending.at >= 15000)) { state.pending = null; save(); }
+    if (mod === 'quests' && BUILD_CONFIG.modules.missions && (state.pending || Date.now() - (state.lastQuestVisit || 0) >= 30000)) {
+      questTick();
+      if (!state.running || state.pending) return;
+      state.lastQuestVisit = Date.now(); save();
+    }
     if (BUILD_CONFIG.modules.smelting && BUILD_CONFIG.smeltFirst && !state.smeltTx && Date.now()>=(state.smeltNextAt||0) && safeSmeltingTick()) return;
     if (BUILD_CONFIG.modules.foodSale && !state.foodSaleTx && !state.goldTx && !state.foodBuyTx && !state.auctionTx && !state.smeltTx && !state.repairTx && !state.pending && !state.pendingHeal && !state.pendingPackageFood && !state.packageCollectTrip && Date.now()>=(state.foodSaleNextAt||0) && safeFoodSaleTick()) return;
     const hasCooldownFn = typeof cooldownSeconds === 'function';
@@ -374,16 +380,6 @@
       if (smeltTurn && safeSmeltingTick()) {delete state.smeltWaitingSince;save();return;}
     } else if (!BUILD_CONFIG.modules.smelting && state.smeltWaitingSince) {delete state.smeltWaitingSince;save();}
     if ((!combatReadyNow || mod === 'auction') && BUILD_CONFIG.modules.auction && auctionTick(true)) return;
-    if (state.pending && mod !== 'quests' && (!Number.isFinite(state.pending.at) || Date.now() - state.pending.at >= 15000)) { state.pending = null; save(); }
-    if (mod === 'quests' && BUILD_CONFIG.modules.missions && (state.pending || Date.now() - (state.lastQuestVisit || 0) >= 30000)) {
-      questTick();
-      if (!state.running) return;
-      if (state.running && !state.pending) {
-        state.lastQuestVisit = Date.now(); save();
-        if (BUILD_CONFIG.modules.arenaCircus && navigation(document.querySelector(BUILD_CONFIG.pvp?.turma===false || (BUILD_CONFIG.pvp?.arena!==false && state.turmaParticipation?.status==='pasivo') ? '#cooldown_bar_arena a' : '#cooldown_bar_ct a'), 'Volviendo a combates Provinciarum.')) return;
-      }
-      if (state.pending) return;
-    }
     if (BUILD_CONFIG.modules.healing && healthPercent<=40) {
       if (BUILD_CONFIG.modules.auction && auctionDue() && auctionTick(false)) return;
       if (BUILD_CONFIG.modules.missions && mod!=='quests' && Date.now()>=(state.questRetryAt||0) && Date.now()-(state.lastQuestVisit||0)>=30000 && navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'),'Revisando misiones mientras recupero vida.')) return;
@@ -410,6 +406,9 @@
       if (typeof templeEndPrayerTick==='function' && templeEndPrayerTick()) return;
     } else if (state.templePraying && typeof templeEndPrayerTick==='function' && templeEndPrayerTick()) {
       return;
+    }
+    if (BUILD_CONFIG.modules.missions && mod !== 'quests' && !state.pending && !state.pveEntryAt && !state.pendingFight && !state.pendingPve && Date.now() >= (state.questRetryAt || 0) && Date.now() - (state.lastQuestVisit || 0) >= 60000) {
+      if (navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'), 'Revisando misiones del Panteón.')) return;
     }
     if (BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false && checkTurmaParticipation()) return;
     if (pveTick()) return;

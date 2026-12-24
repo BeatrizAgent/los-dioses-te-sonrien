@@ -51,13 +51,25 @@ test('espera remota permanece activa sin iniciar misiones ni navegación',()=>{
  assert.deepEqual(calls,[]);assert.equal(state.running,true);assert.equal(state.message,'En espera de órdenes del gestor.');
 });
 
-test('misiones visita Panteón sin Arena', () => {
-  assert.deepEqual(runCombat('overview').calls, ['pve', 'navigation']);
-});
-test('misiones cede paso a PvE y respeta intervalo tras visitar Panteón', () => {
+test('misiones tiene prioridad +1 sobre PvE y Arena al visitar Panteón', () => {
+  assert.deepEqual(runCombat('overview').calls, ['navigation']);
   const first = runCombat('quests');
   assert.deepEqual(first.calls, ['quest', 'pve']);
   assert.deepEqual(runCombat('quests', { lastQuestVisit: first.state.lastQuestVisit }).calls, ['pve']);
+});
+
+test('misiones pendientes en Panteón no cambian de trabajo a fundición ni PvE antes de confirmar', () => {
+  const calls = [], state = { running: true, pending: { kind: 'accept', title: 'Prueba', at: Date.now() } };
+  const context = { state, ownerActive: true, mod: 'quests', sub: '', params: new URLSearchParams(), Date, Number,
+    BUILD_CONFIG: { smeltFirst: true, modules: { missions: true, smelting: true, expedition: true, arenaCircus: true } },
+    document: { querySelector: () => null, querySelectorAll: () => [] }, visible: () => false, captcha: () => false, verified: () => true,
+    lootTick: () => false, pveStallTick: () => false, healthReading: () => ({ current: 100, maximum: 100 }), goldTick: () => false,
+    safeSmeltingTick: () => { calls.push('smelt'); return true; },
+    pveTick: () => { calls.push('pve'); return true; },
+    questTick: () => calls.push('quest'), checkTurmaParticipation: () => false, navigation: () => { calls.push('nav'); return true; },
+    save() {}, log() {} };
+  vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()')) + '\ncombatTick()', context);
+  assert.deepEqual(calls, ['quest']);
 });
 
 test('sin enlace de Circo, misiones cede paso a PvE y no se repite cada ciclo', () => {
