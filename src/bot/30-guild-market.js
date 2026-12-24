@@ -2647,9 +2647,8 @@
       const isPlayerItem = Boolean(form.querySelector('a[href*="mod=player"]'));
       const isTeamBid = AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b));
       const wasOurBid = Boolean(clock.bidIds?.[id]);
-      if (wasOurBid && !ownBidText && !isTeamBid && !is24h && clock.bidIds) delete clock.bidIds[id];
-      const isOwnBid = Boolean(ownBidText || (is24h && wasOurBid));
-      const hasExistingBid = Boolean(is24h && !/no hay pujas existentes/i.test(text) && /\bya hay pujas existentes\b|\bpuja existente\b/i.test(text));
+      if (wasOurBid && !ownBidText && !isTeamBid && clock.bidIds) delete clock.bidIds[id];
+      const isOwnBid = ownBidText;
       const canClickBid = Boolean(id && bidBtn && visible(bidBtn) && !bidBtn.disabled && Number.isSafeInteger(amount) && amount > 0);
       if (step.category === 0 && /\b(?:antonius|lucius|gaius|cayo|marcellus|marcelo|ichorus)\b/i.test(rawName)) {
         const hasGold = Number.isSafeInteger(gold) && Number.isSafeInteger(amount) && (gold - amount >= cfg.goldReserve);
@@ -2662,7 +2661,6 @@
       if (isPremium) continue;
       if (isOwnBid) { clock.bidIds = clock.bidIds || {}; clock.bidIds[id] = true; continue; }
       if (isTeamBid) continue;
-      if (is24h && (isPlayerItem || hasExistingBid)) continue;
       if (!is24h && step.category !== 0 && isPlayerItem && !wasOurBid) continue;
       const name = auctionItemName(form, item);
       if (step.cheapest === true && is24h) {

@@ -36,7 +36,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.278/);
+  assert.match(script, /@version\s+0\.12\.279/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -183,7 +183,7 @@ test('la reserva de subasta usa el relay y conserva el aislamiento de cuenta', (
   assert.match(panel,/\/api\/bot\/auction-reserve/);
   assert.match(panel,/botId: remoteCfg\.botId, character: accountName, server: host\.split/);
 });
-test('bot24h funciona sin telemetría, sobrevive al enlace web y omite pujas existentes', async () => {
+test('bot24h funciona sin telemetría, sobrevive al enlace web y permite sobrepujar rivales', async () => {
   const input = {
     ...DEFAULT_CONFIG,
     remoteControl: false,
@@ -207,11 +207,10 @@ test('bot24h funciona sin telemetría, sobrevive al enlace web y omite pujas exi
   assert.equal(roundtrip.bot24hConfig.maxBid, 4500);
   assert.equal(roundtrip.bot24hConfig.claimGold, false);
   const market = fragments[3];
-  assert.match(market, /hasExistingBid/);
   const astro = await readFile(new URL('../src/pages/index.astro', import.meta.url), 'utf8');
   assert.match(astro, /id="bot24h-mode"/);
   assert.match(astro, /id="bot24h-fields"/);
   assert.match(market, /unconfirmedBidIds/);
-  assert.match(market, /if \(wasOurBid && !ownBidText && !isTeamBid && !is24h && clock\.bidIds\) delete clock\.bidIds\[id\]/);
-  assert.match(market, /if \(is24h && \(isPlayerItem \|\| hasExistingBid\)\) continue;/);
+  assert.match(market, /if \(wasOurBid && !ownBidText && !isTeamBid && clock\.bidIds\) delete clock\.bidIds\[id\]/);
+  assert.doesNotMatch(market, /if \(is24h && \(isPlayerItem \|\| hasExistingBid\)\) continue;/);
 });
