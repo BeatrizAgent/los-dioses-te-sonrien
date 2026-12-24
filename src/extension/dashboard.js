@@ -974,7 +974,7 @@
 
         scroll.append(aucCard, forgeCard, smithyCard, gsCard);
       } else if (activeTab === 'bot24h') {
-        draft.bot24hConfig = draft.bot24hConfig || { minBid: 1, maxBid: 5000, goldReserve: 2000, sellScrolls: true, claimGold: true, categories: [8, 4, 5, 2, 3] };
+        draft.bot24hConfig = draft.bot24hConfig || { minBid: 1, maxBid: 5000, goldReserve: 2000, sellScrolls: true, claimGold: false, categories: [8, 4, 5, 2, 3] };
         const apply24hProfile = (enable24h) => {
           draft.bot24h = enable24h;
           if (enable24h) {

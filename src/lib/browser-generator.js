@@ -269,7 +269,7 @@ export function initializeGenerator() {
           maxBid: Number(document.querySelector('#bot24h-max-bid')?.value || 5000),
           goldReserve: Number(document.querySelector('#bot24h-gold-reserve')?.value ?? 2000),
           sellScrolls: document.querySelector('#bot24h-sell-scrolls')?.checked !== false,
-          claimGold: document.querySelector('#bot24h-claim-gold')?.checked !== false,
+          claimGold: document.querySelector('#bot24h-claim-gold')?.checked === true,
           categories: [8, 4, 5, 2, 3],
         } : undefined,
         auction: !bot24h && modules.auction ? {

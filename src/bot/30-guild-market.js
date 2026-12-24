@@ -2436,7 +2436,7 @@
       maxBid,
       goldReserve: Number.isSafeInteger(Number(c.goldReserve)) && Number(c.goldReserve) >= 0 ? Number(c.goldReserve) : 2000,
       sellScrolls: c.sellScrolls !== false,
-      claimGold: c.claimGold !== false,
+      claimGold: c.claimGold === true,
       categories: cats.length ? cats : valid,
     };
   }

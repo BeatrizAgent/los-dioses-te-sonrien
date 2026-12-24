@@ -47,7 +47,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     maxBid: 5000,
     goldReserve: 2000,
     sellScrolls: true,
-    claimGold: true,
+    claimGold: false,
     categories: Object.freeze([8, 4, 5, 2, 3]),
   }),
   marketProfile: '',
@@ -132,7 +132,7 @@ export function normalizeBuildConfig(input, catalog) {
     maxBid: maxBid24,
     goldReserve: reserve24,
     sellScrolls: raw24h.sellScrolls !== false,
-    claimGold: raw24h.claimGold !== false,
+    claimGold: raw24h.claimGold === true,
     categories: cats24.length ? [...new Set(cats24)] : [...validCats24],
   };
   if (bot24h) {

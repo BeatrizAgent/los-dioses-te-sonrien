@@ -56,7 +56,7 @@ function toInputConfig(cfg, catalog) {
       maxBid: Number.isSafeInteger(Number(base.bot24hConfig?.maxBid)) && Number(base.bot24hConfig.maxBid) >= 1 ? Number(base.bot24hConfig.maxBid) : 5000,
       goldReserve: Number.isSafeInteger(Number(base.bot24hConfig?.goldReserve)) && Number(base.bot24hConfig.goldReserve) >= 0 ? Number(base.bot24hConfig.goldReserve) : 2000,
       sellScrolls: base.bot24hConfig?.sellScrolls !== false,
-      claimGold: base.bot24hConfig?.claimGold !== false,
+      claimGold: base.bot24hConfig?.claimGold === true,
       categories: Array.isArray(base.bot24hConfig?.categories) && base.bot24hConfig.categories.length ? base.bot24hConfig.categories : [8, 4, 5, 2, 3],
     },
     marketProfile: base.marketProfile === 'huggin' ? 'huggin' : '',
