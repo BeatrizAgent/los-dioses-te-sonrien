@@ -1995,7 +1995,7 @@
       }
       const greenBlueSteps=[{f:'0',fq:'0'},{f:'0',fq:'1'}];
       const fast24h = BUILD_CONFIG.bot24h === true && priority !== 'green-blue';
-      const fast24hSteps = [{f:'8',fq:'-1'},{f:'4',fq:'-1'},{f:'5',fq:'-1'},{f:'2',fq:'-1'},{f:'3',fq:'-1'},{f:'1',fq:'-1'}];
+      const fast24hSteps = [{f:'8',fq:'-1'},{f:'9',fq:'-1'},{f:'4',fq:'-1'},{f:'5',fq:'-1'},{f:'2',fq:'-1'},{f:'3',fq:'-1'},{f:'1',fq:'-1'},{f:'6',fq:'-1'}];
       const activeSteps = fast24h ? fast24hSteps : greenBlueSteps;
       const stepCount=(priority==='green-blue' || fast24h) ? activeSteps.length : Math.max(names.length,1);
       const index=fast24h ? (tx.fallbackStep || 0) % stepCount : (Number.isInteger(state.smeltPrefixIndex)?state.smeltPrefixIndex%stepCount:0);
@@ -2447,7 +2447,7 @@
   }
   function bot24hConfig() {
     const c = BUILD_CONFIG.bot24hConfig || {};
-    const valid = [8, 4, 5, 2, 3];
+    const valid = [8, 9, 4, 5, 2, 3, 1, 6];
     const cats = Array.isArray(c.categories) ? c.categories.map(Number).filter(x => valid.includes(x)) : [];
     const minBid = Number.isSafeInteger(Number(c.minBid)) && Number(c.minBid) >= 1 ? Number(c.minBid) : 1;
     const maxBid = Number.isSafeInteger(Number(c.maxBid)) && Number(c.maxBid) >= minBid ? Number(c.maxBid) : Math.max(minBid, 5000);

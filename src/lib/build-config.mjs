@@ -48,7 +48,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     goldReserve: 2000,
     sellScrolls: true,
     claimGold: false,
-    categories: Object.freeze([8, 4, 5, 2, 3]),
+    categories: Object.freeze([8, 9, 4, 5, 2, 3, 1, 6]),
   }),
   marketProfile: '',
 });
@@ -125,7 +125,7 @@ export function normalizeBuildConfig(input, catalog) {
   const minBid24 = Number.isSafeInteger(Number(raw24h.minBid)) && Number(raw24h.minBid) >= 1 ? Number(raw24h.minBid) : 1;
   const maxBid24 = Number.isSafeInteger(Number(raw24h.maxBid)) && Number(raw24h.maxBid) >= minBid24 ? Number(raw24h.maxBid) : Math.max(minBid24, 5000);
   const reserve24 = Number.isSafeInteger(Number(raw24h.goldReserve)) && Number(raw24h.goldReserve) >= 0 ? Number(raw24h.goldReserve) : 2000;
-  const validCats24 = [8, 4, 5, 2, 3];
+  const validCats24 = [8, 9, 4, 5, 2, 3, 1, 6];
   const cats24 = Array.isArray(raw24h.categories) ? raw24h.categories.map(Number).filter(c => validCats24.includes(c)) : [];
   const bot24hConfig = {
     minBid: minBid24,

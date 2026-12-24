@@ -235,9 +235,9 @@
       if (mod === 'packages') {
         const catFilter = params.get('f') || '';
         const qryFilter = params.get('qry') || '';
-        const smeltCats = ['1', '2', '3', '4', '5', '8'];
+        const smeltCats = ['1', '2', '3', '4', '5', '6', '8', '9'];
         if (smeltCats.includes(catFilter) || (!catFilter && !qryFilter)) {
-          const smeltEls = [...document.querySelectorAll('#packages .ui-draggable[data-basis][data-hash]')].filter(el => visible(el) && /^(1|2|3|4|5|8)-\d+$/.test(el.getAttribute('data-basis') || ''));
+          const smeltEls = [...document.querySelectorAll('#packages .ui-draggable[data-basis][data-hash]')].filter(el => visible(el) && /^(1|2|3|4|5|6|8|9)-\d+$/.test(el.getAttribute('data-basis') || ''));
           const hasMore = !!visible(document.querySelector('.paging_right_step'));
           if (smeltCats.includes(catFilter)) {
             state.packageSmeltByCat = state.packageSmeltByCat && typeof state.packageSmeltByCat === 'object' ? state.packageSmeltByCat : {};
