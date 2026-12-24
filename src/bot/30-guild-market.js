@@ -1885,7 +1885,11 @@
       if (tx.stage==='save') {
         if (now-tx.actionAt>20000) {smeltBlock('Recogida de recursos sin confirmar.');return false;}
         if (active!==tx.slot) { slots[tx.slot]?.click?.(); return true; }
-        if (active===tx.slot && slots[active].classList.contains('forge_closed')) {tx.stage='forge';tx.at=now;save();return true;}
+        if (active===tx.slot && slots[active].classList.contains('forge_closed')) {
+          tx.stage='forge';tx.at=now;
+          if (BUILD_CONFIG.bot24h === true) { state.bot24hScrollRetryAt = 0; state.bot24hFinanceRetryAt = 0; }
+          save();return true;
+        }
         return true;
       }
       if (tx.stage==='forge') {
@@ -1943,7 +1947,12 @@
         if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<smeltReserve||!itemName.includes(tx.name)) {
           if(now-tx.dragAt>15000) {
             const reason=!visible(rent)?'botón de oro no visible':!goldIcon?'icono de oro no reconocido':rent.querySelector('.icon_rubies')?'precio premium':!Number.isSafeInteger(cost)||cost<=0?'coste ilegible':!Number.isSafeInteger(balance)?'saldo ilegible':balance-cost<smeltReserve?'reserva de oro insuficiente':'nombre de vista previa distinto';
-            if (BUILD_CONFIG.bot24h === true && Number.isSafeInteger(balance) && Number.isSafeInteger(cost) && balance - cost < smeltReserve) state.bot24hNeedGold = true;
+            if (BUILD_CONFIG.bot24h === true && Number.isSafeInteger(balance) && Number.isSafeInteger(cost) && balance - cost < smeltReserve) {
+              state.bot24hNeedGold = true;
+              state.bot24hFinanceRetryAt = 0;
+              state.bot24hScrollRetryAt = 0;
+              state.bot24hGoldRetryAt = 0;
+            }
             tx.retryAt=now+120000; log('Fundición aplazada: '+reason+'.','warn');
             smeltBlock('Coste, saldo o vista previa no verificables.');
           } return true;
@@ -2904,10 +2913,10 @@
           }
         }
       }
-      state.bot24hScrollRetryAt = now + 600000;
+      state.bot24hScrollRetryAt = now + 300000;
     }
     state.bot24hNeedGold = false;
-    state.bot24hFinanceRetryAt = now + 600000;
+    state.bot24hFinanceRetryAt = now + 300000;
     save();
     return false;
   }
@@ -2915,7 +2924,8 @@
     if (BUILD_CONFIG.bot24h !== true || !ownerActive || !state.running || captcha() || !verified()) return false;
     if ((state.bot24hGoldClaim || state.bot24hScrollTx) && bot24hFinanceTick()) return true;
     if (state.auctionTx && auctionTick(true)) return true;
-    if (state.smeltTx && safeSmeltingTick()) return true;
+    if (state.smeltTx && !state.smeltTx.blocked && safeSmeltingTick()) return true;
+    if ((state.bot24hNeedGold || (Number.isSafeInteger(goldBalance()) && goldBalance() < bot24hConfig().goldReserve)) && bot24hFinanceTick()) return true;
     if (Date.now() >= (state.smeltNextAt || 0) && safeSmeltingTick()) return true;
     if (auctionTick(false)) return true;
     if (bot24hFinanceTick()) return true;
