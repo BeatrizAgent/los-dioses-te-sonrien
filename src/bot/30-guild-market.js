@@ -2961,6 +2961,11 @@
     if (state.smeltTx && !state.smeltTx.blocked && safeSmeltingTick()) return true;
     if ((state.bot24hNeedGold || (Number.isSafeInteger(goldBalance()) && goldBalance() < bot24hConfig().goldReserve)) && bot24hFinanceTick()) return true;
     if (Date.now() >= (state.smeltNextAt || 0) && safeSmeltingTick()) return true;
+    const nowTs = Date.now();
+    const catSmelt = Object.values(state.packageSmeltByCat || {}).filter(e => e && Number.isFinite(e.count) && nowTs - (e.at || 0) < 30 * 60 * 1000).reduce((s, e) => s + e.count, 0);
+    const pkgSmeltReady = catSmelt || (state.packageSmeltAll && nowTs - (state.packageSmeltAll.at || 0) < 30 * 60 * 1000 ? state.packageSmeltAll.count : 0);
+    const hasFreeSmelt = Array.isArray(state.smeltSlots) && state.smeltSlots.some(s => s && s.status === 'libre');
+    if (hasFreeSmelt && pkgSmeltReady >= 6) return false;
     if (auctionTick(false)) return true;
     if (bot24hFinanceTick()) return true;
     return false;
