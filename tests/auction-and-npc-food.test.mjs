@@ -132,6 +132,7 @@ test('20-healing.js incluye fallback a Bienes generales (sub=3, subsub=1) y rezo
   assert.match(fragments[5], /guildTemple:\['mod','submod','sh'\]/);
   assert.match(fragments[5], /templePrayTick\(\)/);
   assert.match(fragments[5], /templeEndPrayerTick\(\)/);
+  assert.doesNotMatch(fragments[5], /templePrayReason='pvePoints'/);
 });
 
 test('30-guild-market.js reporta bidStatus en chivato, acumula por paso y escanea aunque falte oro sobre reserva', () => {

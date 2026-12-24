@@ -1833,24 +1833,36 @@
     if (state.repairTx) return false;
     if (!BUILD_CONFIG.modules.smelting && !state.smeltTx) return false;
     let tx=state.smeltTx;
-    // Solo se reinician lecturas/navegación: ninguna de estas etapas envía
-    // traslados, pagos ni recogidas de materiales.
+    // Solo se reinician lecturas/navegación o etapas previas al pago: nunca rent/save inciertos.
     const readOnlyStage=()=>['forge','packages','search'].includes(tx?.stage);
+    if (tx?.stage!=='rent' && tx?.stage!=='save' && mod==='forge' && sub==='smeltery') {
+      const slots=[...document.querySelectorAll('#forge_nav > div')], active=slots.findIndex(e=>e.classList.contains('tabActive'));
+      const finished=slots.length===6 ? slots.findIndex(e=>e.classList.contains('forge_finished-succeeded')) : -1;
+      if (finished>=0 && active>=0) {
+        if (active!==finished) {slots[finished].click();return true;}
+        const button=document.querySelector('#slot-finished-succeeded #forge_horreum');
+        if (visible(button) && button.textContent.trim()==='Guardar recursos') {
+          tx=state.smeltTx={stage:'save',slot:active,actionAt:now,at:now};save();button.click();return true;
+        }
+      }
+    }
     if (tx?.blocked) {
-      // Un fallo de vista previa ocurre antes de registrar o pulsar el pago.
-      // Volver a comprobar el mismo objeto; nunca reiniciar un pago incierto.
       if (tx.stage==='place' && tx.problem==='Coste, saldo o vista previa no verificables.') {
         if (now<(tx.retryAt || (tx.at+120000))) return false;
         tx.blocked=false; tx.recheckPlace=true; tx.recheckCount=(tx.recheckCount||0)+1; tx.at=now; delete tx.problem; save();
+      } else if (BUILD_CONFIG.bot24h === true && tx.stage!=='rent' && tx.stage!=='save') {
+        if (now-(tx.blockedAt || tx.at)<15000) return false;
+        state.smeltTx=null;state.smeltNextAt=0;tx=null;
+        state.message='Reanudando fundición tras bloqueo previo.';log(state.message);save();
       } else if (tx.problem==='El hueco cambió antes de fundir.' || (readOnlyStage() && tx.problem==='Búsqueda de paquetes sin confirmar.') || (!tx.actionAt && ['forge','packages','search','place'].includes(tx.stage) && tx.problem!=='Coste, saldo o vista previa no verificables.' && tx.problem!=='Operación sin confirmar; revisión necesaria.')) {
         if (now-(tx.blockedAt || tx.at)<60000) return false;
         state.smeltTx=null;state.smeltNextAt=0;tx=null;
         state.message='Reanudando fundición tras bloqueo previo.';log(state.message);save();
       } else {
-      if (tx.problem!=='Operación sin confirmar; revisión necesaria.' || !readOnlyStage()) return false;
-      tx.blocked=false;delete tx.problem;delete tx.pages;
-      if (tx.stage==='search') tx.stage='packages';
-      tx.at=now;state.message='Reanudando lectura de fundición pendiente.';log(state.message);save();
+        if (tx.problem!=='Operación sin confirmar; revisión necesaria.' || !readOnlyStage()) return false;
+        tx.blocked=false;delete tx.problem;delete tx.pages;
+        if (tx.stage==='search') tx.stage='packages';
+        tx.at=now;state.message='Reanudando lectura de fundición pendiente.';log(state.message);save();
       }
     }
     if (!tx) { if (now<(state.smeltNextAt||0)) return false; tx=state.smeltTx={stage:'forge',at:now};save(); }

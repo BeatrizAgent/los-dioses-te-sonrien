@@ -386,7 +386,6 @@
     }
     if (BUILD_CONFIG.modules.healing && healthPercent<=40) {
       if (BUILD_CONFIG.modules.auction && auctionDue() && auctionTick(false)) return;
-      if (!state.foodBuyNeeded && !state.foodBuyTx && !state.npcFoodNeeded && !state.npcFoodTx && Date.now()<(state.healSkipUntil||0) && typeof templePrayTick==='function' && templePrayTick()) return;
       if (BUILD_CONFIG.modules.missions && mod!=='quests' && Date.now()>=(state.questRetryAt||0) && Date.now()-(state.lastQuestVisit||0)>=30000 && navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'),'Revisando misiones mientras recupero vida.')) return;
       if (state.message!=='Vida baja; esperando curación antes de combatir.') {state.message='Vida baja; esperando curación antes de combatir.';log(state.message,'warn');save();}
       return;
@@ -417,16 +416,6 @@
     if (pveExhausted && BUILD_CONFIG.modules.smelting && !state.smeltDoneForEmptyPve && !state.smeltTx) {
       state.smeltNextAt=0; state.smeltDoneForEmptyPve=true; save();
       if (safeSmeltingTick()) return;
-    }
-    if (pveExhausted && !state.templePraying && typeof templePrayTick==='function' && Date.now()>=(state.templePrayRetryAt||0)) {
-      if (BUILD_CONFIG.remoteControl === true) {
-        updateMessage('Sin puntos PvE y fundición revisada: listo para rezar al Inframundo y dormir 1 h.');
-      } else {
-        state.templePrayReason='pvePoints';
-        state.templePrayUntil=Date.now()+60*60*1000;
-        save();
-        if (templePrayTick()) return;
-      }
     }
     if (BUILD_CONFIG.modules.missions && !BUILD_CONFIG.modules.arenaCircus && mod !== 'quests' && Date.now() >= (state.questRetryAt || 0) && Date.now() - (state.lastQuestVisit || 0) >= 30000) {
       if (navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'), 'Revisando misiones del Panteón.')) return;

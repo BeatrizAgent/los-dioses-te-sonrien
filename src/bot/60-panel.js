@@ -1048,7 +1048,7 @@
               state.pveNavLockUntil = 0;
               state.dungeonCombatUnknown = false;
               state.forgeNextAt = 0;
-              if (state.smeltTx?.blocked && !state.smeltTx.actionAt && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
+              if (state.smeltTx?.blocked && state.smeltTx.stage !== 'rent' && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.', 'Traslado a baúl II sin confirmar; no repetiré.', 'Operación sin confirmar; revisión necesaria.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
               if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.', 'Tiempo agotado con pieza pendiente.'].includes(state.repairTx.problem)) {
                 const p = state.repairTx.problem, st = state.repairTx.stage;
                 state.repairTx.blocked = false;
