@@ -2355,7 +2355,12 @@
       repairBlock('Error interno ('+kind+', etapa '+stage+'); ubicación de la pieza sin confirmar.');return true;
     }
   }
-  const AUCTION_TEAM_BOTS = ['cassiusferox','cassianvesper','huginnrr','prefectacilius','carrazerafan','fancarrazera','curioumbrius','carrazera2','magichuanca','carrazera','dreddy','el_chino[aaj]','primusflavius'];
+  const AUCTION_TEAM_BOTS = ['cassiusferox','cassianvesper','huginnrr','prefectacilius','carrazerafan','fancarrazera','curioumbrius','carrazera1','carrazera2','magichuanca','carrazera','dreddy','el_chino[aaj]','primusflavius'];
+  function hasExactBidderName(lowerText, name) {
+    if (!name) return false;
+    const escaped = String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(?:^|[^a-z0-9_\\[])' + escaped + '(?:$|[^a-z0-9_\\]])', 'i').test(lowerText);
+  }
   const AUCTION_MERC_QUERIES = ['Antonius','Lucius'];
   const AUCTION_X5_DEFAULT_CYCLE_MS = 45 * 60 * 1000;
   const AUCTION_X5_MIN_CYCLE_MS = 35 * 60 * 1000;
@@ -2658,9 +2663,9 @@
       const text = (form.textContent || '').replace(/\s+/g, ' ');
       const lowerText = text.toLowerCase();
       const isPremium = Boolean(bidBtn && /rub[ií]|diamant|premium/i.test(bidBtn.outerHTML + ' ' + text));
-      const ownBidText = /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text);
+      const ownBidText = /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text) || hasExactBidderName(lowerText, selfLower);
       const isPlayerItem = Boolean(form.querySelector('a[href*="mod=player"]'));
-      const isTeamBid = AUCTION_TEAM_BOTS.some(b => b !== selfLower && lowerText.includes(b));
+      const isTeamBid = !ownBidText && AUCTION_TEAM_BOTS.some(b => b !== selfLower && hasExactBidderName(lowerText, b));
       const wasOurBid = Boolean(clock.bidIds?.[id]);
       if (wasOurBid && !ownBidText && !isTeamBid && clock.bidIds) delete clock.bidIds[id];
       const isOwnBid = ownBidText;
