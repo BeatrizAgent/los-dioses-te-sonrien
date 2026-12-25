@@ -1805,9 +1805,8 @@
     if (!el || !visible(el)) return null;
     if (el.getAttribute('data-reserved')==='true') return null;
     const basis=el.getAttribute('data-basis'), match=/^(\d+)-\d+$/.exec(basis || ''), type=Number(match?.[1]);
-    // Tipos fundibles en Fundición: armas (1), escudos (2), armaduras (3), cascos (4), guantes (5) y zapatos (8).
-    // Se excluyen anillos (6) y amuletos (9) porque la fundición no los admite y bloquearían el arrastre.
-    if (!match || ![1,2,3,4,5,8].includes(type)) return null;
+    // Tipos fundibles en Fundición: armas (1), escudos (2), armaduras (3), cascos (4), guantes (5), anillos (6), zapatos (8) y amuletos (9).
+    if (!match || ![1,2,3,4,5,6,8,9].includes(type)) return null;
     const q=el.getAttribute('data-quality');
     if (['2','3','4','-1'].includes(q) || ['item-i-purple','item-i-orange','item-i-red','item-i-white'].some(c=>el.classList.contains(c))) return null;
     let tip, name, color='';

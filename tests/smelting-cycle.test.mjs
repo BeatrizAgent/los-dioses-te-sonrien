@@ -124,10 +124,10 @@ test('recupera timeout antiguo de búsqueda sin repetir traslado ni pago',()=>{
  x.c.smeltingTick();assert.equal(tx.blocked,false);assert.equal(tx.stage,'packages');assert.equal(tx.pages,undefined);assert.equal(clicks,0);
 });
 test('no reanuda pago o traslado incierto por timeout genérico',()=>{for(const stage of ['rent','transfer','save','place']){const tx={stage,blocked:true,problem:'Operación sin confirmar; revisión necesaria.',at:Date.now()-120000};const x=setup(tx);assert.equal(x.c.smeltingTick(),false);assert.equal(tx.blocked,true);}});
-test('fundición green-blue excluye anillos y amuletos y filtra paquetes por calidad verde (0) y azul (1)',()=>{
+test('fundición green-blue incluye anillos y amuletos y filtra paquetes por calidad verde (0) y azul (1)',()=>{
   const {c}=setup(null);
-  assert.equal(c.smeltItem(item('0',['item-i-green'],'6','Anillo verde')),null);
-  assert.equal(c.smeltItem(item('1',['item-i-blue'],'9','Amuleto azul')),null);
+  assert.ok(c.smeltItem(item('0',['item-i-green'],'6','Anillo verde')));
+  assert.ok(c.smeltItem(item('1',['item-i-blue'],'9','Amuleto azul')));
   const auctionItem={...item('0',['item-i-green'],'3','Coraza verde'),parentElement:{parentElement:{textContent:'Subasta'}}};
   assert.ok(c.smeltItem(auctionItem));
 
