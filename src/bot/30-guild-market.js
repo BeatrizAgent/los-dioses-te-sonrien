@@ -2027,7 +2027,8 @@
           state.smeltPrefixIndex=index+1;
           if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
         }
-        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.', fast24h ? 15000 : 120000);return true;
+        state.smeltNoCandidateAt = now;
+        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.', fast24h ? 60000 : 120000);return true;
       }
       Object.assign(tx,{stage:'transfer',hash:candidate.hash,name:candidate.name,basis:candidate.basis,quality:candidate.quality,actionAt:now,at:now});save();candidate.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return true;
     }
@@ -2964,7 +2965,8 @@
     const catSmelt = Object.values(state.packageSmeltByCat || {}).filter(e => e && Number.isFinite(e.count) && nowTs - (e.at || 0) < 30 * 60 * 1000).reduce((s, e) => s + e.count, 0);
     const pkgSmeltReady = catSmelt || (state.packageSmeltAll && nowTs - (state.packageSmeltAll.at || 0) < 30 * 60 * 1000 ? state.packageSmeltAll.count : 0);
     const hasFreeSmelt = Array.isArray(state.smeltSlots) && state.smeltSlots.some(s => s && s.status === 'libre');
-    if (hasFreeSmelt && pkgSmeltReady >= 6) return false;
+    const smeltDryRecently = nowTs - (state.smeltNoCandidateAt || 0) < 180000;
+    if (hasFreeSmelt && pkgSmeltReady >= 6 && !smeltDryRecently) return false;
     if (auctionTick(false)) return true;
     if (bot24hFinanceTick()) return true;
     return false;
