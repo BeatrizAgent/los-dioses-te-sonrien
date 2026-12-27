@@ -60,3 +60,15 @@ test('lectura completa pagina mensajes y paquetes sin guardar rutas',async()=>{
  await assert.rejects(run(progress),/desconexión/);assert.equal(progress.messagesPage,2);assert.equal(progress.messages.length,1);
  seen.length=0;const resumed=await run(progress);assert.equal(resumed.complete,true);assert.deepEqual(seen,[['messages',2],['packages',1],['packages',2]]);
 });
+test('lectura completa admite paginación doble de GCA (+2 páginas) sin marcar paginación ambigua',async()=>{
+ const snapshotCode=source.slice(source.indexOf('  async function goldSaleSnapshot('),source.indexOf('  function goldSaleCompare('));
+ const origin='https://s65-es.gladiatus.gameforge.com',location={origin,href:origin+'/game/index.php?mod=overview'};const seen=[];
+ const root={querySelector:s=>({href:origin+'/game/index.php?mod='+(s==='#menue_messages'?'messages':'packages')})};
+ function doc(mod,page){return {querySelector:s=>s==='#menue_packages'||s==='#menue_messages'||s===(mod==='packages'?'#packages':'#content')?{}:null,querySelectorAll:s=>{
+  if(s==='.paging_right_step[href]')return page===1?[{getAttribute:()=>'/game/index.php?mod='+mod+'&page=1&page=3'}]:[];
+  if(s==='#content .message_box')return mod==='messages'?[{id:'message'+page,textContent:'Has vendido el objeto "Anillo" en el mercado y recibes 250.000'}]:[];
+  if(s==='#packages .packageItem')return mod==='packages'?[{textContent:'Mercado',querySelector:q=>q==='input[name="packages[]"]'?{value:String(10+page)}:{getAttribute:k=>k==='data-basis'?'14-1':'[[["250.000 Oro","white"]]]'}}]:[];return []}}}
+ const c={document:root,location,URL,Date,JSON,Number,String,Set,Array,DOMParser:class{parseFromString(s){return doc(...JSON.parse(s))}},fetch:async href=>{let u=new URL(href),mod=u.searchParams.get('mod'),page=Number(u.searchParams.get('page')||1);seen.push([mod,page]);return {ok:true,text:async()=>JSON.stringify([mod,page])}}};
+ const run=vm.runInNewContext(snapshotCode+'\ngoldSaleSnapshot',c),got=await run();
+ assert.equal(got.complete,true);assert.deepEqual(seen,[['messages',1],['messages',3],['packages',1],['packages',3]]);
+});

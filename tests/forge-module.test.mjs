@@ -91,7 +91,7 @@ test('runtime-config conserva la receta forge y reinicia forgeNextAt al cambiar 
   const patchOff = ctx.mergeConfigPatch(liveConfig, { modules: { forge: false } }, vm.runInContext('EXT_CATALOG', ctx));
   ctx.applyHotConfig(liveConfig, state, patchOff, vm.runInContext('EXT_CATALOG', ctx), storage, key, () => {});
   assert.equal(liveConfig.modules.forge, false);
-  assert.equal(state.forgeLoopTx, undefined);
+  assert.equal(state.forgeLoopTx.stage, 'awaitRent');
 });
 
 test('el script de extensión compilado incluye el módulo de herrería y protege contra rubíes', () => {
@@ -160,4 +160,9 @@ test('extensión v0.12.217 incluye remoteEquipTick con basisPrefix, auction_bid,
   assert.match(panel, /cmd\.action === 'set_merc_role'/);
   assert.match(panel, /cmd\.action === 'navigate'/);
   assert.match(panel, /recentLogs/);
+  assert.match(market, /#moveStack/);
+  assert.match(market, /#linkdestackConfirm/);
+  assert.match(market, /rtx\.mode === 'relay' \? null :/);
+  assert.match(market, /rtx\.mode === 'withdraw' && \/\^18-\\d\+\$\/\.test/);
+  assert.match(panel, /basis: '18-' \+ id/);
 });

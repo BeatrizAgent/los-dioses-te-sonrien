@@ -116,6 +116,23 @@ test('equipar un pergamino de mercenario no vacía su equipo mediante el flujo d
   assert.equal(tick(),false);assert.equal(drags,0);assert.match(result[3],/ciclo de sustitución/);
 });
 
+test('equipar un pergamino de mercenario en doll 2 con ranura vacía 12-15 lo coloca sin ciclo de sustitución', () => {
+  const source=fragments[3], start=source.indexOf('  function remoteEquipTick()'), end=source.indexOf('  function remoteMercRoleTick()',start);
+  let placedSlot=null, drags=0, result=null;
+  const item={getAttribute:n=>({'data-hash':'lancero','data-basis':'15-6','data-level':'18'})[n]||''}, inv={querySelectorAll:()=>[item]};
+  const dz12={getAttribute:()=>'',querySelector:()=>({getAttribute:()=>'15-1'})};
+  const dz13={getAttribute:()=>'',querySelector:()=>null};
+  const state={remoteEquipTx:{cmdId:'merc-empty',doll:'2',slot:'12',bag:1,hash:'lancero',at:10000}};
+  const tick=vm.runInNewContext(source.slice(start,end)+'\nremoteEquipTick',{state,Date:{now:()=>10000},mod:'overview',params:new URLSearchParams('doll=2'),
+    document:{querySelector(s){if(s==='#doll')return {value:'2'};if(s==='#inv')return inv;if(s.includes('ui-droppable')&&s.includes('"12"'))return dz12;if(s.includes('ui-droppable')&&s.includes('"13"'))return dz13;return null;},querySelectorAll:()=>[]},
+    location:{href:'https://example.test/'},URL,visible:()=>true,save(){},log(){},dragFood(from,dz){drags++;placedSlot=dz===dz13?'13':'other';return true;},finishRemoteTx:(...args)=>{result=args;return false;}});
+  assert.equal(tick(),true);
+  assert.equal(drags,1);
+  assert.equal(placedSlot,'13');
+  assert.equal(state.remoteEquipTx.targetSlot,'13');
+  assert.equal(result,null);
+});
+
 test('timeout durante arrastre conserva incertidumbre y no repite movimiento', () => {
   const source = fragments[3], start = source.indexOf('  function remoteEquipTick()'), end = source.indexOf('  function remoteMercRoleTick()', start);
   const state = { remoteEquipTx: { cmdId: 'equip', stage: 'awaitDrop', at: 1 } };
@@ -344,4 +361,31 @@ test('captura IDs de mensajes de subasta sin atribuirles un objeto',async()=>{
  const boxes=[{id:'',querySelector:()=>null},{id:'message100',querySelector:()=>({textContent:'Has ganado una subasta.'})},{id:'message99',querySelector:()=>({textContent:'Te han sobrepujado en una subasta.'})}];
  const ctx={state,window:{},remoteCfg:{enabled:true},ownerActive:true,verified:()=>true,captcha:()=>false,captureLocalPassiveTelemetry:()=>{},mod:'messages',sub:'messageShow',params:new URLSearchParams('folder=0'),document:{querySelector:()=>null,querySelectorAll:s=>s==='#content .message_box'?boxes:[]},location:{href:'https://example.test/'},Date,Number,Set,Map,JSON,save(){},log(){},ackRemoteCommand:async(...a)=>acks.push(a),sendRemoteHeartbeat:async()=>{},setTimeout(){},URL};
  const tick=vm.runInNewContext(`${source.slice(start,end)}\nrunRemoteScanStep`,ctx);tick();await new Promise(r=>setImmediate(r));assert.equal(acks.length,1);assert.equal(acks[0][1],true);assert.deepEqual(JSON.parse(JSON.stringify(acks[0][3].auctionMessages.entries)),[{id:'100',won:true},{id:'99',won:false}]);
+});
+
+test('remoteAuctionBidTick filtra primero por categoría basis y recurre a itemType=0 si no aparece', () => {
+  const market = fragments[3];
+  const start = market.indexOf('  function remoteAuctionBidTick()');
+  const end = market.indexOf('  function remoteEquipTick()', start);
+  const dests = [];
+  const finishCalls = [];
+  const state = { remoteAuctionBidTx: { cmdId: 'bid-1', auctionId: '555', ttype: 'gladiator', basis: '6-1', maxBid: 5000, at: Date.now() } };
+  const ctx = {
+    state, mod: 'overview', params: new URLSearchParams('sh=abc'), Date, Number, String, JSON,
+    document: { querySelector: () => null },
+    location: { assign: url => dests.push(url), href: 'https://s65-es.gladiatus.gameforge.com/game/index.php' },
+    save: () => {}, visible: () => true, goldBalance: () => 50000, localStorage: { getItem: () => null }, KEY: 'k',
+    finishRemoteTx: (...a) => { finishCalls.push(a); return false; },
+  };
+  const fn = vm.runInNewContext(`${market.slice(start, end)}\nremoteAuctionBidTick`, ctx);
+  assert.equal(fn(), true);
+  assert.match(dests[0], /itemType=6/);
+  ctx.mod = 'auction';
+  ctx.params = new URLSearchParams('mod=auction&itemType=6&itemQuality=-1&sh=abc');
+  assert.equal(fn(), true);
+  assert.equal(state.remoteAuctionBidTx.triedAllTypes, true);
+  assert.equal(finishCalls.length, 0);
+  state.lastNavigationAt = 0;
+  assert.equal(fn(), true);
+  assert.match(dests[1], /itemType=0/);
 });

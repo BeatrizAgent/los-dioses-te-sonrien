@@ -6,6 +6,53 @@ const source=await readFile(new URL('../src/bot/30-guild-market.js',import.meta.
 const code=source.slice(0,source.indexOf('  function goldItem('))+source.slice(source.indexOf('  // Reparación del personaje:'));
 const makeItem=(pct=50,hash='hashA')=>{const attrs={'data-tooltip':JSON.stringify([[['Botas Lucius','purple'],['Vinculado al alma de: CassiusFerox','white'],[`Durabilidad 100/100 (100%)`,'white'],[`Refinamiento ${pct}/100 (${pct}%)`,'white']]]),'data-hash':hash,'data-basis':'8-4','data-quality':'2','data-level':'104','data-measurement-x':'2','data-measurement-y':'2'};return {getAttribute:k=>attrs[k]??null,parentElement:{getAttribute:()=> '10'}}};
 function setup(tx=null, overrides={}) {const state={repairTx:tx}, calls=[];const c={state,selectMainGladiator:()=> 'ready',mainGladiatorSelected:()=>true,BUILD_CONFIG:{modules:{repair:true}},Date,Number,String,URL,Object,Array,JSON,params:new URLSearchParams('mod=overview'),mod:'overview',sub:'',document:{querySelector:()=>null,querySelectorAll:()=>[]},visible:x=>!!x,validItemHash:x=>typeof x==='string'&&x.length>0,save:()=>{},log:()=>{},stop:m=>{state.running=false;state.message=m;calls.push(m)},goldBalance:()=>200000,dragFood:()=>true,...overrides};vm.createContext(c);vm.runInContext(code,c);c.realRepairFreeRect=c.repairFreeRect;c.repairFreeRect=()=>({left:0,top:0,width:64,height:64});return {c,state,calls};}
+test('transacciones por hueco preservan forjas y rechazan acciones solapadas o inciertas',()=>{
+ const {c,state}=setup();
+ const first={slot:0,stage:'crafting',nextForgeCheckAt:Date.now()+60000};
+ state.forgeRecoveryTx=first;assert.equal(c.hasActiveForgeRecovery(),true);
+ const second={slot:1,stage:'scanBefore'};assert.equal(c.queueForgeRecovery(second),true);
+ assert.equal(state.forgeRecoveryJobs[0],first);assert.equal(state.forgeRecoveryJobs[1],second);
+ assert.equal(c.queueForgeRecovery({slot:2,stage:'scanBefore'}),false);
+ second.blocked=true;assert.equal(c.queueForgeRecovery({slot:1,stage:'scanBefore'}),false);
+ assert.equal(c.queueForgeRecovery({slot:2,stage:'scanBefore'}),true);
+});
+test('planificador reanuda otra ranura vencida tras restaurar estado persistido',()=>{
+ const {c,state}=setup();const now=Date.now();
+ state.forgeRecoveryJobs=JSON.parse(JSON.stringify({0:{slot:0,stage:'crafting',nextForgeCheckAt:now+60000},1:{slot:1,stage:'crafting',nextForgeCheckAt:now-1}}));
+ state.forgeRecoveryTx={...state.forgeRecoveryJobs[0]};let ran=-1;
+ c.forgeRecoveryTick=()=>{ran=c.state.forgeRecoveryTx.slot;return true;};
+ assert.equal(c.safeForgeRecoveryTick(),true);assert.equal(ran,1);assert.equal(state.forgeRecoveryTx,state.forgeRecoveryJobs[1]);
+ assert.equal(state.forgeRecoveryJobs[0].stage,'crafting');
+});
+test('adopción verifica identidad y ranura sin pagar ni iniciar otra forja',()=>{
+ let clicks=0;const name='Anillo azul Lucius de la delicadeza';
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===1 && ['tabActive','forge_crafting'].includes(s)},click:()=>clicks++}));
+ const document={querySelector:s=>s==='#forge_infobox'?{textContent:`Objeto seleccionado: ${name} Información`}:null,querySelectorAll:()=>slots};
+ const {c}=setup(null,{host:'s65-es.gladiatus.gameforge.com',accountName:'PrimusFlavius',mod:'forge',sub:'forge',document});
+ const args={adoptOnly:true,server:'s65-es',character:'PrimusFlavius',slot:1,name,basis:'6-1'};
+ assert.equal(c.prepareForgeWatch({...args,character:'otro'}),null);
+ const tx=c.prepareForgeWatch(args);assert.equal(c.forgeCraftTick(tx),true);assert.equal(tx.stage,'scanWatchBefore');assert.equal(clicks,0);
+ const bad=c.prepareForgeWatch({...args,name:'Otro'});assert.equal(c.forgeCraftTick(bad),false);assert.equal(bad.blocked,true);assert.equal(clicks,0);
+});
+test('adopción de éxito observado pasa a recogida y revalida bloqueo anterior una sola vez',()=>{
+ const name='Espada corta Antonius del Asesinato',tx={slot:0,stage:'scanWatchBefore',adopted:true,blocked:true,problem:'Captura de paquetes incompleta o duplicada.',scan:{items:[],pages:[1]}};
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===0 && ['tabActive','forge_finished-succeeded'].includes(s)}}));
+ const document={querySelector:s=>s==='#forge_infobox'?{textContent:`Objeto seleccionado: ${name} Información`}:null,querySelectorAll:()=>slots};
+ const {c,state}=setup(null,{host:'s65-es.gladiatus.gameforge.com',accountName:'PrimusFlavius',mod:'forge',sub:'forge',document});
+ tx.recipe={name,base:'1-2'};state.forgeRecoveryJobs={0:tx};state.forgeRecoveryTx=tx;
+ c.forgeRecoveryJobs();assert.equal(tx.stage,'watchValidate');assert.equal(tx.blocked,undefined);assert.equal(tx.scan,undefined);
+ assert.equal(c.forgeCraftTick(tx),true);assert.equal(tx.stage,'package');
+ tx.stage='scanWatchBefore';tx.blocked=true;tx.problem='Captura de paquetes incompleta o duplicada.';c.forgeRecoveryJobs();assert.equal(tx.blocked,true);
+});
+test('revisa ranura propia tras navegar sin repetir pago ni tocar otra forja',()=>{
+ let active=0,clicks=0,navigations=0;
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>s==='tabActive'?i===active:i===1&&s==='forge_finished-succeeded'},click:()=>{clicks++;active=i;}}));
+ const {c}=setup(null,{mod:'overview',smeltNav:()=>{navigations++;return true;},document:{querySelector:()=>null,querySelectorAll:()=>slots}});
+ const tx={stage:'crafting',slot:1,recipe:{name:'Anillo'}};
+ assert.equal(c.forgeCraftTick(tx),true);assert.equal(navigations,1);assert.equal(tx.blocked,undefined);
+ c.mod='forge';c.sub='forge';assert.equal(c.forgeCraftTick(tx),true);assert.equal(clicks,1);
+ assert.equal(c.forgeCraftTick(tx),true);assert.equal(tx.stage,'package');assert.equal(clicks,1);assert.equal(tx.selectSlotAt,undefined);
+});
 test('orden de forja exige receta y pieza coherentes y queda ligada a la identidad actual',()=>{
  const {c}=setup(null,{host:'s64-es.gladiatus.gameforge.com',accountName:'carrazera2'});
  const args={slot:0,goldReserve:20000,recipe:{base:'1',prefix:'0',suffix:'0',name:'Garrote'},item:{name:'Garrote',basis:'1-1'}};
@@ -14,6 +61,9 @@ test('orden de forja exige receta y pieza coherentes y queda ligada a la identid
  assert.equal(c.prepareForgeCommand({...args,item:{name:'Garrote',basis:''}}).stage,'scanBefore');
  assert.equal(c.prepareForgeCommand({...args,item:{name:'Garrote',basis:'20-1'}}),null);
  assert.equal(c.prepareForgeCommand({...args,goldReserve:-1}),null);
+ assert.equal(c.prepareForgeCommand({...args,quality:'1',maxRuns:1,premium:false,currency:'gold'}).quality,'1');
+ assert.equal(c.prepareForgeCommand({...args,quality:'2'}).quality,'2');
+ for(const change of [{quality:'3'},{maxRuns:2},{premium:true},{currency:'rubies'},{useRubies:true},{premiumRetry:true}]) assert.equal(c.prepareForgeCommand({...args,...change}),null);
 });
 test('reconciliación manual exige pieza única, baúl e identidad de receta',()=>{
  const tx={blocked:true,stage:'crafting',recipe:{name:'Botas Lucius'}};
@@ -66,6 +116,29 @@ test('captura de paquetes exige páginas consecutivas y rechaza duplicados sin c
  assert.equal(scan.complete,true);assert.equal(scan.items[1].page,2);
  assert.equal(c.forgeSnapshotPage(scan,3,[],false),false);
 });
+test('paquetes iguales con contenedores distintos se cuentan sin aceptar la misma fila dos veces',()=>{
+ const {c}=setup(),scan={items:[],pages:[],complete:false};
+ const a={packageId:'-101',hash:'igual'},b={packageId:'-102',hash:'igual'};
+ assert.equal(c.forgeSnapshotPage(scan,1,[a,b],true),true);
+ assert.equal(c.forgeSnapshotPage(scan,2,[a],false),false);
+ assert.equal(c.forgeSnapshotPage(scan,2,[{packageId:'-103',hash:'igual'}],false),true);
+ assert.equal(scan.items.length,3);
+});
+test('restos iguales a anteriores se identifican por incremento y no por hash único',()=>{
+ const {c}=setup(),old={packageId:'-101',hash:'igual',source:'Herrería',basis:'18-1',amount:2,quality:0};
+ const next={...old,packageId:'-102'};
+ const before={complete:true,items:[old]},after={complete:true,items:[old,next]};
+ const fresh=c.forgeSalvageCandidates(before,after);
+ assert.equal(fresh.length,1);assert.equal(fresh[0].packageId,'-102');
+ assert.equal(c.forgePackageStorageInventory(after,fresh).items.length,2);
+ assert.equal(c.forgeSalvageCandidates(before,{complete:true,items:[]}),null);
+});
+test('solo reanuda lectura antigua anterior a cualquier envío',()=>{
+ const {c,state}=setup();
+ const job={slot:3,adopted:true,blocked:true,stage:'scanWatchBefore',problem:'Captura de paquetes incompleta o duplicada: identificador duplicado en página 1.'};
+ state.forgeRecoveryJobs={3:job};c.forgeRecoveryJobs();assert.equal(job.stage,'watchValidate');assert.equal(job.blocked,undefined);
+ job.stage='scanWatchBefore';job.blocked=true;c.forgeRecoveryJobs();assert.equal(job.blocked,true);
+});
 test('recuperación abre paquetes antes de mover y no repite un traslado pendiente fuera de página',()=>{
  let nav=0;const tx={stage:'collect',server:'s64-es',character:'Cuenta'};
  const {c}=setup(null,{ownerActive:true,captcha:()=>false,verified:()=>true,host:'s64-es.gladiatus.gameforge.com',accountName:'Cuenta',mod:'overview',smeltNav:()=>{nav++;return true;}});
@@ -84,11 +157,33 @@ test('escaneo de forja recorre páginas y solo termina tras observar la última'
  page=2;loc.href=urls[0];assert.equal(c.forgeRecoveryTick(),true);tx.scanLoadedAt=Date.now()-6000;
  assert.equal(c.forgeRecoveryTick(),true);assert.equal(tx.stage,'readyForge');assert.equal(tx.before.complete,true);assert.equal(tx.before.items.length,2);
 });
+test('escaneo de forja soporta paginación doble de GCA sin duplicados',()=>{
+ const tx={stage:'scanBefore',server:'s65-es',character:'Cuenta'},urls=[];
+ const loc={origin:'https://s65-es.gladiatus.gameforge.com',href:'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=packages',assign:u=>urls.push(u)};
+ let page=1;const item=(id,hash)=>({getAttribute:k=>k==='data-hash'?hash:null,parentElement:{getAttribute:k=>k==='data-container-number'?id:null},closest:()=>({textContent:'Herrería'})});
+ const document={querySelector:s=>s==='#packages'?{querySelectorAll:()=>[item(page===1?'-101':'-102',page===1?'h1':'h2')]}:s==='.paging_right_step'&&page===1?{getAttribute:()=>'?mod=packages&page=1&page=3'}:s==='.paging_numbers_current'?{nextElementSibling:page===1?{textContent:'3'}:null}:null};
+ const {c}=setup(null,{ownerActive:true,captcha:()=>false,verified:()=>true,host:'s65-es.gladiatus.gameforge.com',accountName:'Cuenta',mod:'packages',location:loc,document});
+ c.repairItem=()=>null;c.state.forgeRecoveryTx=tx;
+ assert.equal(c.forgeRecoveryTick(),true);tx.scanLoadedAt=Date.now()-6000;
+ assert.equal(c.forgeRecoveryTick(),true);assert.equal(tx.scan.expectedPage,3);assert.match(urls[0],/page=3/);
+ page=3;loc.href=urls[0];assert.equal(c.forgeRecoveryTick(),true);tx.scanLoadedAt=Date.now()-6000;
+ assert.equal(c.forgeRecoveryTick(),true);assert.equal(tx.stage,'readyForge');assert.deepEqual(Array.from(tx.before.pages),[1,3]);
+});
 test('escaneo de forja rechaza filtros de paquetes antes de leer o mover',()=>{
  const tx={stage:'scanBefore',server:'s64-es',character:'Cuenta'};
  const location={origin:'https://s64-es.gladiatus.gameforge.com',href:'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=packages&f=7'};
  const {c}=setup(null,{ownerActive:true,captcha:()=>false,verified:()=>true,host:'s64-es.gladiatus.gameforge.com',accountName:'Cuenta',mod:'packages',location});c.state.forgeRecoveryTx=tx;
  assert.equal(c.forgeRecoveryTick(),false);assert.equal(tx.blocked,true);assert.match(tx.problem,/Filtro/);
+});
+test('captura duplicada reinicia lectura limitada y conserva bloqueo al persistir',()=>{
+ const tx={stage:'scanWatchBefore',server:'s64-es',character:'Cuenta',scan:{items:[{hash:'same'}],pages:[1],complete:false},scanLoadedPage:2,scanLoadedAt:Date.now()-6000},urls=[];
+ const location={origin:'https://s64-es.gladiatus.gameforge.com',href:'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=packages&page=2',assign:u=>urls.push(u)};
+ const item={getAttribute:k=>k==='data-hash'?'same':null,closest:()=>({textContent:'Herrería'})};
+ const document={querySelector:s=>s==='#packages'?{querySelectorAll:()=>[item]}:null};
+ const {c}=setup(null,{ownerActive:true,captcha:()=>false,verified:()=>true,host:'s64-es.gladiatus.gameforge.com',accountName:'Cuenta',mod:'packages',location,document});c.repairItem=()=>null;c.state.forgeRecoveryTx=tx;
+ assert.equal(c.forgeRecoveryTick(),true);assert.equal(tx.snapshotRetries,1);assert.equal(tx.scan,undefined);assert.equal(urls.length,1);
+ tx.snapshotRetries=2;tx.scan={items:[{hash:'same'}],pages:[1],complete:false};tx.scanLoadedPage=2;tx.scanLoadedAt=Date.now()-6000;delete tx.scanNav;
+ assert.equal(c.forgeRecoveryTick(),false);assert.equal(tx.blocked,true);assert.match(tx.problem,/identificador duplicado en página 2/);assert.equal(urls.length,1);
 });
 test('fabricación persiste pago, recursos e inicio y espera confirmación antes de cada acción',()=>{
  const tx={stage:'readyForge',server:'s64-es',character:'Cuenta',slot:0,goldReserve:100,before:{complete:true,items:[]},item:{name:'Garrote',basis:'1-1',quality:'0',level:'1',owner:'',width:1,height:1},recipe:{base:'1',prefix:'0',suffix:'0',name:'Garrote'}};
@@ -105,6 +200,26 @@ test('fabricación persiste pago, recursos e inicio y espera confirmación antes
  c.forgeRecoveryTick();c.forgeRecoveryTick();assert.deepEqual(actions,['pago']);
  kind='forge_opened';balance=900;c.forgeRecoveryTick();c.forgeRecoveryTick();c.forgeRecoveryTick();c.forgeRecoveryTick();assert.deepEqual(actions,['pago','recursos','inicio']);
  kind='forge_crafting';c.forgeRecoveryTick();kind='forge_finished-succeeded';c.forgeRecoveryTick();assert.equal(tx.stage,'package');assert.deepEqual(actions,['pago','recursos','inicio']);
+});
+test('Lucius carga exactamente recursos azules disponibles, sin sustituir por estándar',()=>{
+ const tx={stage:'resources',slot:0,quality:'1',recipe:{base:'1',prefix:'122',suffix:'0',name:'Garrote Lucius'}};
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===0&&(s==='tabActive'||s==='forge_opened')}}));
+ const option=(value,text)=>({value,selectedOptions:[{textContent:text,getAttribute:()=>null}]});
+ const select={value:'',options:[{value:'-1',textContent:'Estándar (4/4)'},{value:'1',textContent:'Neptuno (4/4)'}]};let clicks=0;
+ const elems={'#basic0':option('1','Garrote'),'#prefix0':option('122','Lucius'),'#suffix0':option('0','-'),'#forge_infobox':{textContent:'Objeto seleccionado: Garrote Lucius Información'},'#resource-quality':select,'#storage-to-warehouse':{click:()=>clicks++}};
+ const {c}=setup(null,{mod:'forge',sub:'forge',document:{querySelector:s=>elems[s]||null,querySelectorAll:()=>slots}});
+ assert.equal(c.forgeCraftTick(tx),true);assert.equal(select.value,'1');assert.equal(clicks,1);assert.equal(tx.stage,'awaitResources');
+ tx.stage='resources';tx.blocked=false;select.options[1].textContent='Neptuno (1/4)';assert.equal(c.forgeCraftTick(tx),false);assert.equal(clicks,1);assert.equal(tx.blocked,true);
+});
+test('Lucius de la delicadeza solicita materiales Marte solo si hay cantidad suficiente',()=>{
+ const tx={stage:'resources',slot:0,quality:'2',recipe:{base:'8-1',prefix:'122',suffix:'96',name:'Anillo Lucius de la delicadeza'}};
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===0&&(s==='tabActive'||s==='forge_opened')}}));
+ const option=(value,text)=>({value,selectedOptions:[{textContent:text,getAttribute:()=>null}]});
+ const select={value:'',options:[{value:'1',textContent:'Neptuno (5/5)'},{value:'2',textContent:'Marte (5/5)'}]};let clicks=0;
+ const elems={'#basic0':option('8-1','Anillo'),'#prefix0':option('122','Lucius'),'#suffix0':option('96','de la delicadeza'),'#forge_infobox':{textContent:'Objeto seleccionado: Anillo Lucius de la delicadeza Información'},'#resource-quality':select,'#storage-to-warehouse':{click:()=>clicks++}};
+ const {c}=setup(null,{mod:'forge',sub:'forge',document:{querySelector:s=>elems[s]||null,querySelectorAll:()=>slots}});
+ assert.equal(c.forgeCraftTick(tx),true);assert.equal(select.value,'2');assert.equal(clicks,1);
+ tx.stage='resources';select.options[1].textContent='Marte (2/5)';assert.equal(c.forgeCraftTick(tx),false);assert.equal(tx.blocked,true);assert.equal(clicks,1);
 });
 test('recoge directamente la pieza forjada una vez y confirma un objeto nuevo en el baúl',()=>{
  const tx={stage:'package',slot:0,recipe:{base:'8-4',name:'Botas Lucius'},item:{name:'Botas Lucius',basis:''}};
@@ -125,7 +240,7 @@ test('herrería sin submod se reconoce solo cuando sus controles están presente
  let controls=true, nav=0;
  const doc={querySelector:s=>controls && ['#forge_nav','#basic0'].includes(s)?{}:null,querySelectorAll:s=>s==='#forge_nav > div'?slots:[]};
  const {c}=setup(null,{mod:'forge',sub:'',document:doc,smeltNav:()=>{nav++;return true;}});
- assert.equal(c.forgeCraftTick(tx),true);assert.equal(tx.stage,'crafting');assert.equal(nav,0);
+ assert.equal(c.forgeCraftTick(tx),false);assert.equal(tx.stage,'crafting');assert.equal(nav,0);assert.ok(tx.nextForgeCheckAt>Date.now());
  controls=false;tx.stage='readyForge';assert.equal(c.forgeCraftTick(tx),true);assert.equal(nav,1);
 });
 
@@ -155,22 +270,76 @@ test('candidatos de restos excluyen paquetes anteriores y rechazan datos incompl
 });
 test('el envío de restos se hace una sola vez y se detiene antes del depósito',()=>{
  let clicks=0,closed=false;
- const tx={stage:'failedPackage',slot:0,recipe:{name:'Garrote'}};
+ const tx={stage:'failedPackage',slot:0,recipe:{name:'Garrote'},before:{complete:true,items:[]}};
  const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===0&&(s==='tabActive'||(closed?s==='forge_closed':s==='forge_finished-failed'))}}));
  const button={textContent:'Enviar en forma de paquete',click:()=>clicks++};
- const document={querySelector:s=>s==='#slot-finished-failed #forge_lootbox'?button:null,querySelectorAll:s=>s==='#forge_nav > div'?slots:[]};
+ const document={querySelector:s=>s==='#slot-finished-failed #forge_lootbox'?button:s==='#forge_infobox'?{textContent:'Objeto seleccionado: Garrote Información'}:null,querySelectorAll:s=>s==='#forge_nav > div'?slots:[]};
  const {c}=setup(null,{mod:'forge',sub:'forge',document});
  assert.equal(c.forgeCraftTick(tx),true);assert.equal(clicks,1);assert.equal(tx.stage,'awaitFailedPackage');
  assert.equal(c.forgeCraftTick(tx),true);assert.equal(clicks,1);
  closed=true;assert.equal(c.forgeCraftTick(tx),true);assert.equal(tx.stage,'scanSalvage');assert.equal(tx.outcome,'failed_salvage_packaged');assert.equal(clicks,1);
 });
-test('escaneo tras fallo identifica restos nuevos y mantiene depósito bloqueado',()=>{
+test('no envía restos si cambió la pieza o falta captura previa completa',()=>{
+ let clicks=0,preview='Garrote';
+ const slots=Array.from({length:6},(_,i)=>({classList:{contains:s=>i===0&&['tabActive','forge_finished-failed'].includes(s)}}));
+ const document={querySelector:s=>s==='#slot-finished-failed #forge_lootbox'?{textContent:'Enviar en forma de paquete',click:()=>clicks++}:s==='#forge_infobox'?{textContent:`Objeto seleccionado: ${preview} Información`}:null,querySelectorAll:()=>slots};
+ const {c}=setup(null,{mod:'forge',sub:'forge',document});
+ for(const before of [undefined,{complete:false,items:[]}]) {const tx={stage:'failedPackage',slot:0,recipe:{name:'Garrote'},before};assert.equal(c.forgeCraftTick(tx),false);assert.equal(tx.blocked,true);}
+ preview='Otra pieza';const tx={stage:'failedPackage',slot:0,recipe:{name:'Garrote'},before:{complete:true,items:[]}};
+ assert.equal(c.forgeCraftTick(tx),false);assert.equal(tx.blocked,true);assert.equal(clicks,0);
+});
+test('calidad de paquete verde sin atributo exige clase inequívoca',()=>{
+ const {c}=setup();
+ const item=(raw,classes)=>({getAttribute:()=>raw,classList:{contains:s=>classes.includes(s)}});
+ assert.equal(c.forgePackageQuality(item(null,['item-i-green'])),0);
+ assert.equal(c.forgePackageQuality(item(null,[])),null);
+ assert.equal(c.forgePackageQuality(item(null,['item-i-green','item-i-blue'])),null);
+ assert.equal(c.forgePackageQuality(item('1',['item-i-green'])),null);
+ assert.equal(c.forgePackageQuality(item('1',['item-i-blue'])),1);
+ assert.equal(c.forgePackageQuality(item('5',[])),null);
+});
+test('escaneo tras fallo identifica restos y prepara nueva comprobación de fuente',()=>{
  const tx={stage:'scanSalvage',before:{complete:true,items:[{hash:'old'}]},scan:{items:[],pages:[],complete:false},scanLoadedPage:1,scanLoadedAt:Date.now()-6000};
  const item={getAttribute:k=>({'data-hash':'new','data-basis':'18-1','data-amount':'2','data-quality':'-1'}[k]??null),closest:()=>({textContent:'Herrería'})};
  const location={origin:'https://s64-es.gladiatus.gameforge.com',href:'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=packages'};
  const document={querySelector:s=>s==='#packages'?{querySelectorAll:()=>[item]}:null};
  const {c}=setup(null,{mod:'packages',location,document});c.repairItem=()=>null;
- assert.equal(c.forgeScanTick(tx),false);assert.equal(tx.blocked,true);assert.equal(tx.salvage.length,1);assert.equal(tx.salvage[0].hash,'new');assert.match(tx.problem,/depósito pendiente/i);
+ assert.equal(c.forgeScanTick(tx),true);assert.equal(tx.stage,'scanStorage');assert.equal(tx.salvage.length,1);assert.equal(tx.salvage[0].hash,'new');
+});
+test('depósito guarda solo paquetes una vez y confirma saldos tras recargar',()=>{
+ let clicks=0,reloads=0,stock={'1':{'-1':10}};
+ const inv={checked:true,click(){this.checked=false;}},pkg={checked:false,click(){this.checked=true;}};
+ const button={disabled:false,click(){clicks++;assert.equal(tx.stage,'awaitStorage');}};
+ const options=[{value:'1',textContent:'Madera'}];
+ const document={querySelector:s=>({'#from-inventory':inv,'#from-packages':pkg,'#store':button,'#remove-resource-amount':{getAttribute:()=>JSON.stringify(stock)}}[s]||null),querySelectorAll:s=>s==='#remove-resource-type option'?options:[]};
+ const tx={stage:'storeSalvage',storageScannedAt:Date.now(),storageInventory:{complete:true,items:[{basis:'18-1',name:'Madera',amount:3,quality:-1}]}};
+ const {c}=setup(null,{mod:'forge',sub:'storage',document,location:{reload:()=>reloads++}});
+ assert.equal(c.forgeStorageTick(tx),true);assert.equal(inv.checked,false);assert.equal(clicks,0);
+ assert.equal(c.forgeStorageTick(tx),true);assert.equal(pkg.checked,true);assert.equal(clicks,0);
+ assert.equal(c.forgeStorageTick(tx),true);assert.equal(clicks,1);assert.equal(tx.stage,'awaitStorage');
+ tx.actionAt=Date.now()-4000;assert.equal(c.forgeStorageTick(tx),true);assert.equal(reloads,1);assert.equal(clicks,1);
+ stock={'1':{'-1':13}};assert.equal(c.forgeStorageTick(tx),true);assert.equal(tx.finished,true);assert.equal(tx.outcome,'failed_salvage_stored');assert.equal(clicks,1);
+});
+test('depósito no repite envío incierto y bloquea capacidad insuficiente',()=>{
+ let clicks=0;const controls={'#from-inventory':{checked:false},'#from-packages':{checked:true},'#store':{click:()=>clicks++},'#remove-resource-amount':{getAttribute:()=>JSON.stringify({'1':{'-1':99999}})}};
+ const document={querySelector:s=>controls[s]||null,querySelectorAll:()=>[{value:'1',textContent:'Madera'}]};
+ const {c}=setup(null,{mod:'forge',sub:'storage',document});
+ const tx={stage:'storeSalvage',storageScannedAt:Date.now(),storageInventory:{complete:true,items:[{basis:'18-1',name:'Madera',amount:1,quality:-1}]}};
+ assert.equal(c.forgeStorageTick(tx),false);assert.equal(tx.blocked,true);assert.equal(clicks,0);
+ const pending={stage:'awaitStorage',actionAt:Date.now()-31000,storageReloaded:true,storageExpected:[{id:'1',quality:'-1',before:1,amount:1,after:2}]};
+ assert.equal(c.forgeStorageTick(pending),false);assert.equal(pending.blocked,true);assert.equal(clicks,0);
+});
+test('depósito no procesa fuentes con trozos de pergamino',()=>{
+ const {c}=setup(),salvage={hash:'resto',basis:'18-1',amount:1,quality:0};
+ assert.equal(c.forgePackageStorageInventory({complete:true,items:[salvage,{hash:'scroll',basis:'18-71',amount:1,quality:0}]},[salvage]),null);
+});
+test('segunda lectura de paquetes bloquea si cambia la fuente antes del depósito',()=>{
+ const salvage={hash:'new',basis:'18-1',amount:2,quality:-1},tx={stage:'scanStorage',salvage:[salvage],storageInventory:{complete:true,items:[salvage]},scan:{items:[],pages:[],complete:false},scanLoadedPage:1,scanLoadedAt:Date.now()-6000};
+ const item=amount=>({getAttribute:k=>({'data-hash':'new','data-basis':'18-1','data-amount':String(amount),'data-quality':'-1'}[k]??null),closest:()=>({textContent:'Herrería'})});
+ const document={querySelector:s=>s==='#packages'?{querySelectorAll:()=>[item(3)]}:null};
+ const location={origin:'https://s64-es.gladiatus.gameforge.com',href:'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=packages'};
+ const {c}=setup(null,{mod:'packages',location,document});c.repairItem=()=>null;
+ assert.equal(c.forgeScanTick(tx),false);assert.equal(tx.blocked,true);assert.match(tx.problem,/fuente/);
 });
 test('el depósito rechaza fuentes incompletas, saldos desconocidos y excedentes acumulados',()=>{
  const {c}=setup();

@@ -210,19 +210,36 @@ test('la herrería transmite una vista previa sin iniciar fabricación ni confun
   const el={ '#basic0':{value:'1-1',selectedOptions:[opt('1-1','','Garrote')]}, '#prefix0':{value:'0',selectedOptions:[prefix]}, '#suffix0':{value:'20',selectedOptions:[suffix]}, '#forge_start':{classList:{contains:()=>true},hasAttribute:()=>false}, '#forge_infobox':{textContent:'Objeto seleccionado: Garrote del conflicto Información'}, '#forge_chance_of_success':{textContent:'Probabilidad de éxito: 54%'}, '#forge_duration':{textContent:'Duración: 00:00:09'} };
   el['#prefix0'].options=[prefix,opt('8','Lucius','Lucius')];
   el['#suffix0'].options=[prefix,suffix];
-  const document={querySelector:s=>s.includes('select[name*="prefix"') ? {} : el[s]||null,querySelectorAll:s=>s.startsWith('select[name*="prefix"')?[prefix]:s.startsWith('select[name*="suffix"')?[prefix,suffix]:[]};
+  el['#basic0'].options=[opt('1-1','Garrote','Garrote'),opt('6-1','Anillo azul','Anillo azul')];
+  const slots=Array.from({length:6},(_,i)=>({classList:{contains:cls=>i===0?['tabActive','forge_crafting'].includes(cls):cls==='forge_closed'}}));
+  el['#forge_time_remaining']={textContent:'01:03:48'};
+  const document={querySelector:s=>s.includes('select[name*="prefix"') ? {} : el[s]||null,querySelectorAll:s=>s==='#forge_nav > div'?slots:s.startsWith('select[name*="prefix"')?[prefix]:s.startsWith('select[name*="suffix"')?[prefix,suffix]:[]};
   const ctx={document,state,mod:'forge',sub:'forge',params:new URLSearchParams(),Date,Number,Set,Map,JSON,visible:()=>true,save(){saved++;}};
   vm.runInNewContext(code+'\ncaptureLocalPassiveTelemetry()',ctx);
   assert.equal(state.forgePreview.base,'Garrote'); assert.equal(state.forgePreview.prefix,''); assert.equal(state.forgePreview.suffix,'del conflicto'); assert.equal(state.forgePreview.canStart,false);
   assert.equal(state.forgePreview.baseValue,'1-1'); assert.equal(state.forgePreview.suffixValue,'20');
   assert.equal(state.forgeCatalog.prefixes[0].name,'Lucius');
   assert.equal(state.forgeCatalog.suffixes[0].value,'20');
+  assert.equal(state.forgeCatalog.bases[1].value,'6-1');
+  assert.equal(state.forgeSlotsObservation.slots.length,6);assert.equal(state.forgeSlotsObservation.slots[0].status,'crafting');assert.equal(state.forgeSlotsObservation.slots[0].remaining,'01:03:48');assert.equal(state.forgeSlotsObservation.slots[1].status,'idle');
   assert.deepEqual(Array.from(state.knownScrolls.prefixes),[]); assert.deepEqual(Array.from(state.knownScrolls.suffixes),['del conflicto']); assert.equal(saved,1);
   // El servidor aún muestra la receta anterior: no registrar su probabilidad.
   el['#forge_infobox'].textContent='Objeto seleccionado: Garrote Información';
   el['#forge_chance_of_success'].textContent='Probabilidad de éxito: 1%';
   vm.runInNewContext(code+'\ncaptureLocalPassiveTelemetry()',ctx);
   assert.equal(state.forgePreview.chance,'Probabilidad de éxito: 54%');
+  // El juego español coloca el prefijo después del nombre base.
+  const lucius=opt('122','Lucius','Lucius [84]');
+  el['#prefix0'].value='122';el['#prefix0'].selectedOptions=[lucius];
+  el['#basic0'].value='6-1';el['#basic0'].selectedOptions=[opt('6-1','Anillo azul','(1lvl) Anillo azul')];
+  el['#suffix0'].value='96';el['#suffix0'].selectedOptions=[opt('96','de la delicadeza','de la delicadeza')];
+  el['#forge_infobox'].textContent='Objeto seleccionado: Anillo azul Lucius de la delicadeza Información';
+  vm.runInNewContext(code+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.forgePreview.baseValue,'6-1');assert.equal(state.forgePreview.prefixValue,'122');assert.equal(state.forgePreview.suffixValue,'96');
+  // Restaurar receta anterior para comprobar ruta sin submod.
+  el['#prefix0'].value='0';el['#prefix0'].selectedOptions=[prefix];
+  el['#basic0'].value='1-1';el['#basic0'].selectedOptions=[opt('1-1','','Garrote')];
+  el['#suffix0'].value='20';el['#suffix0'].selectedOptions=[suffix];
   // La ruta general de la herrería carece de submod en algunos enlaces.
   el['#forge_infobox'].textContent='Objeto seleccionado: Garrote del conflicto Información';
   el['#forge_nav']={};ctx.sub='';delete state.forgePreview;

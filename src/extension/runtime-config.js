@@ -33,12 +33,13 @@ function toInputConfig(cfg, catalog) {
     dungeonLossLimit: Number.isInteger(Number(base.dungeon?.lossLimit)) ? Number(base.dungeon.lossLimit) : (Number.isInteger(Number(base.dungeonLossLimit)) ? Number(base.dungeonLossLimit) : 3),
     smeltingPriority: ['crystal', 'stamina', 'green-blue', 'scrolls'].includes(base.smeltingPriority) ? base.smeltingPriority : 'crystal',
     smeltFirst: base.smeltFirst === true,
+    smeltPurple: base.smeltPurple === true,
     forge: {
       prefix: typeof base.forge?.prefix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.prefix.trim()) ? base.forge.prefix.trim() : '0',
       base: typeof base.forge?.base === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.base.trim()) ? base.forge.base.trim() : '1-1',
       suffix: typeof base.forge?.suffix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.suffix.trim()) ? base.forge.suffix.trim() : '0',
       name: typeof base.forge?.name === 'string' && base.forge.name.trim() ? base.forge.name.trim().slice(0, 100) : '(1lvl) Garrote',
-      quality: ['-1', '0', '1'].includes(String(base.forge?.quality)) ? String(base.forge.quality) : '-1',
+      quality: ['-1', '0', '1', '2'].includes(String(base.forge?.quality)) ? String(base.forge.quality) : '-1',
       goldReserve: Number.isSafeInteger(Number(base.forge?.goldReserve)) && Number(base.forge.goldReserve) >= 0 ? Number(base.forge.goldReserve) : 2000,
       maxSlots: Number.isInteger(Number(base.forge?.maxSlots)) && Number(base.forge.maxSlots) >= 1 && Number(base.forge.maxSlots) <= 6 ? Number(base.forge.maxSlots) : 2,
       maxRuns: Number.isInteger(Number(base.forge?.maxRuns)) && Number(base.forge.maxRuns) >= 0 && Number(base.forge.maxRuns) <= 100 ? Number(base.forge.maxRuns) : 0,
@@ -49,6 +50,13 @@ function toInputConfig(cfg, catalog) {
       depositMaterials: base.guildStorage?.depositMaterials !== false,
       withdrawMaterials: base.guildStorage?.withdrawMaterials !== false,
       storeInForge: base.guildStorage?.storeInForge !== false,
+    },
+    training: {
+      priority: ['cheapest', 'balanced', 'strength', 'dexterity', 'agility', 'constitution', 'charisma', 'intelligence'].includes(base.training?.priority) ? base.training.priority : 'cheapest',
+      sellScrolls: base.training?.sellScrolls !== false,
+      goldReserve: Number.isSafeInteger(Number(base.training?.goldReserve)) && Number(base.training.goldReserve) >= 0 ? Number(base.training.goldReserve) : 2000,
+      targetBase: Number.isInteger(Number(base.training?.targetBase)) && Number(base.training.targetBase) >= 0 && Number(base.training.targetBase) <= 999 ? Number(base.training.targetBase) : 0,
+      trainFirst: base.training?.trainFirst === true,
     },
     bot24h: base.bot24h === true,
     bot24hConfig: {
@@ -100,6 +108,7 @@ function loadExtConfig(storage, key, fallbackConfig, catalog) {
       auction: { ...baseInput.auction, ...(parsed.auction || {}) },
       forge: { ...baseInput.forge, ...(parsed.forge || {}) },
       guildStorage: { ...baseInput.guildStorage, ...(parsed.guildStorage || {}) },
+      training: { ...baseInput.training, ...(parsed.training || {}) },
       bot24hConfig: { ...baseInput.bot24hConfig, ...(parsed.bot24hConfig || {}) },
       tabernaSync: false,
       allianceChat: false,
@@ -121,6 +130,7 @@ function mergeConfigPatch(currentConfig, patch, catalog) {
     auction: { ...base.auction, ...(src.auction && typeof src.auction === 'object' ? src.auction : {}) },
     forge: { ...base.forge, ...(src.forge && typeof src.forge === 'object' ? src.forge : {}) },
     guildStorage: { ...base.guildStorage, ...(src.guildStorage && typeof src.guildStorage === 'object' ? src.guildStorage : {}) },
+    training: { ...base.training, ...(src.training && typeof src.training === 'object' ? src.training : {}) },
     bot24hConfig: { ...base.bot24hConfig, ...(src.bot24hConfig && typeof src.bot24hConfig === 'object' ? src.bot24hConfig : {}) },
     tabernaSync: false,
     allianceChat: false,
@@ -152,8 +162,6 @@ function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, l
       if (state.pveTarget === 'dungeon' && !state.pendingPve) state.pveTarget = null;
     }
     if (!next.modules.forge) {
-      delete state.forgeLoopTx;
-      delete state.forgeStorePackagesPending;
       delete state.forgeRunsDone;
       state.forgeNextAt = 0;
     } else if (JSON.stringify(targetConfig.forge || null) !== JSON.stringify(next.forge || null)) {
@@ -165,6 +173,14 @@ function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, l
       state.guildStorageNextAt = 0;
     } else if (JSON.stringify(targetConfig.guildStorage || null) !== JSON.stringify(next.guildStorage || null)) {
       state.guildStorageNextAt = 0;
+    }
+    if (!next.modules.training) {
+      state.trainingNextAt = 0;
+      state.trainingRetryAt = 0;
+      delete state.trainingNeedGold;
+    } else if (JSON.stringify(targetConfig.training || null) !== JSON.stringify(next.training || null)) {
+      state.trainingNextAt = 0;
+      state.trainingRetryAt = 0;
     }
   }
 

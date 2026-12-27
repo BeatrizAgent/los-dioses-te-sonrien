@@ -279,7 +279,19 @@
           const slots = [...document.querySelectorAll('#forge_nav > div')];
           const active = slots.findIndex(slot => slot.classList.contains('tabActive'));
           const slot = slots[active];
-          const stage = slot?.classList.contains('forge_opened') ? 'resources' : slot?.classList.contains('forge_crafting') ? 'crafting' : (slot?.classList.contains('forge_finished-succeeded') || slot?.classList.contains('forge_finished-failed')) ? 'collect' : '';
+          const slotStates = slots.map((s, index) => {
+            const types = [['forge_closed','idle'],['forge_opened','opened'],['forge_crafting','crafting'],['forge_finished-succeeded','succeeded'],['forge_finished-failed','failed']].filter(([cls])=>s.classList.contains(cls));
+            return types.length===1 ? {slot:index,status:types[0][1]} : null;
+          });
+          if (slots.length===6 && active>=0 && slotStates.every(Boolean)) {
+            const itemText=String(document.querySelector('#forge_infobox')?.textContent||'').replace(/\s+/g,' ');
+            const item=/Objeto seleccionado\s*:\s*(.*?)\s*Informaci[oó]n/i.exec(itemText)?.[1]?.trim()||'';
+            const rawTimer=String(document.querySelector('#forge_time_remaining')?.textContent||'').trim();
+            slotStates[active].item=item.slice(0,100);
+            slotStates[active].remaining=/^\d{1,3}:\d{2}:\d{2}$/.test(rawTimer)?rawTimer:'';
+            state.forgeSlotsObservation={slots:slotStates,active,at:Date.now()};changed=true;
+          }
+          const stage = slot?.classList.contains('forge_opened') ? 'resources' : slot?.classList.contains('forge_crafting') ? 'crafting' : (slot?.classList.contains('forge_finished-succeeded') || slot?.classList.contains('forge_finished-failed')) ? 'collect' : slot?.classList.contains('forge_closed') ? 'idle' : '';
           if (slots.length === 6 && active >= 0 && stage) {
             state.experimentalForgeTx = { stage, slot: active, outcome: slot.classList.contains('forge_finished-failed') ? 'failed' : null, observedAt: Date.now() };
             changed = true;
@@ -298,9 +310,9 @@
             if (!select?.options) return null;
             return [...select.options].filter(o => o.value && o.value !== '0').map(o => ({ value: String(o.value), name: (o.getAttribute('data-name') || o.textContent || '').replace(/\s+/g, ' ').trim(), disabled: Boolean(o.disabled) }));
           };
-          const prefixes = catalogueSelect('#prefix0'), suffixes = catalogueSelect('#suffix0');
-          if (prefixes && suffixes) {
-            state.forgeCatalog = { prefixes, suffixes, at: Date.now() };
+          const prefixes = catalogueSelect('#prefix0'), suffixes = catalogueSelect('#suffix0'), bases = catalogueSelect('#basic0');
+          if (prefixes && suffixes && bases) {
+            state.forgeCatalog = { prefixes, suffixes, bases, at: Date.now() };
             changed = true;
           }
           const base = document.querySelector('#basic0');
@@ -317,8 +329,8 @@
             const baseName = normal(recipe.base.replace(/^\s*\(\d+\s*lvl\)\s*/i, ''));
             const previewText = String(document.querySelector('#forge_infobox')?.textContent || '').replace(/\s+/g, ' ');
             const previewName = normal(/Objeto seleccionado\s*:\s*(.*?)\s*Informaci[oó]n/i.exec(previewText)?.[1]);
-            const expectedName = normal([recipe.prefix, baseName, recipe.suffix].filter(Boolean).join(' '));
-            const matching = baseName && previewName === expectedName;
+            const expectedNames = [[baseName, recipe.prefix, recipe.suffix], [recipe.prefix, baseName, recipe.suffix]].map(parts=>normal(parts.filter(Boolean).join(' ')));
+            const matching = baseName && expectedNames.includes(previewName);
             if (matching) {
               state.forgePreview = { ...recipe, baseValue:String(base.value||'').slice(0,60), prefixValue:String(prefix.value||'').slice(0,60), suffixValue:String(suffix.value||'').slice(0,60), basis:String(base.selectedOptions?.[0]?.getAttribute?.('data-basis')||'').slice(0,30), chance: info('#forge_chance_of_success'), duration: info('#forge_duration'), canStart: visible(start) && !start.classList?.contains('disabled') && !start.hasAttribute?.('disabled'), at: Date.now() };
               changed = true;
@@ -361,7 +373,7 @@
                 if (!name || seenMats.has(name.toLowerCase())) continue;
                 seenMats.add(name.toLowerCase());
                 const vis = readElementVisual(rowIcon || rowEl?.cells?.[0] || null);
-                mats.push({ name: name.slice(0, 50), total, tiers, img: vis.img, bgPos: vis.bgPos, bgSize: vis.bgSize });
+                mats.push({ name: name.slice(0, 50), basis: '18-' + id, total, tiers, img: vis.img, bgPos: vis.bgPos, bgSize: vis.bgSize });
               }
             } catch {}
           }
@@ -430,18 +442,26 @@
         }
       }
       if (mod === 'guildStorage') {
-        const gEls = [...document.querySelectorAll('#guildStorage .ui-draggable[data-hash], #guild_storage .ui-draggable[data-hash], .guild_storage .ui-draggable[data-hash]')].filter(visible);
-        const tabEl = document.querySelector('#guildStorage .tab.active, .guild_storage_tabs .active, .awesome-tabs.active');
-        const tab = Number(params.get('subsub') || tabEl?.getAttribute?.('data-tab') || '1') || 1;
-        const gItems = gEls.map(el => ({
-          name: (el.getAttribute('data-tooltip-title') || el.getAttribute('alt') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 80),
-          hash: String(el.getAttribute('data-hash') || '').slice(0, 40),
-          basis: String(el.getAttribute('data-basis') || '').slice(0, 30),
-          quality: el.getAttribute('data-quality') !== null ? Number(el.getAttribute('data-quality')) : null,
-          amount: Number(el.getAttribute('data-amount') || 1) || 1,
-          x: el.getAttribute('data-position-x') !== null ? Number(el.getAttribute('data-position-x')) : null,
-          y: el.getAttribute('data-position-y') !== null ? Number(el.getAttribute('data-position-y')) : null,
-        }));
+        const shopEl = document.querySelector('#shop[data-container-number="352"]');
+        const gEls = [...(shopEl ? shopEl.querySelectorAll('.ui-draggable[data-hash]') : document.querySelectorAll('#guildStorage .ui-draggable[data-hash], #guild_storage .ui-draggable[data-hash], .guild_storage .ui-draggable[data-hash]'))].filter(visible);
+        const shopTabs = [...document.querySelectorAll('#shop_nav .shopTab')];
+        const activeShopIdx = shopTabs.findIndex(t => t.classList.contains('active') || t.classList.contains('current'));
+        const tabEl = document.querySelector('#guildStorage .tab.active, .guild_storage_tabs .active');
+        const tab = activeShopIdx >= 0 ? activeShopIdx + 1 : (Number(params.get('subsub') || tabEl?.getAttribute?.('data-tab') || '1') || 1);
+        const gItems = gEls.map(el => {
+          const tip = readTooltipDetails(el);
+          const rawQ = el.getAttribute('data-quality');
+          const parsedQ = /^-?\d+$/.test(rawQ || '') ? Number(rawQ) : Number(readItemQuality(el, tip.rows));
+          return {
+            name: (tip.name || el.getAttribute('data-tooltip-title') || el.getAttribute('alt') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+            hash: String(el.getAttribute('data-hash') || '').slice(0, 128),
+            basis: String(el.getAttribute('data-basis') || '').slice(0, 30),
+            quality: Number.isInteger(parsedQ) ? parsedQ : null,
+            amount: Number(el.getAttribute('data-amount') || 1) || 1,
+            x: el.getAttribute('data-position-x') !== null ? Number(el.getAttribute('data-position-x')) : null,
+            y: el.getAttribute('data-position-y') !== null ? Number(el.getAttribute('data-position-y')) : null,
+          };
+        });
         state.guildStorageItems = { tab, items: gItems.slice(0, 80), at: Date.now() };
         changed = true;
       }
@@ -770,7 +790,14 @@
       } else if (head === 'auction_messages' && onAuctionMessages) {
         const boxes=[...document.querySelectorAll('#content .message_box')].filter(e=>e.querySelector('.message_title'));
         if(!boxes.length) { state.remoteScanProblem='Bandeja de mensajes sin entradas verificables.'; const a=state.remoteScanAck; delete state.remoteScanQueue;delete state.remoteScanAck;delete state.remoteScanProgress;save(); if(a?.id)void ackRemoteCommand(a.id,false,state.remoteScanProblem); return false; }
-        const entries=boxes.slice(0,50).map(e=>{const id=String(e.id||'').replace(/^message/,''); const title=String(e.querySelector('.message_title')?.textContent||'').replace(/\s+/g,' ').trim();return {id,won:/^Has ganado una subasta\.?$/i.test(title)};});
+        const entries=boxes.slice(0,50).map(e=>{
+          const id=String(e.id||'').replace(/^message/,'');
+          const title=String(e.querySelector('.message_title')?.textContent||'').replace(/\s+/g,' ').trim();
+          const dateTxt=String(e.querySelector('.message_date')?.textContent||e.textContent||'').replace(/\s+/g,' ');
+          const dm=/(\d{2})\.(\d{2})\.(\d{4})\s*-\s*(\d{2}):(\d{2}):(\d{2})/.exec(dateTxt);
+          const dateMs=dm?new Date(Number(dm[3]),Number(dm[2])-1,Number(dm[1]),Number(dm[4]),Number(dm[5]),Number(dm[6])).getTime():null;
+          return {id,won:/^Has ganado una subasta\.?$/i.test(title),...(Number.isFinite(dateMs)?{dateMs}:{})};
+        });
         if(entries.some(e=>!/^\d+$/.test(e.id)) || new Set(entries.map(e=>e.id)).size!==entries.length) {const a=state.remoteScanAck;delete state.remoteScanQueue;delete state.remoteScanAck;delete state.remoteScanProgress;save();if(a?.id)void ackRemoteCommand(a.id,false,'Identificadores de mensajes ambiguos.');return false;}
         if(state.remoteScanAck)state.remoteScanAck.auctionMessages={entries,observedAt:Date.now()};queue.shift();state.remoteScanQueue=queue;save();if(!queue.length){void finishScanIfDone(false);return false;}
       } else if ((head === 'packages' && onPackages) || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery) || (head === 'storage' && onStorage) || (head === 'guildStorage' && onGuildStorage) || (head === 'auction' && onAuction) || (head === 'auction_mercs' && onAuctionMercs) || (head === 'auction_contracts' && onAuctionContracts)) {
@@ -817,22 +844,34 @@
       localStorage.setItem(key, '{}');
       return { fresh: true };
     }
+    let remoteConnected = false;
+    let remoteLastFailAt = 0;
     async function ackRemoteCommand(id, ok, detail, data = null) {
       const key = 'gladibot.remote.command.' + id;
-      try { localStorage.setItem(key, JSON.stringify({ ok, detail, data })); } catch { return; }
+      try { localStorage.setItem(key, JSON.stringify({ ok, detail, data })); } catch { return false; }
       if (!verified()) return false;
       const body = { ok, detail, botId: remoteCfg.botId, server: host.split('.')[0], character: accountName };
       if (data && typeof data === 'object') body.data = data;
-      const response = await fetch(`${remoteApiBase}/api/bot/commands/${encodeURIComponent(id)}/ack`, {
-        method: 'POST',
-        mode: 'cors',
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(5000),
-      });
-      if (response.ok) { try { localStorage.removeItem(key); } catch {} return true; }
+      try {
+        const response = await fetch(`${remoteApiBase}/api/bot/commands/${encodeURIComponent(id)}/ack`, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.ok) { try { localStorage.removeItem(key); } catch {} return true; }
+        // 4xx terminal (p. ej. 404/409/410 tras reinicio del gestor) no debe bloquear futuros comandos.
+        if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+          try { localStorage.removeItem(key); } catch {}
+          return true;
+        }
+      } catch {
+        remoteConnected = false;
+        remoteLastFailAt = Date.now();
+      }
       return false;
     }
     async function sendRemoteHeartbeat() {
@@ -848,6 +887,8 @@
       const hpRaw = (document.querySelector('#header_values_hp_percent')?.textContent || '').replace(/\D/g, '');
       const hpVal = hpRaw ? Number(hpRaw) : null;
       const goldVal = typeof goldBalance === 'function' ? goldBalance() : null;
+      const rubiesRaw = (document.querySelector('#sstat_ruby_val')?.textContent || '').replace(/\D/g, '');
+      const rubiesVal = rubiesRaw ? Number(rubiesRaw) : null;
       const expPts = (document.querySelector('#expeditionpoints_value')?.textContent || '').trim();
       const dungPts = (document.querySelector('#dungeonpoints_value')?.textContent || '').trim();
       const cdArena = (document.querySelector('#cooldown_bar_arena')?.textContent || '').trim();
@@ -914,6 +955,7 @@
             xpText,
             hp: hpVal,
             gold: goldVal,
+            rubies: rubiesVal,
             expPts,
             dungPts,
             cdArena,
@@ -936,6 +978,7 @@
             auctionUrgency: typeof auctionWatchUrgency === 'function' ? auctionWatchUrgency() : '',
             auctionNextAt: Number.isFinite(state.auctionNextCheckAt) ? state.auctionNextCheckAt : 0,
             forgePreview: state.forgePreview && Date.now() - state.forgePreview.at < 30 * 60 * 1000 ? state.forgePreview : null,
+            forgeSlots: state.forgeSlotsObservation && Date.now() - state.forgeSlotsObservation.at < 30 * 60 * 1000 ? state.forgeSlotsObservation : null,
             forgeCatalog: forgeCatOut,
             forgeLoop: {
               enabled: BUILD_CONFIG.modules.forge === true,
@@ -951,8 +994,15 @@
               transferStage: state.guildTransferTx?.mode || null,
               storePending: !!state.mainStoreInvPending,
             },
+            training: {
+              enabled: BUILD_CONFIG.modules.training === true,
+              priority: BUILD_CONFIG.training?.priority || 'cheapest',
+              stage: state.trainingTx?.stage || (state.bot24hScrollTx?.purpose === 'training' ? 'scroll_' + state.bot24hScrollTx.stage : null),
+              lastStats: state.trainingLastStats || null,
+            },
             guildStorageItems: state.guildStorageItems && Date.now() - state.guildStorageItems.at < 30 * 60 * 1000 ? state.guildStorageItems : null,
             auctionCatalog: auctionCatOut,
+            experimentalForges: typeof forgeRecoveryJobs==='function' ? {at:Date.now(),jobs:Object.values(forgeRecoveryJobs()).filter(tx=>tx && Number.isInteger(tx.slot) && tx.slot>=0 && tx.slot<6).map(tx=>({slot:tx.slot,stage:tx.blocked?'blocked':tx.finished?'finished':String(tx.stage||''),outcome:tx.outcome||null,name:String(tx.recipe?.name||'').slice(0,100),requestedAt:tx.requestedAt||null}))} : null,
             experimentalForge: state.forgeRecoveryTx ? {
               stage: state.forgeRecoveryTx.blocked ? 'blocked' : state.forgeRecoveryTx.finished ? 'finished' : state.forgeRecoveryTx.stage === 'awaitDirectCollect' ? 'awaitCollect' : state.forgeRecoveryTx.stage === 'failedPackage' ? 'package' : state.forgeRecoveryTx.stage === 'awaitFailedPackage' ? 'awaitPackage' : state.forgeRecoveryTx.stage,
               outcome: ['failed','failed_salvage_packaged'].includes(state.forgeRecoveryTx.outcome) ? state.forgeRecoveryTx.outcome : state.forgeRecoveryTx.finished ? 'collected' : null,
@@ -1002,11 +1052,22 @@
             state.sharedBlacklist = hbData.blacklist;
             save();
           }
+          remoteConnected = true;
+          remoteLastFailAt = 0;
           rcStatus.textContent = `Conectado (${remoteCfg.botId}) · ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
         }
-        else if (res.status === 409) rcStatus.textContent = 'Perfil pendiente de vinculación o identidad distinta. Comprueba campaña y personaje en el gestor.';
-        else rcStatus.textContent = `El gestor rechazó el enlace (${res.status || 'sin respuesta'}).`;
+        else if (res.status === 409) {
+          remoteConnected = false;
+          remoteLastFailAt = Date.now();
+          rcStatus.textContent = 'Perfil pendiente de vinculación o identidad distinta. Comprueba campaña y personaje en el gestor.';
+        } else {
+          remoteConnected = false;
+          remoteLastFailAt = Date.now();
+          rcStatus.textContent = `El gestor rechazó el enlace (${res.status || 'sin respuesta'}).`;
+        }
       } catch {
+        remoteConnected = false;
+        remoteLastFailAt = Date.now();
         rcStatus.textContent = 'Gestor local no detectado en 127.0.0.1:47631.';
       }
     }
@@ -1061,6 +1122,7 @@
               await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
             } else {
               state.running = true;
+              delete state.preparingSleep;
               state.message = 'Reanudado por orden remota.';
               log('Bot reanudado desde control remoto.');
               save(); renderStatus(); combatTick();
@@ -1074,6 +1136,15 @@
               state.pveNavLockUntil = 0;
               state.dungeonCombatUnknown = false;
               state.forgeNextAt = 0;
+              state.trainingNextAt = 0;
+              state.trainingRetryAt = 0;
+              state.bot24hScrollRetryAt = 0;
+              state.bot24hFinanceRetryAt = 0;
+              delete state.bot24hScrollCheckedBags;
+              delete state.bot24hFreeScrollBag;
+              delete state.scrollGcaWaitAt;
+              delete state.fullSellShops;
+              if (state.bot24hScrollTx && state.bot24hScrollTx.stage !== 'npcSold' && Date.now() - Number(state.bot24hScrollTx.at || 0) > 120000) delete state.bot24hScrollTx;
               if (state.smeltTx?.blocked && state.smeltTx.stage !== 'rent' && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.', 'Traslado a baúl II sin confirmar; no repetiré.', 'Operación sin confirmar; revisión necesaria.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
               if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.', 'Tiempo agotado con pieza pendiente.'].includes(state.repairTx.problem)) {
                 const p = state.repairTx.problem, st = state.repairTx.stage;
@@ -1087,11 +1158,13 @@
               }
               if (state.remotePackageTx && Date.now() - Number(state.remotePackageTx.at || 0) > 300000) delete state.remotePackageTx;
               if (state.remoteMercCycleTx && Date.now() - Number(state.remoteMercCycleTx.at || 0) > 300000) delete state.remoteMercCycleTx;
+              if (state.remoteAuctionBidTx && Date.now() - Number(state.remoteAuctionBidTx.at || 0) > 120000) delete state.remoteAuctionBidTx;
               delete state.remoteScanQueue;
               delete state.remoteScanProgress;
               delete state.remoteScanProblem;
               delete state.remoteScanBagsDone;
               delete state.remoteScanAck;
+              delete state.preparingSleep;
               state.message = 'Desatasco ejecutado; operaciones inciertas conservadas.';
               log('Desatasco seguro ejecutado desde control remoto.');
               save(); renderStatus(); combatTick();
@@ -1252,7 +1325,7 @@
             }
           } else if (cmd.action === 'forge_once') {
             const busy=state.repairTx||state.goldTx||state.smeltTx||state.foodBuyTx||state.npcFoodTx||state.auctionTx||state.pendingFight||state.pendingPve||state.pending||state.remoteTask||state.preparingSleep||state.remoteScanQueue?.length;
-            const tx=typeof prepareForgeCommand==='function' ? prepareForgeCommand(cmd.params) : null;
+            const tx=cmd.params?.adoptOnly===true && typeof prepareForgeWatch==='function' ? prepareForgeWatch(cmd.params) : typeof prepareForgeCommand==='function' ? prepareForgeCommand(cmd.params) : null;
             if (cmd.params?.reconcileOnly === true) {
               if (cmd.params.confirmedManualSalvage === true) {
                 const current=state.forgeRecoveryTx;
@@ -1267,11 +1340,11 @@
                 if (ok) renderStatus();
                 await ackRemoteCommand(cmd.id, Boolean(ok), ok ? 'Forja anterior reconciliada con recuperación manual verificada.' : 'Reconciliación rechazada: identidad o recuperación sin confirmar.');
               }
-            } else if (captcha() || busy || (state.forgeRecoveryTx && !state.forgeRecoveryTx.finished) || !tx) {
+            } else if (captcha() || busy || !tx || typeof queueForgeRecovery!=='function' || !queueForgeRecovery(tx)) {
               await ackRemoteCommand(cmd.id, false, 'Forja no iniciada: datos, identidad o disponibilidad sin confirmar.');
             } else {
-              state.forgeRecoveryTx=tx;state.message='Forja experimental: revisando paquetes antes de fabricar.';save();renderStatus();
-              await ackRemoteCommand(cmd.id, true, 'Forja preparada; ejecución y resultado pendientes.');
+              state.message=tx.adopted?'Forja experimental: verificando fabricación existente.':'Forja experimental: revisando paquetes antes de fabricar.';save();renderStatus();
+              await ackRemoteCommand(cmd.id, true, tx.adopted?'Seguimiento preparado; identidad y resultado pendientes.':'Forja preparada; ejecución y resultado pendientes.');
               combatTick();
             }
           } else if (cmd.action === 'forge') {
@@ -1290,6 +1363,15 @@
               applyHotConfig(BUILD_CONFIG, state, merged, EXT_CATALOG, localStorage, extConfigStorageKey(host, accountName), log);
               if (enableForge) state.running = true;
               state.forgeNextAt = 0;
+              state.trainingNextAt = 0;
+              state.trainingRetryAt = 0;
+              state.bot24hScrollRetryAt = 0;
+              state.bot24hFinanceRetryAt = 0;
+              delete state.bot24hScrollCheckedBags;
+              delete state.bot24hFreeScrollBag;
+              delete state.scrollGcaWaitAt;
+              delete state.fullSellShops;
+              if (state.bot24hScrollTx && state.bot24hScrollTx.stage !== 'npcSold' && Date.now() - Number(state.bot24hScrollTx.at || 0) > 120000) delete state.bot24hScrollTx;
               state.message = enableForge ? 'Herrería activada por orden remota.' : 'Herrería desactivada por orden remota.';
               save(); renderStatus();
               await ackRemoteCommand(cmd.id, true, state.message);
@@ -1302,6 +1384,12 @@
               await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
             } else {
               const p = cmd.params && typeof cmd.params === 'object' ? cmd.params : {};
+              if (state.guildTransferTx || p.server !== undefined && p.server !== host.split('.')[0] || p.character !== undefined && p.character !== accountName || !((typeof p.hash === 'string' && /^[a-z0-9_-]{8,128}$/i.test(p.hash)) || (typeof p.basis === 'string' && /^\d+-\d+$/.test(p.basis))) ||
+                  !Number.isInteger(p.quality) || p.quality < -1 || p.quality > 4 || !Number.isSafeInteger(p.amount) || p.amount < 1 ||
+                  !Number.isInteger(p.tab) || p.tab < 1 || p.tab > 8) {
+                await ackRemoteCommand(cmd.id, false, 'Baúl: operación pendiente o identidad, calidad, cantidad y pestaña no verificables.');
+                continue;
+              }
               const mode = cmd.action === 'guild_deposit' ? 'deposit' : cmd.action === 'guild_withdraw' ? 'withdraw' : 'relay';
               state.guildTransferTx = {
                 cmdId: cmd.id,
@@ -1351,7 +1439,7 @@
           } else if (cmd.action === 'prepare_sleep') {
             const hasCritical = () => Boolean(state.repairTx || state.goldTx || state.foodBuyTx || state.npcFoodTx || (state.smeltTx && !state.smeltTx.blocked) || state.auctionTx);
             state.running = false;
-            state.preparingSleep = true;
+            state.preparingSleep = Date.now();
             state.message = 'Preparando apagado seguro: cerrando operaciones en curso.';
             save(); renderStatus();
             const deadline = Date.now() + 45000;
@@ -1385,9 +1473,12 @@
     const wakeRemote = () => {
       const now = Date.now();
       if (now - lastWorkerPollAt >= 5500) { lastWorkerPollAt = now; void pollRemoteCommands(); }
-      if (now - lastWorkerHbAt >= 18000) { lastWorkerHbAt = now; void sendRemoteHeartbeat(); }
+      const hbCadence = remoteConnected ? 18000 : 5500;
+      if (now - lastWorkerHbAt >= hbCadence) { lastWorkerHbAt = now; void sendRemoteHeartbeat(); }
     };
     window.addEventListener('visibilitychange', () => { if (!document.hidden) wakeRemote(); });
+    window.addEventListener('online', () => { remoteLastFailAt = 0; wakeRemote(); });
+    window.addEventListener('focus', () => { if (!remoteConnected) wakeRemote(); });
     try {
       const wUrl = URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),5000);'], { type: 'text/javascript' }));
       const bgWorker = new Worker(wUrl);
@@ -1731,7 +1822,7 @@
     if (!ownerActive) return;
     if (state.running) return stop('Misiones detenidas por el jugador.');
     if (!verified() || captcha()) return stop('Abre Visión general para verificar identidad; comprueba que no haya CAPTCHA.');
-  state.running = true; state.lastNavigationAt = 0; state.pveWatch={}; state.message = 'Misiones y combate activados.'; log('Bot activado.'); save(); renderStatus();
+  state.running = true; delete state.preparingSleep; state.lastNavigationAt = 0; state.pveWatch={}; state.message = 'Misiones y combate activados.'; log('Bot activado.'); save(); renderStatus();
     setTimeout(combatTick, 300);
   };
   $('.go').onclick = () => { const link = document.querySelector('#mainmenu a[href*="mod=quests"]'); if (link && visible(link) && !captcha() && verified()) link.click(); else stop('No se pudo abrir el Panteón. Verifica la cuenta.'); };
@@ -1782,22 +1873,25 @@
       content.append(textElement('div','sectionlabel','Ubicación'),textElement('div','card name',current));
       if (BUILD_CONFIG.modules.auction) content.append(textElement('div','sectionlabel','Subastas x5'),textElement('div','card small',auctionStatusSummary()));
       if (state.dungeonCombatUnknown) content.append(textElement('p','small','Resultado de mazmorra desconocido; se reanudará automáticamente.'));
-      content.append(textElement('div','sectionlabel','Paquetes de oro'),textElement('p','small',state.goldTx?.manualReview ? 'Operación sin confirmar; continuará automáticamente.' : state.goldTx?.blocked ? 'Operación pendiente: volveré a comprobarla automáticamente.' : state.goldTx ? 'Operación en curso: '+state.goldTx.stage : BUILD_CONFIG.modules.guildGold ? 'Objetos de nivel 1 por más de 100.000; sin utilizables ni bienes de forja. Reserva 100.000 más tarifa; anuncios a 24 horas.' : 'Módulo no seleccionado en esta configuración.'));
-      content.append(textElement('div','sectionlabel','Vendedores excluidos'),textElement('p','small','No comprar oro ni alimento a estos jugadores. Un nombre exacto por línea; se ignoran mayúsculas. Solo para este personaje y navegador.'));
-      if (BUILD_CONFIG.marketProfile==='huggin') content.append(textElement('p','small','Perfil huggin activo: '+BUILD_CONFIG.blockedMarketSellers.join(', ')+'. Estas exclusiones se mantienen mientras uses este perfil.'));
-      const sellerList=document.createElement('textarea');
-      sellerList.setAttribute('aria-label','Jugadores excluidos de compras'); sellerList.rows=3;
-      sellerList.style.cssText='width:100%;max-width:100%;padding:8px;color:#ece6d9;background:#151b23;border:1px solid #806c4d;border-radius:6px;font:inherit';
-      sellerList.value=Array.isArray(state.blockedMarketSellers) ? state.blockedMarketSellers.join('\n') : '';
-      const saveSellers=textElement('button','btn','Guardar exclusiones');
-      saveSellers.onclick=()=>{if(!ownerActive)return;state.blockedMarketSellers=[...new Set(sellerList.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];save();state.message='Exclusiones de vendedores guardadas.';contentKey='';saveSellers.blur();renderStatus();};
-      content.append(sellerList,saveSellers);
+      if (BUILD_CONFIG.modules.guildGold || BUILD_CONFIG.modules.foodMarket || BUILD_CONFIG.remoteControl || state.goldTx) {
+        content.append(textElement('div','sectionlabel','Paquetes de oro'),textElement('p','small',state.goldTx?.manualReview ? 'Operación sin confirmar; continuará automáticamente.' : state.goldTx?.blocked ? 'Operación pendiente: volveré a comprobarla automáticamente.' : state.goldTx ? 'Operación en curso: '+state.goldTx.stage : BUILD_CONFIG.modules.guildGold ? 'Objetos de nivel 1 por más de 100.000; sin utilizables ni bienes de forja. Reserva 100.000 más tarifa; anuncios a 24 horas.' : 'Módulo no seleccionado en esta configuración.'));
+        content.append(textElement('div','sectionlabel','Vendedores excluidos'),textElement('p','small','No comprar oro ni alimento a estos jugadores. Un nombre exacto por línea; se ignoran mayúsculas. Solo para este personaje y navegador.'));
+        if (BUILD_CONFIG.marketProfile==='huggin') content.append(textElement('p','small','Perfil huggin activo: '+BUILD_CONFIG.blockedMarketSellers.join(', ')+'. Estas exclusiones se mantienen mientras uses este perfil.'));
+        const sellerList=document.createElement('textarea');
+        sellerList.setAttribute('aria-label','Jugadores excluidos de compras'); sellerList.rows=3;
+        sellerList.style.cssText='width:100%;max-width:100%;padding:8px;color:#ece6d9;background:#151b23;border:1px solid #806c4d;border-radius:6px;font:inherit';
+        sellerList.value=Array.isArray(state.blockedMarketSellers) ? state.blockedMarketSellers.join('\n') : '';
+        const saveSellers=textElement('button','btn','Guardar exclusiones');
+        saveSellers.onclick=()=>{if(!ownerActive)return;state.blockedMarketSellers=[...new Set(sellerList.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];save();state.message='Exclusiones de vendedores guardadas.';contentKey='';saveSellers.blur();renderStatus();};
+        content.append(sellerList,saveSellers);
+      }
       if (state.foodBuyTx?.stage==='buy') content.append(textElement('p','small','Compra de alimento pendiente: continuará automáticamente si no se confirma.'));
       if (['buy','verifyBuy'].includes(state.goldTx?.stage)) content.append(textElement('p','small','Compra pendiente: comprobaré automáticamente mercado y paquetes sin repetirla.'));
       if (BUILD_CONFIG.modules.smelting || state.smeltTx) content.append(textElement('div','sectionlabel','Fundición'),textElement('p','small',state.smeltTx?.blocked ? 'Bloqueada: '+state.smeltTx.problem : state.smeltTx ? 'Etapa: '+state.smeltTx.stage : 'Activa: '+(BUILD_CONFIG.smeltingPriority==='crystal'?'prioridad cristal':BUILD_CONFIG.smeltingPriority==='stamina'?'prioridad tintura':'equipo verde o azul')+'.'));
       if (BUILD_CONFIG.modules.repair || state.repairTx) content.append(textElement('div','sectionlabel','Reparación'),textElement('p','small',state.repairTx?.blocked ? 'Pendiente de comprobar automáticamente: '+state.repairTx.problem : state.repairTx ? 'Pieza pendiente: '+state.repairTx.item.name+' · '+state.repairTx.stage : 'Vigila refinamiento del personaje y usa baúl III.'));
       if (BUILD_CONFIG.modules.forge || state.forgeLoopTx) content.append(textElement('div','sectionlabel','Herrería'),textElement('p','small',state.forgeLoopTx ? 'Etapa: '+state.forgeLoopTx.stage : 'Receta: '+(BUILD_CONFIG.forge?.name||'(1lvl) Garrote')+' · Reserva: '+(BUILD_CONFIG.forge?.goldReserve??2000)+' oro'+(state.forgeStats ? ' · Forjados: '+(state.forgeStats.crafted||0)+' / Fallos: '+(state.forgeStats.failed||0) : '')+'.'));
       if (BUILD_CONFIG.modules.guildStorage || state.guildTransferTx) content.append(textElement('div','sectionlabel','Baúl de la alianza'),textElement('p','small',state.guildTransferTx ? 'Transferencia: '+state.guildTransferTx.mode : 'Rol: '+(BUILD_CONFIG.guildStorage?.role==='main'?'Main (recoge 18-*)':'Bot (deposita 18-*)')+'.'));
+      if (BUILD_CONFIG.modules.training || state.trainingTx) content.append(textElement('div','sectionlabel','Entrenamiento'),textElement('p','small',state.trainingTx ? 'Entrenando '+state.trainingTx.name+' ('+state.trainingTx.stage+')' : state.bot24hScrollTx?.purpose==='training' ? 'Vendiendo pergamino: '+state.bot24hScrollTx.name : 'Activo ('+(BUILD_CONFIG.training?.priority||'cheapest')+(BUILD_CONFIG.training?.sellScrolls!==false?' · venta de pergaminos':'')+')'));
       if (Array.isArray(state.goldUnresolved) && state.goldUnresolved.length) content.append(textElement('p','small',state.goldUnresolved.length+' operación(es) antiguas sin confirmar; se excluyen objetos iguales.'));
       const timer = document.querySelector('#quest_header_cooldown')?.textContent.trim();
       if (timer) content.append(textElement('p','small',timer));
@@ -1854,7 +1948,7 @@
   function runtimeErrorLocation(error) {
     // Solo nombres conocidos: nunca guardar mensaje, URL, cuenta ni pila completa.
     const stack=typeof error?.stack==='string' ? error.stack : '';
-    const known=['safeRepairTick','repairTick','safeSmeltingTick','smeltingTick','safeForgeModuleTick','forgeModuleTick','safeGuildStorageTick','guildStorageModuleTick','foodMarketTick','npcFoodTick','goldTick','packageFoodTick','healTick','auctionTick','questTick','pveTick','pveStallTick','checkTurmaParticipation','templePrayTick','templeEndPrayerTick','combatTick'];
+    const known=['safeRepairTick','repairTick','safeSmeltingTick','smeltingTick','safeForgeModuleTick','forgeModuleTick','safeGuildStorageTick','guildStorageModuleTick','safeTrainingTick','trainingTick','bot24hFinanceTick','foodMarketTick','npcFoodTick','goldTick','packageFoodTick','healTick','auctionTick','questTick','pveTick','pveStallTick','checkTurmaParticipation','templePrayTick','templeEndPrayerTick','combatTick'];
     const lines=stack.split('\n');
     for (const line of lines) {
       const match=line.match(/(?:^\s*at\s+|^)([A-Za-z][A-Za-z0-9_]*)\s*(?:@|\s*\()/);

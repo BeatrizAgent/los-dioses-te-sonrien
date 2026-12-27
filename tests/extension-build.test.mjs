@@ -219,6 +219,7 @@ test('manifiestos Chrome/Firefox, updates.json y ZIP se generan correctamente', 
   const { chromeManifest, firefoxManifest } = buildExtensionManifests(version);
 
   assert.equal(chromeManifest.manifest_version, 3);
+  assert.ok(chromeManifest.permissions.includes('scripting'));
   assert.equal(chromeManifest.background.service_worker, 'background.js');
   assert.ok(chromeManifest.web_accessible_resources?.[0]?.resources?.includes('assets/*.png'));
   assert.equal(firefoxManifest.manifest_version, 2);

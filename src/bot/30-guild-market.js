@@ -67,29 +67,62 @@
   // La orden prepara exactamente un ciclo; no acepta valores derivados de otra cuenta.
   function prepareForgeCommand(params) {
     if (!params || typeof params!=='object' || Array.isArray(params) || !params.recipe || typeof params.recipe!=='object' || !params.item || typeof params.item!=='object') return null;
+    if (Object.keys(params).some(k=>!['recipe','item','slot','goldReserve','quality','maxRuns','premium','currency','server','character'].includes(k))) return null;
+    if (params.server !== undefined && params.server !== host.split('.')[0] || params.character !== undefined && params.character !== accountName) return null;
     const r=params.recipe, item=params.item, name=typeof r.name==='string'?r.name.trim():'';
     const norm=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
     if (!name || name.length>100 || !['base','prefix','suffix'].every(k=>typeof r[k]==='string' && /^[a-z0-9_-]{1,60}$/i.test(r[k])) ||
         typeof item.name!=='string' || norm(item.name)!==norm(name) || typeof item.basis!=='string' || (item.basis!=='' && !/^(?:[1-6]|8|9)-\d+$/.test(item.basis)) ||
-        !Number.isInteger(params.slot) || params.slot<0 || params.slot>5 || !Number.isSafeInteger(params.goldReserve) || params.goldReserve<0) return null;
+        !Number.isInteger(params.slot) || params.slot<0 || params.slot>5 || !Number.isSafeInteger(params.goldReserve) || params.goldReserve<0 ||
+        (params.quality !== undefined && !['-1','0','1','2'].includes(params.quality)) || params.maxRuns !== undefined && params.maxRuns !== 1 ||
+        params.premium !== undefined && params.premium !== false || params.currency !== undefined && params.currency !== 'gold') return null;
     return {stage:'scanBefore',server:host.split('.')[0],character:accountName,slot:params.slot,goldReserve:params.goldReserve,
-      recipe:{base:r.base,prefix:r.prefix,suffix:r.suffix,name},item:{name:item.name.trim(),basis:item.basis},requestedAt:Date.now()};
+      recipe:{base:r.base,prefix:r.prefix,suffix:r.suffix,name},item:{name:item.name.trim(),basis:item.basis},quality:params.quality ?? '-1',requestedAt:Date.now()};
+  }
+  // Adopta una fabricación iniciada fuera del bot; jamás paga ni inicia otra.
+  function prepareForgeWatch(params) {
+    if (!params || params.adoptOnly!==true || Object.keys(params).some(k=>!['adoptOnly','server','character','slot','name','basis'].includes(k)) ||
+        params.server!==host.split('.')[0] || params.character!==accountName || !Number.isInteger(params.slot) || params.slot<0 || params.slot>5 ||
+        typeof params.name!=='string' || !params.name.trim() || params.name.length>100 || !/^(?:[1-6]|8|9)-\d+$/.test(String(params.basis||''))) return null;
+    const name=params.name.trim();
+    return {stage:'watchValidate',server:params.server,character:params.character,slot:params.slot,recipe:{name,base:params.basis},item:{name,basis:params.basis},requestedAt:Date.now(),adopted:true};
   }
   // Captura paginada: nunca declarar completa una lista parcial o repetida.
-  function forgeSnapshotPage(scan, page, items, hasMore) {
+  function forgeSnapshotProblem(scan, page, items, hasMore) {
+    const expectedPage = Number.isSafeInteger(scan?.expectedPage) ? scan.expectedPage : ((scan?.pages?.length || 0) + 1);
     if (!scan || scan.complete || !Array.isArray(scan.items) || !Array.isArray(scan.pages) ||
-        !Number.isSafeInteger(page) || page !== scan.pages.length + 1 || page > 100 ||
-        !Array.isArray(items) || typeof hasMore !== 'boolean' || (hasMore && page === 100)) return false;
-    if (scan.items.some(x => !x || !validItemHash(x.hash))) return false;
-    const hashes = new Set(scan.items.map(x => x.hash));
-    if (hashes.size !== scan.items.length) return false;
+        !Number.isSafeInteger(page) || page !== expectedPage || page > 100 ||
+        (scan.pages.length && page <= scan.pages[scan.pages.length - 1]) ||
+        !Array.isArray(items) || typeof hasMore !== 'boolean' || (hasMore && page === 100)) return 'paginación incompleta';
+    if (scan.items.some(x => !x || !validItemHash(x.hash))) return 'identificador anterior inválido';
+    const identity = item => item.packageId ? 'p:'+item.packageId : 'h:'+item.hash;
+    const ids = new Set(scan.items.map(identity));
+    if (ids.size !== scan.items.length) return 'identificador anterior duplicado';
     for (const item of items) {
-      if (!item || !validItemHash(item.hash) || hashes.has(item.hash)) return false;
-      hashes.add(item.hash);
+      if (!item || !validItemHash(item.hash)) return 'identificador inválido';
+      if (item.packageId && !/^-[1-9]\d*$/.test(item.packageId)) return 'identificador inválido';
+      const id=identity(item);
+      if (ids.has(id)) return 'identificador duplicado';
+      ids.add(id);
     }
+    return '';
+  }
+  function forgeSnapshotPage(scan, page, items, hasMore) {
+    if (forgeSnapshotProblem(scan,page,items,hasMore)) return false;
     scan.items.push(...items.map(item => ({...item, page})));
     scan.pages.push(page);
     scan.complete = !hasMore;
+    return true;
+  }
+  function forgeSnapshotItemsValid(items) {
+    if (!Array.isArray(items)) return false;
+    const ids=new Set();
+    for (const item of items) {
+      if (!item || !validItemHash(item.hash) || (item.packageId && !/^-[1-9]\d*$/.test(item.packageId))) return false;
+      const id=item.packageId?'p:'+item.packageId:'h:'+item.hash;
+      if(ids.has(id)) return false;
+      ids.add(id);
+    }
     return true;
   }
   // Solo identifica; el movimiento requiere una transacción y verificación
@@ -98,22 +131,22 @@
     if (!before?.complete || !after?.complete || !Array.isArray(before.items) || !Array.isArray(after.items) ||
         !expected || typeof expected.name !== 'string' || !expected.name.trim() ||
         typeof expected.basis !== 'string' || (expected.basis !== '' && !/^(?:[1-6]|8|9)-\d+$/.test(expected.basis))) return null;
-    const valid = items => items.every(x => x && validItemHash(x.hash)) && new Set(items.map(x => x.hash)).size === items.length;
-    if (!valid(before.items) || !valid(after.items)) return null;
+    if (!forgeSnapshotItemsValid(before.items) || !forgeSnapshotItemsValid(after.items)) return null;
     const old = new Set(before.items.map(x => x.hash));
     const norm = s => String(s || '').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
-    const candidates = after.items.filter(x => !old.has(x.hash) && norm(x.source) === 'herrería' && norm(x.name) === norm(expected.name) && /^(?:[1-6]|8|9)-\d+$/.test(String(x.basis || '')) && (!expected.basis || x.basis === expected.basis));
+    const candidates = after.items.filter(x => !old.has(x.hash) && after.items.filter(y=>y.hash===x.hash).length===1 && norm(x.source) === 'herrería' && norm(x.name) === norm(expected.name) && /^(?:[1-6]|8|9)-\d+$/.test(String(x.basis || '')) && (!expected.basis || x.basis === expected.basis));
     return candidates.length === 1 ? candidates[0].hash : null;
   }
   // Los restos deben ser nuevos respecto de una captura completa anterior.
   // Un paquete de herrería previo nunca se atribuye al fallo actual.
   function forgeSalvageCandidates(before, after) {
     if (!before?.complete || !after?.complete || !Array.isArray(before.items) || !Array.isArray(after.items)) return null;
-    const valid=items=>items.every(x=>x && validItemHash(x.hash)) && new Set(items.map(x=>x.hash)).size===items.length;
-    if (!valid(before.items) || !valid(after.items)) return null;
-    const old=new Set(before.items.map(x=>x.hash));
+    if (!forgeSnapshotItemsValid(before.items) || !forgeSnapshotItemsValid(after.items)) return null;
     const norm=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
-    const fresh=after.items.filter(x=>!old.has(x.hash) && norm(x.source)==='herrería');
+    const key=x=>JSON.stringify([x.hash,norm(x.source),x.basis,x.amount,x.quality]);
+    const counts=new Map();for(const item of before.items) counts.set(key(item),(counts.get(key(item))||0)+1);
+    const fresh=[];for(const item of after.items) {const k=key(item), n=counts.get(k)||0;if(n) counts.set(k,n-1);else if(norm(item.source)==='herrería') fresh.push(item);}
+    if (before.items.some(item=>norm(item.source)==='herrería' && (counts.get(key(item))||0)>0)) return null;
     if (!fresh.length || fresh.some(x=>!/^18-\d+$/.test(x.basis||'') || !Number.isSafeInteger(x.amount) || x.amount<1 || !Number.isSafeInteger(x.quality) || x.quality< -1 || x.quality>4)) return null;
     return fresh;
   }
@@ -163,15 +196,30 @@
   // La fuente Paquetes puede incluir recursos ajenos a la última forja.
   // Si no conocemos el tipo de cualquier elemento, no sabemos qué procesará.
   function forgePackageStorageInventory(scan, salvage) {
-    if (!scan?.complete || !Array.isArray(scan.items) || !Array.isArray(salvage) || !salvage.length) return null;
-    const hashes=new Set(), resources=[];
+    if (!scan?.complete || !forgeSnapshotItemsValid(scan.items) || !Array.isArray(salvage) || !salvage.length) return null;
+    const resources=[];
     for (const item of scan.items) {
-      if (!item || !validItemHash(item.hash) || hashes.has(item.hash) || !/^(?:[1-9]|18)-\d+$/.test(item.basis||'')) return null;
-      hashes.add(item.hash);
+      if (!item || !validItemHash(item.hash) || !/^(?:[1-9]|1\d|2[01])-\d+$/.test(item.basis||'')) return null;
+      // El botón también guarda trozos de pergamino: no moverlos en este ciclo.
+      if (item.basis==='18-71') return null;
       if (/^18-\d+$/.test(item.basis)) resources.push(item);
     }
-    if (salvage.some(item=>!item || !hashes.has(item.hash) || !resources.some(resource=>resource.hash===item.hash))) return null;
+    const available=resources.slice();
+    for (const item of salvage) {const i=available.findIndex(resource=>item && resource.hash===item.hash && resource.basis===item.basis && resource.amount===item.amount && resource.quality===item.quality);if(i<0)return null;available.splice(i,1);}
     return {complete:true,items:resources};
+  }
+  // El juego omite data-quality para algunas pilas verdes. Aceptar esa
+  // representación solo cuando la clase es inequívoca; contradicciones o
+  // ausencia de evidencia siguen siendo calidad desconocida.
+  function forgePackageQuality(el) {
+    const raw=el?.getAttribute('data-quality');
+    const classes=[['white',-1],['green',0],['blue',1],['purple',2],['orange',3],['red',4]]
+      .filter(([name])=>el?.classList?.contains('item-i-'+name)).map(([,quality])=>quality);
+    if (classes.length>1) return null;
+    if (raw===null || raw==='') return classes.length===1 && classes[0]===0 ? 0 : null;
+    if (!/^-?\d+$/.test(raw)) return null;
+    const quality=Number(raw);
+    return Number.isSafeInteger(quality) && quality>=-1 && quality<=4 && (!classes.length || classes[0]===quality) ? quality : null;
   }
   // Escaneo de paquetes sin filtros. Se guarda cada página antes de navegar;
   // una navegación sin respuesta no permite declarar completa la captura.
@@ -195,7 +243,7 @@
       if (tx.scanNav && tx.scanNav.page===page) return false;
       tx.scanNav={page,at:Date.now()};save();url.searchParams.set('page',String(page));location.assign(url.href);return true;
     };
-    const expected=scan.pages.length+1;
+    const expected=Number.isSafeInteger(scan.expectedPage)?scan.expectedPage:scan.pages.length+1;
     if (current!==expected) return go(expected) || block('No se pudo abrir la página necesaria.');
     const container=document.querySelector('#packages');
     if (!container) return true;
@@ -203,13 +251,24 @@
     if (tx.scanLoadedPage!==current) {tx.scanLoadedPage=current;tx.scanLoadedAt=Date.now();save();return true;}
     if (!Number.isSafeInteger(tx.scanLoadedAt) || Date.now()-tx.scanLoadedAt<5000) return true;
     const rows=[...container.querySelectorAll('.ui-draggable')];
-    const items=rows.map(el=>{const parsed=repairItem(el), amount=el.getAttribute('data-amount'), quality=el.getAttribute('data-quality');return {hash:el.getAttribute('data-hash'),name:parsed?.name||'',basis:parsed?.basis||el.getAttribute('data-basis')||'',amount:/^\d+$/.test(amount||'')?Number(amount):null,quality:/^-?\d+$/.test(quality||'')?Number(quality):null,source:(el.closest('.packageItem')?.textContent||'').trim().split(/\r?\n/)[0].trim()};});
+    const items=rows.map(el=>{const parsed=repairItem(el), amount=el.getAttribute('data-amount'), packageId=el.parentElement?.getAttribute('data-container-number')||'';let name=parsed?.name||'';if(!name){try{const value=JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]?.[0];if(typeof value==='string')name=value.trim();}catch{}}return {packageId,hash:el.getAttribute('data-hash'),name,basis:parsed?.basis||el.getAttribute('data-basis')||'',amount:/^\d+$/.test(amount||'')?Number(amount):null,quality:forgePackageQuality(el),source:(el.closest('.packageItem')?.textContent||'').trim().split(/\r?\n/)[0].trim()};});
     const hasMore=!!visible(document.querySelector('.paging_right_step'));
     if (!rows.length && !/no (?:hay|tienes) paquetes/i.test(container.textContent||document.querySelector('#content')?.textContent||'')) return block('Página vacía sin confirmación.');
+    const problem=forgeSnapshotProblem(scan,current,items,hasMore);
+    if (problem) {
+      // La lista puede cambiar entre páginas o seguir mostrando contenido viejo.
+      // Reiniciar solo la lectura completa: nunca repetir un efecto de juego.
+      if ((tx.snapshotRetries||0)<2) {
+        tx.snapshotRetries=(tx.snapshotRetries||0)+1;delete tx.scan;delete tx.scanLoadedPage;delete tx.scanLoadedAt;delete tx.scanNav;
+        state.message='Lectura de paquetes cambió; reiniciando captura segura.';save();
+        return go(1) || block('No se pudo reiniciar captura de paquetes.');
+      }
+      return block('Captura de paquetes incompleta o duplicada: '+problem+' en página '+current+'.');
+    }
     if (!forgeSnapshotPage(scan,current,items,hasMore)) return block('Captura de paquetes incompleta o duplicada.');
     delete tx.scanLoadedPage;delete tx.scanLoadedAt;
     if (scan.complete) {
-      if (tx.stage==='scanBefore') {tx.before=scan;tx.stage='readyForge';}
+      if (tx.stage==='scanBefore' || tx.stage==='scanWatchBefore') {tx.before=scan;tx.stage=tx.stage==='scanWatchBefore'?'crafting':'readyForge';}
       else if (tx.stage==='scanSalvage') {
         tx.after=scan;
         const candidates=forgeSalvageCandidates(tx.before,scan);
@@ -218,12 +277,73 @@
         const inventory=forgePackageStorageInventory(scan,candidates);
         if (!inventory) {delete tx.scan;return block('Contenido completo de paquetes no verificable; depósito pendiente.');}
         tx.storageInventory=inventory;
-        delete tx.scan;
-        return block('Restos y fuente de paquetes identificados; depósito pendiente de verificar capacidad.');
+        tx.stage='scanStorage';delete tx.scan;save();return true;
+      } else if (tx.stage==='scanStorage') {
+        const inventory=forgePackageStorageInventory(scan,tx.salvage);
+        const signature=items=>items.map(x=>JSON.stringify([x.packageId||'',x.hash,x.basis,x.amount,x.quality])).sort().join('\n');
+        if (!inventory || !tx.storageInventory?.complete || signature(inventory.items)!==signature(tx.storageInventory.items)) {
+          delete tx.scan;return block('La fuente de recursos cambió durante la comprobación; depósito pendiente.');
+        }
+        tx.storageInventory=inventory;tx.storageScannedAt=Date.now();tx.stage='storeSalvage';delete tx.scan;save();return true;
       } else {tx.after=scan;tx.stage='collect';}
       delete tx.scan;save();return true;
     }
-    save();return go(current+1) || block('No se pudo abrir la página siguiente.');
+    const nextFromDom=()=>{
+      const nextSib=document.querySelector('.paging_numbers_current')?.nextElementSibling;
+      const sibTxt=nextSib?.textContent?.trim()||'';
+      if (/^\d+$/.test(sibTxt)) { const n=Number(sibTxt); if (n>current && n<=current+2 && n<=100) return n; }
+      const stepHref=document.querySelector('.paging_right_step')?.getAttribute?.('href');
+      if (stepHref) {
+        try {
+          const allP=new URL(stepHref,location.href).searchParams.getAll('page');
+          const last=Number(allP[allP.length-1]);
+          if (Number.isSafeInteger(last) && last>current && last<=current+2 && last<=100) return last;
+        } catch {}
+      }
+      return current+1;
+    };
+    const nextPage=nextFromDom();
+    scan.expectedPage=nextPage;
+    save();return go(nextPage) || block('No se pudo abrir la página siguiente.');
+  }
+  // Guardar opera sobre toda la fuente seleccionada. Persistir la intención
+  // antes del único clic; recargar solo para leer y nunca repetir el envío.
+  function forgeStorageTick(tx) {
+    const now=Date.now();
+    const block=message=>{tx.blocked=true;tx.problem=message;state.message='Forja ('+tx.stage+'): '+message;log(state.message,'warn');save();return false;};
+    if (mod!=='forge' || sub!=='storage') {
+      if (tx.stage==='awaitStorage') return block('Guardado sin confirmar fuera del depósito; no se repetirá.');
+      const sessionKey=params.get('sh') || (()=>{try{return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href||'',location.href).searchParams.get('sh')||'';}catch{return '';}})();
+      if (!sessionKey) return block('No se pudo abrir depósito.');
+      if (tx.storageNavigationAt && now-tx.storageNavigationAt<15000) return true;
+      if (tx.storageNavigationAt) return block('Depósito no disponible.');
+      tx.storageNavigationAt=now;save();location.assign('/game/index.php?mod=forge&submod=storage&sh='+encodeURIComponent(sessionKey));return true;
+    }
+    const input=document.querySelector('#remove-resource-amount');let stock;
+    try {stock=JSON.parse(input?.getAttribute('data-max')||'');} catch {stock=null;}
+    if (tx.stage==='awaitStorage') {
+      if (!tx.storageReloaded && Number.isSafeInteger(tx.actionAt) && now-tx.actionAt>=3000) {
+        tx.storageReloaded=true;save();location.reload();return true;
+      }
+      if (tx.storageReloaded && forgeStorageResultMatches(tx.storageExpected,stock)) {
+        tx.finished=true;tx.stage='collected';tx.outcome='failed_salvage_stored';delete tx.blocked;
+        state.message='Restos de forja guardados y saldos confirmados.';log(state.message);save();return true;
+      }
+      if (!Number.isSafeInteger(tx.actionAt) || now<tx.actionAt || now-tx.actionAt>=30000) return block('Guardado sin confirmar; no se repetirá.');
+      return true;
+    }
+    if (!Number.isSafeInteger(tx.storageScannedAt) || now<tx.storageScannedAt || now-tx.storageScannedAt>20000) return block('Captura de fuente caducada; depósito pendiente.');
+    const inventory=document.querySelector('#from-inventory'),packages=document.querySelector('#from-packages'),button=document.querySelector('#store');
+    if (!inventory || !packages || !visible(button) || button.disabled) return block('Controles del depósito sin confirmar.');
+    const options=[...document.querySelectorAll('#remove-resource-type option')];
+    const norm=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
+    if (tx.storageInventory.items.some(item=>!item.name || options.filter(o=>String(o.value)===item.basis.slice(3) && norm(o.textContent)===norm(item.name)).length!==1)) return block('Tipo de recurso sin confirmar en depósito.');
+    const expected=forgeStorageExpected(tx.storageInventory,stock);
+    if (!expected) return block('Capacidad de depósito o fuente sin confirmar.');
+    if (inventory.checked) {inventory.click();return true;}
+    if (!packages.checked) {packages.click();return true;}
+    if (inventory.checked || !packages.checked) return block('Fuente del depósito sin confirmar.');
+    tx.storageExpected=expected;tx.stage='awaitStorage';tx.actionAt=now;save();button.click();return true;
   }
   // Ejecutor experimental para una transacción explícita y ya identificada.
   // Las acciones quedan persistidas antes de pulsar; las pendientes no se repiten.
@@ -234,24 +354,30 @@
       if (!Number.isSafeInteger(tx.actionAt)||now<tx.actionAt||now-tx.actionAt>=30000) return block(message+' sin confirmar; no se repetirá.');
       return true;
     };
-    const stages=['readyForge','awaitRent','resources','awaitResources','awaitStart','crafting','package','awaitPackage','awaitDirectCollect','failedPackage','awaitFailedPackage'];
+    const stages=['watchValidate','readyForge','awaitRent','resources','awaitResources','awaitStart','crafting','package','awaitPackage','awaitDirectCollect','failedPackage','awaitFailedPackage'];
     if (!stages.includes(tx.stage)) return false;
+    // Durante la fabricación no monopolizar la cola ni navegar en cada tick.
+    if (tx.stage==='crafting' && Number.isSafeInteger(tx.nextForgeCheckAt) && now<tx.nextForgeCheckAt) return false;
     const onCraftForge = mod==='forge' && (sub==='forge' || (!sub && !!document.querySelector('#forge_nav') && !!document.querySelector('#basic0')));
     if (!onCraftForge) {
-      if (tx.stage==='readyForge' && now-(state.lastNavigationAt||0)<1200) return true;
-      if (tx.stage==='readyForge' && smeltNav('#mainnav a[href*="mod=forge"][href*="submod=forge"],#mainmenu a[href*="mod=forge"][href*="submod=forge"]','forge','forge','Abriendo herrería para fabricar.')) return true;
-      if (tx.stage==='readyForge' && smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]','map','city','Abriendo ciudad para fabricar.')) return true;
+      const canNavigate=tx.stage==='readyForge'||tx.stage==='crafting'||tx.stage==='watchValidate';
+      if (canNavigate && now-(state.lastNavigationAt||0)<1200) return true;
+      if (canNavigate && smeltNav('#mainnav a[href*="mod=forge"][href*="submod=forge"],#mainmenu a[href*="mod=forge"][href*="submod=forge"]','forge','forge','Abriendo herrería para revisar fabricación.')) return true;
+      if (canNavigate && smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]','map','city','Abriendo ciudad para revisar fabricación.')) return true;
       return block('Herrería o etapa pendiente fuera de la página esperada.');
     }
     const slots=[...document.querySelectorAll('#forge_nav > div')];
     const active=slots.findIndex(slot=>slot.classList.contains('tabActive'));
     if (!Number.isInteger(tx.slot)||tx.slot<0||tx.slot>5||slots.length!==6||active<0) return block('Ranura de forja sin confirmar.');
     if (active!==tx.slot) {
-      if (tx.stage!=='readyForge'||!slots[tx.slot].classList.contains('forge_closed')) return block('Ranura de forja sin confirmar.');
+      const target=slots[tx.slot];
+      const valid=tx.stage==='readyForge' ? target.classList.contains('forge_closed') : ['crafting','watchValidate'].includes(tx.stage) && ['forge_crafting','forge_finished-succeeded','forge_finished-failed'].some(cls=>target.classList.contains(cls));
+      if (!valid) return block('Ranura de forja sin confirmar.');
       if (tx.selectSlotAt && now-tx.selectSlotAt<15000) return true;
       if (tx.selectSlotAt) return block('Selección de ranura sin confirmar.');
       tx.selectSlotAt=now;save();slots[tx.slot].click();return true;
     }
+    if (tx.selectSlotAt) { delete tx.selectSlotAt; save(); }
     const slot=slots[active], norm=x=>String(x||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
     const selected=id=>document.querySelector(id)?.selectedOptions?.[0];
     const optionValue=id=>String(document.querySelector(id)?.value||'');
@@ -259,6 +385,12 @@
     const preview=String(document.querySelector('#forge_infobox')?.textContent||'').replace(/\s+/g,' ');
     const previewName=/Objeto seleccionado\s*:\s*(.*?)\s*Informaci[oó]n/i.exec(preview)?.[1]||'';
     const recipe=tx.recipe;
+    if (tx.stage==='watchValidate') {
+      if (!['forge_crafting','forge_finished-succeeded','forge_finished-failed'].some(cls=>slot.classList.contains(cls)) || !norm(recipe?.name) || norm(previewName)!==norm(recipe.name)) return block('Fabricación observada no coincide con la pieza solicitada.');
+      // Un éxito todavía en la ranura se recoge directamente con comprobación
+      // del baúl; no necesita atribuir paquetes anteriores a esa pieza.
+      tx.stage=slot.classList.contains('forge_finished-succeeded')?'package':'scanWatchBefore';save();return true;
+    }
     const recipeOK=!!recipe && ['base','prefix','suffix'].every((key,i)=>optionValue(['#basic0','#prefix0','#suffix0'][i])===String(recipe[key]??'')) &&
       norm(previewName)===norm(recipe.name) && !!norm(recipe.name) && !!norm(optionName('#basic0'));
     if (tx.stage==='readyForge') {
@@ -273,7 +405,12 @@
             if (now-tx.recipeSelect.at<15000) return true;
             return block('Selección de receta sin confirmar.');
           }
-          tx.recipeSelect={key,at:now};save();select.value=wanted;select.dispatchEvent(new Event('change',{bubbles:true}));return true;
+          tx.recipeSelect={key,at:now};save();
+          const ns=select.nextElementSibling?.classList?.contains('nice-select')?select.nextElementSibling:null;
+          const opt=ns?[...ns.querySelectorAll('li[data-value]')].find(li=>String(li.getAttribute('data-value'))===wanted):null;
+          if(opt&&typeof opt.click==='function'){opt.click();}
+          if(String(select.value)!==wanted){select.value=wanted;if(typeof select.dispatchEvent==='function'&&typeof Event==='function')select.dispatchEvent(new Event('change',{bubbles:true}));}
+          return true;
         }
       }
       if (!recipeOK) {
@@ -293,9 +430,11 @@
     if (tx.stage==='resources') {
       if (!slot.classList.contains('forge_opened')||!recipeOK) return block('Receta o ranura sin confirmar.');
       const select=document.querySelector('#resource-quality'),load=document.querySelector('#storage-to-warehouse');
-      const option=[...(select?.options||[])].find(o=>o.value==='-1'&&(()=>{const m=/\((\d+)\/(\d+)\)/.exec(o.textContent||'');return !!m&&Number(m[2])>0&&Number(m[1])>=Number(m[2]);})());
-      if (!option||!visible(load)) return block('Recursos estándar o control de carga sin confirmar.');
-      select.value='-1';if(select.value!=='-1') return block('Calidad de recursos sin confirmar.');
+      const wanted=tx.quality ?? '-1';
+      if (!['-1','0','1','2'].includes(wanted)) return block('Calidad de recursos inválida.');
+      const option=[...(select?.options||[])].find(o=>o.value===wanted&&(()=>{const m=/\((\d+)\/(\d+)\)/.exec(o.textContent||'');return !!m&&Number(m[2])>0&&Number(m[1])>=Number(m[2]);})());
+      if (!option||!visible(load)) return block('Recursos o control de carga sin confirmar.');
+      select.value=wanted;if(typeof select.dispatchEvent==='function'&&typeof Event==='function')select.dispatchEvent(new Event('change',{bubbles:true}));if(select.value!==wanted) return block('Calidad de recursos sin confirmar.');
       tx.stage='awaitResources';tx.actionAt=now;save();load.click();return true;
     }
     if (tx.stage==='awaitResources') {
@@ -312,14 +451,20 @@
       return pending('Inicio');
     }
     if (tx.stage==='crafting') {
-      if (slot.classList.contains('forge_crafting')) return true;
+      if (slot.classList.contains('forge_crafting')) {
+        const timer=String(document.querySelector('#forge_time_remaining')?.textContent||'').trim();
+        const match=/^(\d{1,3}):(\d{2}):(\d{2})$/.exec(timer);
+        const seconds=match && Number(match[2])<60 && Number(match[3])<60 ? Number(match[1])*3600+Number(match[2])*60+Number(match[3]) : 30;
+        tx.nextForgeCheckAt=now+Math.max(5000,Math.min(60000,seconds*1000));save();return false;
+      }
       if (slot.classList.contains('forge_finished-succeeded')) {tx.stage='package';save();return true;}
       if (slot.classList.contains('forge_finished-failed')) {tx.outcome='failed';tx.stage='failedPackage';save();return true;}
       return block('Resultado de fabricación desconocido o fallido.');
     }
     if (tx.stage==='failedPackage') {
       const send=document.querySelector('#slot-finished-failed #forge_lootbox');
-      if (!slot.classList.contains('forge_finished-failed') || !visible(send) || norm(send.textContent)!=='enviar en forma de paquete') return block('Envío de restos sin confirmar.');
+      if (!tx.before?.complete || !Array.isArray(tx.before.items) || !norm(recipe?.name) || norm(previewName)!==norm(recipe.name) ||
+          !slot.classList.contains('forge_finished-failed') || !visible(send) || norm(send.textContent)!=='enviar en forma de paquete') return block('Pieza, captura previa o envío de restos sin confirmar.');
       tx.stage='awaitFailedPackage';tx.actionAt=now;save();send.click();return true;
     }
     if (tx.stage==='awaitFailedPackage') {
@@ -353,7 +498,7 @@
       if (!visible(bag)||!bag.classList.contains('current')||!inv||!Array.isArray(tx.directBefore)) return pending('Recogida');
       const old=new Set(tx.directBefore);
       const matches=[...inv.querySelectorAll('.ui-draggable')].map(repairItem).filter(item=>item && !old.has(item.hash) && item.basis===tx.directBasis && norm(item.name)===norm(recipe?.name));
-      if (slot.classList.contains('forge_closed') && matches.length===1) {tx.finished=true;tx.stage='collected';state.message='Pieza de forja identificada en baúl III.';save();return true;}
+      if (slot.classList.contains('forge_closed') && matches.length===1 && /^\d+$/.test(matches[0].el.getAttribute('data-quality')||'')) {tx.finished=true;tx.stage='collected';tx.resultQuality=matches[0].quality;state.message='Pieza de forja identificada en baúl III; calidad observada: '+String(matches[0].quality)+'.';log(state.message);save();return true;}
       return pending('Recogida');
     }
     if (slot.classList.contains('forge_closed')) {tx.stage='scanAfter';save();return true;}
@@ -367,8 +512,9 @@
     const block=message=>{tx.blocked=true;tx.problem=message;state.message='Forja ('+String(tx.stage||'desconocida')+'): '+message;log(state.message,'warn');save();return false;};
     if (!ownerActive || captcha() || !verified()) return false;
     if (tx.server!==host.split('.')[0] || tx.character!==accountName) return block('Identidad sin confirmar.');
-    if (tx.stage==='scanBefore' || tx.stage==='scanAfter' || tx.stage==='scanSalvage') return forgeScanTick(tx);
-    if (['readyForge','awaitRent','resources','awaitResources','awaitStart','crafting','package','awaitPackage','awaitDirectCollect','failedPackage','awaitFailedPackage'].includes(tx.stage)) return forgeCraftTick(tx);
+    if (tx.stage==='scanBefore' || tx.stage==='scanWatchBefore' || tx.stage==='scanAfter' || tx.stage==='scanSalvage' || tx.stage==='scanStorage') return forgeScanTick(tx);
+    if (tx.stage==='storeSalvage' || tx.stage==='awaitStorage') return forgeStorageTick(tx);
+    if (['watchValidate','readyForge','awaitRent','resources','awaitResources','awaitStart','crafting','package','awaitPackage','awaitDirectCollect','failedPackage','awaitFailedPackage'].includes(tx.stage)) return forgeCraftTick(tx);
     if (mod!=='packages') {
       // Tras enviar un doble clic no podemos verificar la desaparición en otra
       // página: conservar la operación pendiente y no volver a mover la pieza.
@@ -416,9 +562,54 @@
     candidates[0].dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));
     return true;
   }
+  // Mantiene una transacción durable por hueco. Una transacción antigua se
+  // incorpora sin modificarla; nunca se reemplaza una operación incierta.
+  function forgeRecoveryJobs() {
+    if (!state.forgeRecoveryJobs || typeof state.forgeRecoveryJobs!=='object' || Array.isArray(state.forgeRecoveryJobs)) state.forgeRecoveryJobs={};
+    const tx=state.forgeRecoveryTx;
+    if (tx && Number.isInteger(tx.slot) && tx.slot>=0 && tx.slot<6 && !state.forgeRecoveryJobs[tx.slot]) state.forgeRecoveryJobs[tx.slot]=tx;
+    for (const job of Object.values(state.forgeRecoveryJobs)) {
+      if (job?.adopted && job.blocked && job.stage==='scanWatchBefore' && job.problem==='Captura de paquetes incompleta o duplicada.' && !job.snapshotRecoveryAttempted) {
+        job.snapshotRecoveryAttempted=true;job.stage='watchValidate';delete job.blocked;delete job.problem;delete job.scan;delete job.scanNav;delete job.scanLoadedPage;delete job.scanLoadedAt;save();
+      }
+      // Solo bloqueos de lectura anteriores al envío: revalidar pieza y empezar
+      // captura desde cero una vez. Nunca reabrir una acción ya intentada.
+      if (job?.adopted && job.blocked && job.stage==='scanWatchBefore' && /^Captura de paquetes incompleta o duplicada: identificador duplicado en página \d+\.$/.test(job.problem||'') &&
+          !job.multisetRecoveryAttempted && !job.actionAt && !job.before) {
+        job.multisetRecoveryAttempted=true;job.stage='watchValidate';delete job.blocked;delete job.problem;delete job.scan;delete job.scanNav;delete job.scanLoadedPage;delete job.scanLoadedAt;delete job.snapshotRetries;save();
+      }
+      if (!job?.adopted && job?.blocked && job.stage==='scanBefore' && /^Captura de paquetes incompleta o duplicada: identificador duplicado en página \d+\.$/.test(job.problem||'') &&
+          !job.doublePageRecoveryAttempted && !job.actionAt && !job.before) {
+        job.doublePageRecoveryAttempted=true;delete job.blocked;delete job.problem;delete job.scan;delete job.scanNav;delete job.scanLoadedPage;delete job.scanLoadedAt;delete job.snapshotRetries;save();
+      }
+      if (job?.blocked && job.stage==='scanSalvage' && job.problem==='Restos y fuente de paquetes identificados; depósito pendiente de verificar capacidad.' &&
+          job.before?.complete && job.after?.complete && !job.storageResumeAttempted && !job.storageExpected) {
+        job.storageResumeAttempted=true;delete job.blocked;delete job.problem;delete job.scan;delete job.scanNav;delete job.scanLoadedPage;delete job.scanLoadedAt;save();
+      }
+    }
+    return state.forgeRecoveryJobs;
+  }
+  function hasActiveForgeRecovery() {
+    return Object.values(forgeRecoveryJobs()).some(tx=>tx && !tx.blocked && !tx.finished);
+  }
+  function queueForgeRecovery(tx) {
+    if (!tx || !Number.isInteger(tx.slot) || tx.slot<0 || tx.slot>5) return false;
+    const jobs=forgeRecoveryJobs(), existing=jobs[tx.slot];
+    if (existing && !existing.finished) return false;
+    // Durante pagos, movimientos y capturas no se intercala otra transacción.
+    if (Object.values(jobs).some(job=>job && !job.finished && !job.blocked && job.stage!=='crafting')) return false;
+    jobs[tx.slot]=tx;state.forgeRecoveryTx=tx;save();return true;
+  }
   function safeForgeRecoveryTick() {
     try {
-      const tx = state.forgeRecoveryTx;
+      const busyElsewhere = !!(state.guildTransferTx && !state.guildTransferTx.blocked) || !!(state.remoteMercCycleTx || state.remotePackageTx || state.remoteAuctionBidTx || state.remoteEquipTx || state.remoteMercRoleTx);
+      const candidates=Object.values(forgeRecoveryJobs()).filter(tx=>tx && !tx.blocked && !tx.finished &&
+        (!busyElsewhere || tx.stage!=='crafting') &&
+        (tx.stage!=='crafting' || !Number.isSafeInteger(tx.nextForgeCheckAt) || Date.now()>=tx.nextForgeCheckAt));
+      candidates.sort((a,b)=>(a.stage==='crafting')-(b.stage==='crafting') || (a.requestedAt||0)-(b.requestedAt||0));
+      const tx=candidates[0];
+      if (!tx) return false;
+      state.forgeRecoveryTx=tx;
       const result = forgeRecoveryTick();
       if (tx && tx._diagnosticStage !== tx.stage) { tx._diagnosticStage = tx.stage; log('Herrería: etapa ' + String(tx.stage || 'desconocida').slice(0, 40) + '.'); save(); }
       return result;
@@ -476,42 +667,19 @@
   }
   function forgeModuleTick() {
     if (BUILD_CONFIG.modules?.forge !== true || !ownerActive || !state.running || captcha() || !verified()) return false;
-    const forgeRecoveryActive = !!state.forgeRecoveryTx && !state.forgeRecoveryTx.finished;
+    const forgeRecoveryActive = typeof forgeRecoveryJobs==='function' ? Object.values(forgeRecoveryJobs()).some(tx=>tx && !tx.finished) : !!state.forgeRecoveryTx && !state.forgeRecoveryTx.finished;
     const smeltActive = !!state.smeltTx && !state.smeltTx.blocked;
     if (state.repairTx || state.goldTx || state.foodBuyTx || state.npcFoodTx || state.auctionTx || smeltActive || forgeRecoveryActive) return false;
     const now = Date.now();
     const tx = state.forgeLoopTx;
     const cfg = BUILD_CONFIG.forge || { prefix: '0', base: '1-1', suffix: '0', goldReserve: 2000, maxSlots: 2, maxRuns: 0, storeSalvage: true };
-    if (state.forgeStorePackagesPending && !tx) {
-      if (mod === 'forge' && sub === 'storage') {
-        const fromInv = document.querySelector('#from-inventory');
-        const fromPkg = document.querySelector('#from-packages');
-        const storeBtn = document.querySelector('#store');
-        if (fromPkg && visible(storeBtn)) {
-          if (fromInv) fromInv.checked = false;
-          fromPkg.checked = true;
-          delete state.forgeStorePackagesPending;
-          state.forgeNextAt = 0;
-          state.message = 'Herrería: guardando materiales de paquetes en el depósito.';
-          save();
-          storeBtn.click();
-          return true;
-        }
-        delete state.forgeStorePackagesPending;
-        state.forgeNextAt = now + 60000;
-        save();
-        return false;
-      }
-      if (now - (state.lastNavigationAt || 0) < 1200) return true;
-      const shKey = params.get('sh') || (()=>{try {return new URL(document.querySelector('#mainmenu a[href*="sh="], #mainnav a[href*="sh="]')?.href||'',location.href).searchParams.get('sh')||'';} catch {return '';}})();
-      if (smeltNav('#mainnav a[href*="mod=forge"][href*="submod=storage"],#mainmenu a[href*="mod=forge"][href*="submod=storage"]', 'forge', 'storage', 'Abriendo depósito de recursos para guardar restos.')) return true;
-      if (shKey) { state.lastNavigationAt = now; save(); location.assign('/game/index.php?mod=forge&submod=storage&sh=' + encodeURIComponent(shKey)); return true; }
-      delete state.forgeStorePackagesPending; save();
-    }
+    const blockForge = message => { if (state.forgeLoopTx) state.forgeLoopTx.blocked = true; state.message = message; save(); return false; };
+    if (tx?.blocked) return false;
+    if (state.forgeStorePackagesPending && !tx) return blockForge('Herrería: restos pendientes; almacenamiento global sin validar.');
     const onCraftForge = mod === 'forge' && (sub === 'forge' || (!sub && !!document.querySelector('#forge_nav') && !!document.querySelector('#basic0')));
     if (!onCraftForge) {
       if (tx && (!Number.isSafeInteger(tx.actionAt) || now - tx.actionAt >= 30000)) {
-        delete state.forgeLoopTx; state.forgeNextAt = now + 60000; save();
+        return blockForge('Herrería: acción pendiente fuera de la vista; no repetir.');
       }
       if (now < (state.forgeNextAt || 0)) return false;
       return smeltNav('#mainnav a[href*="mod=forge"][href*="submod=forge"],#mainmenu a[href*="mod=forge"][href*="submod=forge"]', 'forge', 'forge', 'Abriendo herrería para forjar.');
@@ -524,7 +692,7 @@
     if (tx) {
       const s = slots[tx.slot];
       if (!s || !Number.isSafeInteger(tx.actionAt) || now < tx.actionAt) {
-        delete state.forgeLoopTx; save();
+        return blockForge('Herrería: transacción inválida; no repetir.');
       } else if (tx.stage === 'awaitLootbox') {
         if (s.classList.contains('forge_closed')) {
           state.forgeStats = state.forgeStats || { crafted: 0, failed: 0 };
@@ -537,7 +705,7 @@
           state.message = tx.outcome === 'succeeded' ? 'Herrería: pieza enviada en paquete.' : 'Herrería: restos enviados en paquete.';
           save();
         } else if (now - tx.actionAt < 30000) return true;
-        else { delete state.forgeLoopTx; state.forgeNextAt = now + 60000; state.message = 'Herrería: envío de paquete sin confirmar.'; save(); return false; }
+        else return blockForge('Herrería: envío de paquete sin confirmar.');
       } else if (tx.stage === 'awaitDirectCollect') {
         if (s.classList.contains('forge_closed')) {
           state.forgeStats = state.forgeStats || { crafted: 0, failed: 0 };
@@ -546,25 +714,25 @@
           state.message = 'Herrería: pieza forjada recogida en baúl.';
           save();
         } else if (now - tx.actionAt < 30000) return true;
-        else { delete state.forgeLoopTx; state.forgeNextAt = now + 60000; state.message = 'Herrería: recogida de pieza sin confirmar.'; save(); return false; }
+        else return blockForge('Herrería: recogida de pieza sin confirmar.');
       } else if (tx.stage === 'awaitRent') {
         if (s.classList.contains('forge_opened')) { delete state.forgeLoopTx; save(); }
         else if (now - tx.actionAt < 30000) return true;
-        else { delete state.forgeLoopTx; state.forgeNextAt = now + 60000; state.message = 'Herrería: alquiler sin confirmar.'; save(); return false; }
+        else return blockForge('Herrería: alquiler sin confirmar.');
       } else if (tx.stage === 'awaitResources') {
         const startBtn = document.querySelector('#slot-opened #forge_start');
         if (s.classList.contains('forge_opened') && visible(startBtn) && !startBtn.classList.contains('disabled') && !startBtn.hasAttribute('disabled')) {
           delete state.forgeLoopTx; save();
         } else if (now - tx.actionAt < 30000) return true;
-        else { delete state.forgeLoopTx; state.forgeNextAt = now + 60000; state.message = 'Herrería: carga de materiales sin confirmar.'; save(); return false; }
+        else return blockForge('Herrería: carga de materiales sin confirmar.');
       } else if (tx.stage === 'awaitStart') {
         if (s.classList.contains('forge_crafting') || s.classList.contains('forge_finished-succeeded') || s.classList.contains('forge_finished-failed')) {
           state.forgeRunsDone = (state.forgeRunsDone || 0) + 1;
           delete state.forgeLoopTx; save();
         } else if (now - tx.actionAt < 30000) return true;
-        else { delete state.forgeLoopTx; state.forgeNextAt = now + 60000; state.message = 'Herrería: inicio de forja sin confirmar.'; save(); return false; }
+        else return blockForge('Herrería: inicio de forja sin confirmar.');
       } else {
-        delete state.forgeLoopTx; save();
+        return blockForge('Herrería: etapa desconocida; no repetir.');
       }
     }
     const finishedIdx = slots.findIndex(s => s.classList.contains('forge_finished-succeeded') || s.classList.contains('forge_finished-failed'));
@@ -605,7 +773,7 @@
         state.message = 'Herrería: recogiendo pieza forjada al inventario.';
         save();
         if (!dragFood(source, { getBoundingClientRect: () => free })) {
-          delete state.forgeLoopTx; state.forgeNextAt = now + 60000; save(); return false;
+          return blockForge('Herrería: recogida incierta; no repetir.');
         }
         return true;
       }
@@ -626,7 +794,7 @@
       }
       const resSel = document.querySelector('#resource-quality');
       const loadBtn = document.querySelector('#storage-to-warehouse');
-      const wantedQual = ['-1', '0', '1'].includes(String(cfg.quality)) ? String(cfg.quality) : '-1';
+      const wantedQual = ['-1', '0', '1', '2'].includes(String(cfg.quality)) ? String(cfg.quality) : '-1';
       const qualOpt = [...(resSel?.options || [])].find(o => o.value === wantedQual && (() => {
         const m = /\((\d+)\/(\d+)\)/.exec(o.textContent || '');
         return !!m && Number(m[2]) > 0 && Number(m[1]) >= Number(m[2]);
@@ -635,11 +803,11 @@
         resSel.value = wantedQual;
         resSel.dispatchEvent(new Event('change', { bubbles: true }));
         state.forgeLoopTx = { stage: 'awaitResources', slot: openedIdx, actionAt: now };
-        state.message = 'Herrería: cargando materiales (' + (wantedQual === '1' ? 'Neptuno azul' : wantedQual === '0' ? 'Ceres verde' : 'Estándar') + ').';
+        state.message = 'Herrería: cargando materiales (' + (wantedQual === '2' ? 'Marte morado' : wantedQual === '1' ? 'Neptuno azul' : wantedQual === '0' ? 'Ceres verde' : 'Estándar') + ').';
         save(); loadBtn.click(); return true;
       }
       state.forgeNextAt = now + 300000;
-      state.message = 'Herrería: faltan materiales (' + (wantedQual === '1' ? 'Neptuno azul' : wantedQual === '0' ? 'Ceres verde' : 'Estándar') + ') en el depósito.';
+      state.message = 'Herrería: faltan materiales (' + (wantedQual === '2' ? 'Marte morado' : wantedQual === '1' ? 'Neptuno azul' : wantedQual === '0' ? 'Ceres verde' : 'Estándar') + ') en el depósito.';
       save(); return false;
     }
     const craftingIdx = slots.findIndex(s => s.classList.contains('forge_crafting'));
@@ -660,8 +828,13 @@
           save(); return false;
         }
         if (String(select.value) !== wanted) {
-          select.value = wanted;
-          select.dispatchEvent(new Event('change', { bubbles: true }));
+          const ns = select.nextElementSibling?.classList?.contains('nice-select') ? select.nextElementSibling : null;
+          const opt = ns ? [...ns.querySelectorAll('li[data-value]')].find(li => String(li.getAttribute('data-value')) === wanted) : null;
+          if (opt && typeof opt.click === 'function') opt.click();
+          if (String(select.value) !== wanted) {
+            select.value = wanted;
+            if (typeof select.dispatchEvent === 'function' && typeof Event === 'function') select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
           return true;
         }
       }
@@ -713,19 +886,35 @@
   function safeForgeModuleTick() {
     try { return forgeModuleTick(); }
     catch {
-      delete state.forgeLoopTx;
+      if (state.forgeLoopTx) state.forgeLoopTx.blocked = true;
       state.forgeNextAt = Date.now() + 180000;
       state.message = 'Herrería: ciclo aplazado por error de lectura.';
       save();
       return false;
     }
   }
+  function guildItemQuality(el) {
+    if (typeof forgePackageQuality === 'function') {
+      const q = forgePackageQuality(el);
+      if (q !== null) return q;
+    }
+    const raw = el?.getAttribute('data-quality');
+    if (/^-?\d+$/.test(raw || '')) {
+      const q = Number(raw);
+      if (Number.isSafeInteger(q) && q >= -1 && q <= 4) return q;
+    }
+    const cls = [['white', -1], ['green', 0], ['blue', 1], ['purple', 2], ['orange', 3], ['red', 4]]
+      .filter(([name]) => el?.classList?.contains('item-i-' + name)).map(([, q]) => q);
+    return cls.length === 1 ? cls[0] : null;
+  }
   function guildItemMatches(el, spec) {
     if (!el || !spec) return false;
-    if (spec.hash && el.getAttribute('data-hash') === spec.hash) return true;
+    if (spec.hash && el.getAttribute('data-hash') !== spec.hash) return false;
     const basis = String(el.getAttribute('data-basis') || '');
     if (spec.basisPrefix && !basis.startsWith(spec.basisPrefix)) return false;
     if (spec.basis && basis !== spec.basis) return false;
+    if (spec.quality != null && guildItemQuality(el) !== spec.quality) return false;
+    if (spec.amount != null && (!/^\d+$/.test(el.getAttribute('data-amount') || '') || Number(el.getAttribute('data-amount')) !== spec.amount)) return false;
     if (spec.name) {
       const norm = s => String(s || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es');
       const tip = String(el.getAttribute('data-tooltip') || '');
@@ -743,7 +932,13 @@
     if (!rtx && !state.mainStoreInvPending && (!autoEnabled || !state.running)) return false;
     if (!rtx && (state.repairTx || state.goldTx || state.foodBuyTx || state.npcFoodTx || state.auctionTx || state.smeltTx || state.forgeLoopTx)) return false;
     const now = Date.now();
+    if (rtx?.blocked) return false;
     if (rtx && Number.isSafeInteger(rtx.at) && now - rtx.at > 120000) {
+      if (rtx.awaitMove || rtx.stage === 'collectPackage') {
+        rtx.blocked = true;
+        state.message = 'Baúl alianza: resultado incierto; pendiente de reconciliación.';
+        save(); return false;
+      }
       if (rtx.cmdId) state.pendingGuildAck = { id: rtx.cmdId, ok: false, detail: 'Baúl alianza: tiempo de espera agotado o sin acceso al baúl.' };
       delete state.guildTransferTx;
       delete state.gsTriedBags;
@@ -799,10 +994,12 @@
           delete state.guildTransferTx; save(); return false;
         }
         const wantedName = rtx.spec?.name ? norm(rtx.spec.name) : '';
+        const wantedTypeId = /^18-(\d+)$/.exec(String(rtx.spec?.basis || ''))?.[1] || '';
         const wantedQual = rtx.spec?.quality != null ? String(rtx.spec.quality) : null;
         const qualOrder = wantedQual ? [wantedQual] : ['-1', '0', '1', '2', '3', '4'];
         let chosen = null;
         for (const opt of [...typeSel.options]) {
+          if (wantedTypeId && String(opt.value) !== wantedTypeId) continue;
           if (wantedName && norm(opt.textContent) !== wantedName) continue;
           const tStock = stock[opt.value];
           if (!tStock) continue;
@@ -823,7 +1020,7 @@
         qualSel.dispatchEvent(new Event('change', { bubbles: true }));
         amtIn.value = String(pullQty);
         amtIn.dispatchEvent(new Event('input', { bubbles: true }));
-        rtx.pulledMaterial = { name: chosen.name, quality: chosen.quality, amount: pullQty };
+        rtx.pulledMaterial = { basis: '18-' + chosen.type, name: chosen.name, quality: Number(chosen.quality), amount: pullQty };
         rtx.stage = 'collectPackage';
         rtx.pullAt = now;
         state.message = 'Baúl alianza: sacando ' + chosen.name + ' del depósito.';
@@ -845,26 +1042,29 @@
           || document.querySelector('#inventory_nav a[data-bag-number="512"]');
         if (!inv || !box || !visible(bag)) return false;
         if (!bag.classList.contains('current')) { bag.click(); return true; }
-        const wantedName = norm(rtx.pulledMaterial?.name || rtx.spec?.name || '');
-        const invMatch = [...inv.querySelectorAll('.ui-draggable')].find(el => {
-          const basis = String(el.getAttribute('data-basis') || '');
-          if (!basis.startsWith('18-')) return false;
-          if (!wantedName) return true;
-          try { const rows = JSON.parse(el.getAttribute('data-tooltip') || '')?.[0]; return norm(rows?.[0]?.[0]) === wantedName; } catch { return false; }
-        });
+        const pulled = rtx.pulledMaterial || {};
+        const pulledSpec = {
+          basis: pulled.basis || (/^18-\d+$/.test(rtx.spec?.basis || '') ? rtx.spec.basis : null),
+          basisPrefix: pulled.basis || /^18-\d+$/.test(rtx.spec?.basis || '') ? null : '18-',
+          name: pulled.name || rtx.spec?.name || null,
+          quality: Number.isInteger(pulled.quality) ? pulled.quality : (rtx.spec?.quality ?? null),
+          amount: Number.isInteger(pulled.amount) ? pulled.amount : (rtx.spec?.amount ?? null),
+        };
+        const invMatch = [...inv.querySelectorAll('.ui-draggable')].find(el => guildItemMatches(el, pulledSpec));
         if (invMatch) {
           rtx.stage = 'deposit';
-          rtx.spec = { hash: invMatch.getAttribute('data-hash') || null, basis: invMatch.getAttribute('data-basis') || null, name: rtx.pulledMaterial?.name || null };
+          rtx.spec = {
+            hash: invMatch.getAttribute('data-hash') || null,
+            basis: invMatch.getAttribute('data-basis') || pulledSpec.basis || null,
+            name: pulled.name || rtx.spec?.name || null,
+            quality: guildItemQuality(invMatch) ?? pulledSpec.quality,
+            amount: (/^\d+$/.test(invMatch.getAttribute('data-amount') || '') ? Number(invMatch.getAttribute('data-amount')) : pulledSpec.amount) || 1,
+          };
           state.message = 'Baúl alianza: material recogido; yendo al baúl de la alianza.';
           save();
           return true;
         }
-        const pkgEl = [...box.querySelectorAll('.packageItem .ui-draggable')].find(el => {
-          const basis = String(el.getAttribute('data-basis') || '');
-          if (!basis.startsWith('18-')) return false;
-          if (!wantedName) return true;
-          try { const rows = JSON.parse(el.getAttribute('data-tooltip') || '')?.[0]; return norm(rows?.[0]?.[0]) === wantedName; } catch { return false; }
-        });
+        const pkgEl = [...box.querySelectorAll('.packageItem .ui-draggable')].find(el => guildItemMatches(el, pulledSpec));
         if (!pkgEl) {
           if (now - (rtx.pkgRetryAt || 0) < 4000) return true;
           if (rtx.pkgTried) {
@@ -909,8 +1109,9 @@
     const shop = document.querySelector('#shop[data-container-number="352"]');
     const inv = document.querySelector('#inv');
     if (!shop || !inv) return false;
-    const shopTabs = [...document.querySelectorAll('#content .awesome-tabs')].filter(a => /^[ⅠⅡⅢⅣⅤⅥⅦⅧ]$/.test(a.textContent.trim()));
-    const currentShopTabIdx = Math.max(0, shopTabs.findIndex(a => a.classList.contains('current')));
+    const shopTabs = [...document.querySelectorAll('#shop_nav .shopTab')].filter(a => /^[ⅠⅡⅢⅣⅤⅥⅦⅧ]$/.test(a.textContent.trim()));
+    const currentShopTabIdx = shopTabs.findIndex(a => a.classList.contains('active') || a.classList.contains('current'));
+    if (rtx && currentShopTabIdx < 0) { rtx.blocked = true; state.message = 'Baúl alianza: pestaña activa sin confirmar.'; save(); return false; }
     const currentShopTab = currentShopTabIdx + 1;
     const bagOrder = { '512': 0, '513': 1, '514': 2, '515': 3 };
     const availBags = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')]
@@ -919,6 +1120,11 @@
     const currentBag = availBags.find(a => a.classList.contains('current'));
     const mode = rtx ? (rtx.stage === 'deposit' ? 'deposit' : rtx.mode) : (gsCfg.role === 'main' ? 'withdraw' : 'deposit');
     const spec = rtx ? (rtx.spec || { basis: rtx.basis, hash: rtx.hash, name: rtx.name }) : { basisPrefix: '18-' };
+    if (rtx?.hintTab && currentShopTab !== rtx.hintTab) {
+      const desiredTab = shopTabs[rtx.hintTab - 1];
+      if (!desiredTab) { state.message = 'Baúl alianza: pestaña solicitada no disponible.'; rtx.blocked = true; save(); return false; }
+      desiredTab.click(); return true;
+    }
     const finishRtx = (ok, detail, data = null) => {
       if (rtx?.cmdId) state.pendingGuildAck = { id: rtx.cmdId, ok, detail, data };
       delete state.guildTransferTx;
@@ -928,16 +1134,19 @@
     };
     if (rtx && rtx.awaitMove) {
       const m = rtx.awaitMove;
+      const destackBtn = document.querySelector('#linkdestackConfirm');
+      if (destackBtn && typeof visible === 'function' && visible(destackBtn)) { destackBtn.click(); return true; }
       const invMatches = [...inv.querySelectorAll('.ui-draggable')].filter(el => guildItemMatches(el, m.match));
       const shopMatches = [...shop.querySelectorAll('.ui-draggable')].filter(el => guildItemMatches(el, m.match));
       const atOrigShop = m.from === 'shop' && m.fromX && m.fromY && shopMatches.some(el => Number(el.getAttribute('data-position-x')) === m.fromX && Number(el.getAttribute('data-position-y')) === m.fromY);
       const atOrigInv = m.from === 'inv' && m.fromX && m.fromY && invMatches.some(el => Number(el.getAttribute('data-position-x')) === m.fromX && Number(el.getAttribute('data-position-y')) === m.fromY);
       const invDone = m.from === 'inv' && (Number.isInteger(m.prevCount) ? invMatches.length < m.prevCount : !atOrigInv && invMatches.length === 0);
       const shopDone = m.from === 'shop' && (Number.isInteger(m.prevCount) ? shopMatches.length < m.prevCount : !atOrigShop && shopMatches.length === 0);
-      if (invDone || shopDone) {
+      const destinationConfirmed = m.from === 'inv' ? shopMatches.length === 1 : invMatches.length === 1;
+      if ((invDone || shopDone) && destinationConfirmed) {
         if (rtx.mode === 'relay' && rtx.stage !== 'deposit') {
           rtx.stage = 'deposit';
-          rtx.spec = { basis: m.match.basis, hash: m.match.hash, name: m.match.name };
+          rtx.spec = { ...m.match };
           delete rtx.awaitMove;
           delete rtx.triedShopTabs;
           state.message = 'Puente Main: objeto recogido; redepositando al baúl de alianza.';
@@ -951,17 +1160,17 @@
             guildItemMatches(el, m.match)
           );
           if (placed) {
+            const placedInShop = placed.getAttribute('data-container-number') === '352';
             ackData = {
               tab: currentShopTab,
-              x: Number(placed.getAttribute('data-position-x')) || m.targetLoc?.x || 1,
-              y: Number(placed.getAttribute('data-position-y')) || m.targetLoc?.y || 1,
-              hash: placed.getAttribute('data-hash') || m.match.hash || null,
+              x: (placedInShop && Number(placed.getAttribute('data-position-x'))) || m.targetLoc?.x || 1,
+              y: (placedInShop && Number(placed.getAttribute('data-position-y'))) || m.targetLoc?.y || 1,
+              hash: rtx.mode === 'relay' ? null : (placed.getAttribute('data-hash') || m.match.hash || null),
               basis: placed.getAttribute('data-basis') || m.match.basis || null,
               name: m.match.name || null,
             };
           }
-        }
-        if (rtx.mode === 'withdraw' && String(ackData?.basis || '').startsWith('18-') && (gsCfg.role === 'main' || BUILD_CONFIG.modules?.forge === true)) {
+        } else if (rtx.mode === 'withdraw' && /^18-\d+$/.test(String(m.match.basis || '')) && gsCfg.storeInForge !== false) {
           state.mainStoreInvPending = true;
         }
         state.message = 'Baúl alianza: transferencia completada.';
@@ -971,11 +1180,13 @@
       if (now - m.at < 15000) return true;
       state.guildStorageNextAt = now + 60000;
       state.message = 'Baúl alianza: movimiento sin confirmar; no se repetirá.';
-      finishRtx(false, state.message);
+      rtx.blocked = true; save();
       return false;
     }
     if (mode === 'deposit') {
-      const found = [...inv.querySelectorAll('.ui-draggable')].find(el => visible(el) && guildItemMatches(el, spec));
+      const candidates = [...inv.querySelectorAll('.ui-draggable')].filter(el => visible(el) && guildItemMatches(el, spec));
+      if (rtx && candidates.length > 1) return finishRtx(false, 'Baúl alianza: objetos coincidentes ambiguos.');
+      const found = candidates[0];
       if (!found) {
         const tried = Array.isArray(state.gsTriedBags) ? state.gsTriedBags : [];
         const curNum = currentBag?.getAttribute('data-bag-number');
@@ -984,7 +1195,7 @@
         if (nextBag) { state.gsTriedBags = nextTried; save(); nextBag.click(); return true; }
         delete state.gsTriedBags;
         if (rtx) {
-          if (rtx.spec?.basisPrefix === '18-' && !rtx.pulledFromStorage) {
+          if ((rtx.spec?.basisPrefix === '18-' || /^18-\d+$/.test(rtx.spec?.basis || '')) && !rtx.pulledFromStorage) {
             rtx.pulledFromStorage = true;
             rtx.stage = 'pullStorage';
             save();
@@ -1002,7 +1213,7 @@
       const free = gridFreeRect(shop, w, h);
       if (!free) {
         const triedTabs = rtx?.triedShopTabs || [];
-        const nextTab = shopTabs.find((t, idx) => idx !== currentShopTabIdx && !triedTabs.includes(idx + 1));
+        const nextTab = !rtx?.hintTab && shopTabs.find((t, idx) => idx !== currentShopTabIdx && !triedTabs.includes(idx + 1));
         if (nextTab) {
           if (rtx) { rtx.triedShopTabs = [...triedTabs, currentShopTab]; save(); }
           nextTab.click();
@@ -1014,7 +1225,7 @@
         save();
         return false;
       }
-      const match = { hash: found.getAttribute('data-hash') || null, basis: found.getAttribute('data-basis') || null, name: spec.name || null };
+      const match = { hash: found.getAttribute('data-hash') || null, basis: found.getAttribute('data-basis') || null, name: spec.name || null, quality: spec.quality, amount: spec.amount };
       const prevInvCount = [...inv.querySelectorAll('.ui-draggable')].filter(el => guildItemMatches(el, match)).length;
       if (rtx) {
         rtx.awaitMove = { from: 'inv', match, prevCount: prevInvCount, fromX: Number(found.getAttribute('data-position-x')) || null, fromY: Number(found.getAttribute('data-position-y')) || null, targetLoc: { tab: currentShopTab, x: free.cellX, y: free.cellY, ...match }, at: now };
@@ -1022,9 +1233,11 @@
       }
       state.message = 'Baúl alianza: depositando ' + (match.basis || 'objeto') + '.';
       save();
+      const moveStackEl = document.querySelector('#moveStack');
+      if (((Number(found.getAttribute('data-amount')) || spec.amount || 1) > 1) && moveStackEl && !moveStackEl.checked) moveStackEl.click();
       if (!dragFood(found, { getBoundingClientRect: () => free })) {
         state.guildStorageNextAt = now + 60000;
-        if (rtx) return finishRtx(false, 'Baúl alianza: fallo al arrastrar objeto.');
+        if (rtx) { rtx.blocked = true; state.message = 'Baúl alianza: arrastre incierto; pendiente de reconciliación.'; save(); return false; }
         save();
         return false;
       }
@@ -1040,10 +1253,12 @@
       const hinted = (rtx?.hintX && rtx?.hintY)
         ? [...shop.querySelectorAll('.ui-draggable')].find(el => visible(el) && Number(el.getAttribute('data-position-x')) === rtx.hintX && Number(el.getAttribute('data-position-y')) === rtx.hintY && guildItemMatches(el, spec))
         : null;
-      const found = hinted || [...shop.querySelectorAll('.ui-draggable')].find(el => visible(el) && guildItemMatches(el, spec));
+      const candidates = [...shop.querySelectorAll('.ui-draggable')].filter(el => visible(el) && guildItemMatches(el, spec));
+      if (rtx && !hinted && candidates.length > 1) return finishRtx(false, 'Baúl alianza: objetos coincidentes ambiguos.');
+      const found = hinted || candidates[0];
       if (!found) {
         const triedTabs = rtx?.triedShopTabs || [];
-        const nextTab = shopTabs.find((t, idx) => idx !== currentShopTabIdx && !triedTabs.includes(idx + 1));
+        const nextTab = !rtx?.hintTab && shopTabs.find((t, idx) => idx !== currentShopTabIdx && !triedTabs.includes(idx + 1));
         if (rtx && nextTab) {
           rtx.triedShopTabs = [...triedTabs, currentShopTab];
           save();
@@ -1087,15 +1302,17 @@
         return false;
       }
       delete state.gsTriedBags;
-      const match = { hash: found.getAttribute('data-hash') || null, basis: found.getAttribute('data-basis') || null, name: spec.name || null };
+      const match = { hash: found.getAttribute('data-hash') || null, basis: found.getAttribute('data-basis') || null, name: spec.name || null, quality: spec.quality, amount: spec.amount };
       const prevShopCount = [...shop.querySelectorAll('.ui-draggable')].filter(el => guildItemMatches(el, match)).length;
       if (rtx) { rtx.awaitMove = { from: 'shop', match, prevCount: prevShopCount, fromX: Number(found.getAttribute('data-position-x')) || null, fromY: Number(found.getAttribute('data-position-y')) || null, at: now }; save(); }
       else if (gsCfg.role === 'main' && gsCfg.storeInForge !== false) { state.mainStoreInvPending = true; }
       state.message = 'Baúl alianza: recogiendo ' + (match.basis || 'objeto') + '.';
       save();
+      const moveStackEl = document.querySelector('#moveStack');
+      if (((Number(found.getAttribute('data-amount')) || spec.amount || 1) > 1) && moveStackEl && !moveStackEl.checked) moveStackEl.click();
       if (!dragFood(found, { getBoundingClientRect: () => free })) {
         state.guildStorageNextAt = now + 60000;
-        if (rtx) return finishRtx(false, 'Baúl alianza: fallo al recoger objeto.');
+        if (rtx) { rtx.blocked = true; state.message = 'Baúl alianza: recogida incierta; pendiente de reconciliación.'; save(); return false; }
         save();
         return false;
       }
@@ -1106,6 +1323,11 @@
   function safeGuildStorageTick() {
     try { return guildStorageModuleTick(); }
     catch {
+      if (state.guildTransferTx?.awaitMove || state.guildTransferTx?.stage === 'collectPackage') {
+        state.guildTransferTx.blocked = true;
+        state.message = 'Baúl alianza: error durante acción pendiente; requiere reconciliación.';
+        save(); return false;
+      }
       delete state.guildTransferTx;
       state.guildStorageNextAt = Date.now() + 180000;
       state.message = 'Baúl alianza: ciclo aplazado por error de lectura.';
@@ -1440,9 +1662,11 @@
         for(const entry of extract(doc)) {if(!/^\d+$/.test(entry.id))throw Error('identificador inválido');if(seen.has(entry.id))continue;seen.add(entry.id);entries.push(entry);if(entries.length>5000)throw Error('demasiados resultados');}
         const links=[...doc.querySelectorAll('.paging_right_step[href]')];
         if(!links.length){progress[mod+'Done']=true;onProgress();return entries;}
-        const valid=links.every(a=>{try {const v=new URL(a.getAttribute('href'),u);const pages=v.searchParams.getAll('page');return v.origin===u.origin && v.pathname===u.pathname && v.searchParams.get('mod')===mod && Number(pages.at(-1))===page+1;}catch{return false;}});
-        if(!valid)throw Error('paginación ambigua');
-        progress[mod+'Page']=page+1;onProgress();
+        let nextPage=null;
+        const valid=links.every(a=>{try {const v=new URL(a.getAttribute('href'),u);const pages=v.searchParams.getAll('page');const target=Number(pages.at(-1));const ok=v.origin===u.origin && v.pathname===u.pathname && v.searchParams.get('mod')===mod && Number.isSafeInteger(target) && (target===page+1 || target===page+2) && (nextPage===null || nextPage===target);if(ok)nextPage=target;return ok;}catch{return false;}});
+        if(!valid||!nextPage)throw Error('paginación ambigua');
+        progress[mod+'Page']=nextPage;onProgress();
+        page=nextPage-1;
       }
       throw Error('paginación incompleta');
     }
@@ -1510,12 +1734,43 @@
   // content script necesita exportar el callback a ese contexto; cambiar
   // solo window.confirm en el contexto aislado no intercepta el aviso.
   function goldBuyWithScopedConfirm(tx, button, balance, notice) {
+    if (!notice) {
+      let attempted=false;
+      try {
+        tx.stage='buy';tx.at=Date.now();tx.balanceBefore=balance;tx.confirmed=true;save();
+        let persisted;try{persisted=JSON.parse(localStorage.getItem(KEY)||'{}').goldTx;}catch{}
+        if(persisted?.stage!=='buy'||persisted.offerId!==tx.offerId)return {ok:false,reason:'No se pudo guardar la intención de compra.',uncertain:false};
+        attempted=true;button.click();
+        return {ok:true};
+      } catch {return {ok:false,reason:attempted?'Compra interrumpida; resultado desconocido.':'No se pudo preparar la compra.',uncertain:attempted};}
+    }
     let target, original, wrapper, attempted=false;
     try {
       const page=window.wrappedJSObject;
       const isExtension=(typeof browser!=='undefined' && !!browser.runtime?.id)||(typeof chrome!=='undefined' && !!chrome.runtime?.id);
       if(page && typeof exportFunction==='function') target=page;
-      else if(isExtension) return {ok:false,reason:'El puente de confirmación de página no está disponible.',uncertain:false};
+      else if(isExtension) {
+        if (typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function' && /^\d{1,24}$/.test(String(tx.offerId || '')) && typeof KEY === 'string') {
+          if (tx.chromeConfirmPending) return {ok:true,pending:true};
+          tx.stage='buy';tx.at=Date.now();tx.balanceBefore=balance;tx.confirmed=false;tx.chromeBridge=true;tx.chromeConfirmPending=true;save();
+          let persisted;try{persisted=JSON.parse(localStorage.getItem(KEY)||'{}').goldTx;}catch{}
+          if(persisted?.stage!=='buy'||persisted.offerId!==tx.offerId){delete tx.chromeConfirmPending;return {ok:false,reason:'No se pudo guardar la intención de compra.',uncertain:false};}
+          chrome.runtime.sendMessage({type:'guildGoldConfirmBuy',offerId:tx.offerId,storageKey:KEY},res=>{
+            if(state.goldTx!==tx)return;
+            delete tx.chromeConfirmPending;
+            const err=chrome.runtime.lastError;
+            if(err || !res || res.ok===false) {
+              if(res?.rejected) tx.rejected=true;
+              if(!res?.uncertain && !res?.rejected) { tx.stage='readyBuy'; delete tx.chromeBridge; }
+              goldPause(res?.reason || 'El puente de confirmación de página no está disponible.');
+              return;
+            }
+            if(res.confirmed) { tx.confirmed=true; save(); }
+          });
+          return {ok:true,pending:true};
+        }
+        return {ok:false,reason:'El puente de confirmación de página no está disponible.',uncertain:false};
+      }
       else target=window;
       original=target.confirm;
       if(typeof original!=='function')return {ok:false,reason:'Confirmación nativa no disponible.',uncertain:false};
@@ -1581,10 +1836,11 @@
     if (!tx) {
       if (!Number.isSafeInteger(balance) || balance<=200000 || now<(state.goldCheckAt||0)) return false;
       if (mod!=='guildMarket') {
-        const link=document.querySelector('#gca_shortcuts_bar a[href*="mod=guildMarket"]');
+        const link=document.querySelector('#gca_shortcuts_bar a[href*="mod=guildMarket"]') || document.querySelector('#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]');
+        const navSelector=link===document.querySelector('#gca_shortcuts_bar a[href*="mod=guildMarket"]') ? '#gca_shortcuts_bar a[href*="mod=guildMarket"]' : '#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]';
         if (!visible(link)) { state.goldCheckAt=now+60000; save(); return false; }
         if (now-(state.lastNavigationAt||0)<3000) return true;
-        if (!goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Revisando paquetes de oro de la alianza.')) { state.goldCheckAt=now+15000; save(); return false; }
+        if (!goldNav(navSelector,'guildMarket','Revisando paquetes de oro de la alianza.')) { state.goldCheckAt=now+15000; save(); return false; }
         return true;
       }
       if (now-goldPageOpenedAt<5000) { state.message='Esperando a que cargue el baúl I y el mercado.'; save(); return true; }
@@ -1626,7 +1882,7 @@
       state.goldTx=t; state.message='Comprobando paquetes antes de comprar.'; save(); return true;
     }
     if (tx.stage==='readyBuy') {
-      if (mod!=='guildMarket') { goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Volviendo a la oferta comprobada.'); return true; }
+      if (mod!=='guildMarket') { goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"],#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]','guildMarket','Volviendo a la oferta comprobada.'); return true; }
       if (now-goldPageOpenedAt<5000) return true;
       if (tx.offerPage) { const page=goldOfferPage(); if (!page || tx.offerPage>page.total || (params.get('s')||'')!==tx.offerSort || (params.get('fl')||'0')!==tx.offerFl) {state.goldTx=null;state.goldCheckAt=now+60000;state.message='Página de oferta no verificable; compra cancelada.';save();return false;} if (page.page!==tx.offerPage) { if (!goldOfferGo(tx.offerPage)) return false; return true; } }
       const candidates=goldOffers().filter(o=>{const e=o.button.closest('tr')?.querySelector('[data-tooltip][data-basis]');return !sellerBlocked(o.seller) && o.price===tx.price && o.seller===tx.seller && goldSame(o.item,tx.item) && /^\d+$/.test(tx.offerId||'') && e?.getAttribute('data-item-id')===tx.offerId && e?.getAttribute('data-hash')===tx.offerHash;});
@@ -1715,7 +1971,7 @@
       if (!Number.isSafeInteger(page) || page<1) { goldPause('Página de paquetes no verificable.'); return false; }
       if (page>100 || scan.pages.some(n=>n>100)) {goldPause('Más de 100 páginas de paquetes; referencia incompleta.');return false;}
       if (!scan.complete) {
-        const expected=scan.pages.length ? scan.pages.at(-1)+1 : 1;
+        const expected=Number.isSafeInteger(scan.expectedPage) ? scan.expectedPage : (scan.pages.length ? scan.pages.at(-1)+1 : 1);
         if (page!==expected) { if (!goPage(expected)) goldPause('No se pudo abrir la página necesaria de paquetes.'); return true; }
         const progressKey='packages:'+tx.stage+':'+packageFilter.type+':'+packageFilter.query;
         if (!tx.readProgress || tx.readProgress.key!==progressKey || page>tx.readProgress.page) {tx.readProgress={key:progressKey,page};delete tx.unresolvedSince;}
@@ -1726,7 +1982,18 @@
         // Orden reciente primero: una coincidencia única en esta página tiene
         // prioridad. No recorrer páginas antiguas para elegir otra pieza igual.
         if (tx.stage!=='baseline' && scan.matches.length>1) {goldPause('Varios objetos recientes coinciden; no puedo identificar uno con seguridad.');return false;}
-        if (visible(next) && (tx.stage==='baseline' || scan.matches.length===0)) { if (page>=100 || !goPage(page+1)) { goldPause('No se pudo completar la búsqueda de paquetes.'); return false; } return true; }
+        if (visible(next) && (tx.stage==='baseline' || scan.matches.length===0)) {
+          let nextPage=page+1;
+          const nextSib=document.querySelector('.paging_numbers_current')?.nextElementSibling;
+          const sibTxt=nextSib?.textContent?.trim()||'';
+          if (/^\d+$/.test(sibTxt)) { const n=Number(sibTxt); if (n>page && n<=page+2) nextPage=n; }
+          else {
+            const stepHref=next?.getAttribute?.('href');
+            if (stepHref) { try { const allP=new URL(stepHref,location.href).searchParams.getAll('page'); const last=Number(allP[allP.length-1]); if (Number.isSafeInteger(last) && last>page && last<=page+2) nextPage=last; } catch {} }
+          }
+          scan.expectedPage=nextPage; save();
+          if (page>=100 || !goPage(nextPage)) { goldPause('No se pudo completar la búsqueda de paquetes.'); return false; } return true;
+        }
         if (scan.matches.length===0 && packageFilter.optimized){tx.packageFilter=packageBroadPlan(tx.item);delete tx.packageScan;delete tx.loadedAt;tx.at=now;save();return true;}
         if(tx.stage==='baseline') {
           if(scan.matches.length){state.goldTx=null;state.goldCheckAt=now+60000;state.message='Ya existe un paquete igual; omito esta oferta.';save();return false;}
@@ -1755,7 +2022,7 @@
       tx.stage='market'; tx.at=now; delete tx.unresolvedSince; log('Objeto recibido en baúl I.','success'); save();
     }
     if (tx.stage==='market') {
-      if (mod!=='guildMarket') { goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Preparando la venta a 24 horas.'); return true; }
+      if (mod!=='guildMarket') { goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"],#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]','guildMarket','Preparando la venta a 24 horas.'); return true; }
       if (tx.ownCountScope!=='all-pages-v2') return goldMarketScan(tx,'baseline');
       const bag=goldBag(false), target=document.querySelector('#market_sell .ui-droppable');
       const items=bag?.items.filter(x=>x.getAttribute('data-hash')===tx.hash && goldSame(goldItem(x),tx.item)) || [];
@@ -1791,7 +2058,7 @@
       submit.click();return true;
     }
     if (tx.stage==='sell') {
-      if (mod!=='guildMarket') { goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Comprobando el anuncio pendiente.'); return true; }
+      if (mod!=='guildMarket') { goldNav('#gca_shortcuts_bar a[href*="mod=guildMarket"],#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]','guildMarket','Comprobando el anuncio pendiente.'); return true; }
       if (tx.ownCountScope!=='all-pages-v2' || !Number.isSafeInteger(tx.ownBefore)) { goldReview('Venta anterior sin referencia completa del mercado; revisa el anuncio antes de continuar.'); return false; }
       return goldMarketScan(tx,'verify');
     }
@@ -1808,17 +2075,19 @@
     // Tipos fundibles en Fundición: armas (1), escudos (2), armaduras (3), cascos (4), guantes (5), anillos (6), zapatos (8) y amuletos (9).
     if (!match || ![1,2,3,4,5,6,8,9].includes(type)) return null;
     const q=el.getAttribute('data-quality');
-    if (['2','3','4','-1'].includes(q) || ['item-i-purple','item-i-orange','item-i-red','item-i-white'].some(c=>el.classList.contains(c))) return null;
+    const allowPurple=typeof BUILD_CONFIG!=='undefined' && BUILD_CONFIG?.smeltPurple===true;
+    if (['3','4','-1'].includes(q) || (!allowPurple && q==='2') || ['item-i-orange','item-i-red','item-i-white'].some(c=>el.classList.contains(c)) || (!allowPurple && el.classList.contains('item-i-purple'))) return null;
     let tip, name, color='';
     try { tip=JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]; name=tip?.[0]; color=String(tip?.[1]||''); } catch { return null; }
     const green=(el.classList.contains('item-i-green') || /lime|#00ff00/i.test(color)) && (q===null||q==='0');
     const blue=(el.classList.contains('item-i-blue') || q==='1') && (q===null||q==='1');
-    if (green===blue || (green && el.classList.contains('item-i-blue')) || (blue && el.classList.contains('item-i-green'))) return null;
+    const purple=allowPurple && (el.classList.contains('item-i-purple') || q==='2' || /#e303e0|#e39eff|purple/i.test(color)) && (q===null||q==='2');
+    if ([green, blue, purple].filter(Boolean).length !== 1 || (green && (el.classList.contains('item-i-blue') || el.classList.contains('item-i-purple'))) || (blue && (el.classList.contains('item-i-green') || el.classList.contains('item-i-purple')))) return null;
     const hash=el.getAttribute('data-hash'),width=Number(el.getAttribute('data-measurement-x')),height=Number(el.getAttribute('data-measurement-y'));
     if (typeof name!=='string' || !name.trim() || /\b(?:antonius|lucius|gaius|cayo|marcellus|marcelo)\b/i.test(name) || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
     const source=(el.closest?.('.packageItem')?.textContent || el.parentElement?.parentElement?.textContent || '').trim();
     if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra|Subasta|Misión|Recompensa de la misión|Arena|Evento)\b/i.test(source)) return null;
-    return {el,hash,name:name.trim(),basis,width,height,quality:green?'green':'blue'};
+    return {el,hash,name:name.trim(),basis,width,height,quality:purple?'purple':green?'green':'blue'};
   }
   function smeltNav(selector, expected, submod, message) {
     const links=[...document.querySelectorAll(selector)].filter(visible);
@@ -1866,8 +2135,9 @@
     }
     if (!tx) { if (now<(state.smeltNextAt||0)) return false; tx=state.smeltTx={stage:'forge',at:now};save(); }
     if (!Number.isFinite(tx.at)) {smeltBlock('Fecha de operación no verificable.');return false;}
-    if (now-tx.at>90000 && readOnlyStage()) {
+    if (now-tx.at>90000 && (readOnlyStage() || (tx.stage==='place' && !tx.actionAt && !tx.dragAt))) {
       if (tx.stage==='search') {tx.stage='packages';delete tx.pages;}
+      else if (tx.stage==='place') {tx.stage='forge';delete tx.slot;delete tx.hash;delete tx.name;delete tx.basis;delete tx.quality;delete tx.recheckPlace;delete tx.recheckCount;delete tx.retryAt;}
       tx.at=now;state.message='Reanudando lectura de fundición pendiente.';save();
     }
     if (now-tx.at>90000) {smeltBlock('Operación sin confirmar; revisión necesaria.');return false;}
@@ -1963,6 +2233,9 @@
               state.bot24hFinanceRetryAt = 0;
               state.bot24hScrollRetryAt = 0;
               state.bot24hGoldRetryAt = 0;
+              log('Fundición aplazada: ' + reason + '; buscando financiación 24h.', 'warn');
+              smeltDone('Fundición aplazada: reserva de oro insuficiente.', 60000);
+              return false;
             }
             tx.retryAt=now+120000; log('Fundición aplazada: '+reason+'.','warn');
             smeltBlock('Coste, saldo o vista previa no verificables.');
@@ -1979,8 +2252,13 @@
       const items=[...inv.querySelectorAll('.ui-draggable')];
       if (items.some(e=>!validItemHash(e.getAttribute('data-hash')) || (e.getAttribute('data-container-number') && e.getAttribute('data-container-number')!=='513'))) return true;
       if (tx.stage==='transfer') {
-        if (items.filter(e=>e.getAttribute('data-hash')===tx.hash).length===1 && ![...packages.querySelectorAll('[data-hash]')].some(e=>e.getAttribute('data-hash')===tx.hash)) {tx.stage='place';tx.at=now;save();return true;}
-        if (now-tx.actionAt>20000) {smeltBlock('Traslado a baúl II sin confirmar; no repetiré.');return false;} return true;
+        const bagMatches=items.filter(e=>e.getAttribute('data-hash')===tx.hash);
+        const pkgMatches=[...packages.querySelectorAll('[data-hash]')].filter(e=>e.getAttribute('data-hash')===tx.hash);
+        const bagOk=Number.isInteger(tx.bagCountBefore) ? bagMatches.length===tx.bagCountBefore+1 : bagMatches.length===1;
+        const pkgOk=tx.sourcePackageId ? !pkgMatches.some(e=>e.parentElement?.getAttribute?.('data-container-number')===tx.sourcePackageId)
+          : (Number.isInteger(tx.pkgCountBefore) ? pkgMatches.length===tx.pkgCountBefore-1 : pkgMatches.length===0);
+        if (bagOk && pkgOk) {tx.stage='place';tx.at=now;save();return true;}
+        if (now-tx.actionAt>35000) {smeltBlock('Traslado a baúl II sin confirmar; no repetiré.');return false;} return true;
       }
       const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [];
       // Antes de buscar paquetes, aprovechar equipo ya presente en baúl II.
@@ -2015,22 +2293,26 @@
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
       const listedPackages=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')];
       if (listedPackages.length && !listedPackages.some(e=>e.hasAttribute('data-gca-flag_double-click-event')) && now-tx.at<8000) return true;
+      const missingGca = listedPackages.length > 0 && !listedPackages.some(e => e.hasAttribute('data-gca-flag_double-click-event'));
       const candidates=listedPackages.map(e=>smeltItem(e, !fast24h)).filter(x=>x && (priority==='green-blue'||fast24h||x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(tx.query.toLocaleLowerCase('es'))) && x.el.hasAttribute('data-gca-flag_double-click-event'));
       const hasSpace=goldSpace({inv,items},{width:1,height:1});
       const prioCandidate=hasSpace && fast24h && names.length ? candidates.find(x=>names.some(n=>x.name.normalize('NFKC').toLocaleLowerCase('es').split(/\s+/).includes(n.toLocaleLowerCase('es'))) && goldSpace({inv,items},x)) : null;
       const candidate=prioCandidate || (hasSpace ? candidates.find(x=>goldSpace({inv,items},x)) : null);
       if (!candidate) {
-        if (fast24h) {
+        if (!missingGca && fast24h) {
           tx.fallbackStep=(tx.fallbackStep||0)+1;
           if (hasSpace && tx.fallbackStep<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
-        } else {
+        } else if (!missingGca) {
           state.smeltPrefixIndex=index+1;
           if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
         }
         state.smeltNoCandidateAt = now;
-        smeltDone('Sin equipo apto o sin espacio; continúo la rutina.', fast24h ? 60000 : 120000);return true;
+        smeltDone(missingGca ? 'Fundición aplazada: sin Crazy Addon o equipo trasladable en paquetes.' : 'Sin equipo apto o sin espacio; continúo la rutina.', missingGca ? 900000 : fast24h ? 60000 : 600000);return true;
       }
-      Object.assign(tx,{stage:'transfer',hash:candidate.hash,name:candidate.name,basis:candidate.basis,quality:candidate.quality,actionAt:now,at:now});save();candidate.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return true;
+      const sourcePackageId=candidate.el.parentElement?.getAttribute?.('data-container-number')||null;
+      const bagCountBefore=items.filter(e=>e.getAttribute('data-hash')===candidate.hash).length;
+      const pkgCountBefore=listedPackages.filter(e=>e.getAttribute('data-hash')===candidate.hash).length;
+      Object.assign(tx,{stage:'transfer',hash:candidate.hash,name:candidate.name,basis:candidate.basis,quality:candidate.quality,sourcePackageId,bagCountBefore,pkgCountBefore,actionAt:now,at:now});save();candidate.el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window}));return true;
     }
     smeltBlock('Etapa desconocida.');return false;
   }
@@ -2148,7 +2430,7 @@
       if (selection==='unavailable') {state.repairNextAt=now+300000;state.message='No se puede verificar el gladiador; reparación aplazada.';save();return false;}
       if (selection!=='ready') return true;
       repairDiagnosticPhase='baúl'; const bag=document.querySelector('#inventory_nav a[data-bag-number="514"]'), inv=document.querySelector('#inv');
-      if (!visible(bag)||bag.getAttribute('data-available')!=='true'||!inv) {state.repairNextAt=now+300000;save();return false;}
+      if (!visible(bag)||bag.getAttribute('data-available')!=='true'||!inv) {state.repairNextAt=now+3600000;save();return false;}
       const bagReady=repairBagReady(bag,inv);
       if (bagReady!==true) {if(bagReady===null){state.repairNextAt=now+300000;state.message='Baúl III sin confirmar; reparación aplazada.';save();return false;}return true;}
       repairDiagnosticPhase='equipo'; const equipped=[...document.querySelectorAll('#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]')].map(repairItem).filter(Boolean);
@@ -2212,7 +2494,7 @@
       if(tx.stage==='resources') {
         if(active!==tx.slotIndex||!slots[active].classList.contains('forge_opened'))return fail('Hueco de reparación inesperado.');
         const sel=document.querySelector('#resource-quality'),btn=document.querySelector('#storage-to-warehouse');
-        if(!sel||!visible(btn))return fail('Crazy Addon o selector de recursos no disponible.');
+        if(!sel||!visible(btn)){if(!Number.isSafeInteger(tx.item.refinementValue))return fail('Crazy Addon o selector de recursos no disponible.');tx.stage='cancel';tx.reason='Falta Crazy Addon o selector de recursos.';tx.at=now;save();return true;}
         const safeOptions=[...sel.options].filter(o=>['-1','0'].includes(o.value));
         if(safeOptions.length!==2||safeOptions.some(o=>!/\(\d+\/\d+\)/.test(o.textContent))){if(now-tx.at>20000)return fail('Disponibilidad de recursos sin confirmar.');return true;}
         const option=[...sel.options].find(o=>['-1','0'].includes(o.value)&&/\((\d+)\/(\d+)\)/.test(o.textContent)&&(()=>{const m=o.textContent.match(/\((\d+)\/(\d+)\)/);return Number(m[2])>0&&Number(m[1])>=Number(m[2]);})());
@@ -2321,12 +2603,13 @@
       if(tx.stage==='verifyRestore'){
         if(equipped&&equipped.hash===tx.item.hash&&repairSame(equipped,tx.item)&&!bagItems().some(x=>x.hash===tx.item.hash)){
           if(equipped.refinement===100){state.repairTx=null;state.repairNextAt=now;state.message='Pieza reparada y equipada: '+tx.item.name;log(state.message,'success');save();return true;}
-          state.repairTx=null;state.repairNextAt=now+300000;state.message='Pieza original reequipada; '+(tx.reason||'reparación aplazada.');log(state.message,'warn');save();return true;
+          const noMatOrGca = /Faltan recursos|Crazy Addon/i.test(tx.reason || '');
+          state.repairTx=null;state.repairNextAt=now+(noMatOrGca?14400000:300000);state.message='Pieza original reequipada; '+(tx.reason||'reparación aplazada.');log(state.message,'warn');save();return true;
         }
         if(now-tx.actionAt>20000)return fail('Reequipamiento original sin confirmar.');return true;
       }
       if(tx.stage==='verifyEquip'){
-        if(equipped&&equipped.hash===tx.newHash&&(tx.cancelled?equipped.refinementValue===tx.item.refinementValue&&equipped.refinementMax===tx.item.refinementMax:equipped.refinement===100)&&repairSame(equipped,tx.item)&&!bagItems().some(x=>x.hash===tx.newHash)){state.repairTx=null;state.repairNextAt=tx.cancelled?now+300000:now;state.message=tx.cancelled?'Pieza recuperada y equipada; '+tx.reason:'Pieza reparada y equipada: '+tx.item.name;log(state.message,tx.cancelled?'warn':'success');save();return true;}
+        if(equipped&&equipped.hash===tx.newHash&&(tx.cancelled?equipped.refinementValue===tx.item.refinementValue&&equipped.refinementMax===tx.item.refinementMax:equipped.refinement===100)&&repairSame(equipped,tx.item)&&!bagItems().some(x=>x.hash===tx.newHash)){const noMatOrGca=tx.cancelled&&/Faltan recursos|Crazy Addon/i.test(tx.reason||'');state.repairTx=null;state.repairNextAt=tx.cancelled?now+(noMatOrGca?14400000:300000):now;state.message=tx.cancelled?'Pieza recuperada y equipada; '+tx.reason:'Pieza reparada y equipada: '+tx.item.name;log(state.message,tx.cancelled?'warn':'success');save();return true;}
         if(now-tx.actionAt>20000)return fail('Reequipamiento sin confirmar.');return true;
       }
       {const hash=tx.stage==='equip'?tx.newHash:tx.stage==='restore'?tx.item?.hash:null;const ready=repairBagReady(bag,inv,hash?{hash,item:tx.item,allowMissingContainer:tx.stage==='equip'}:null);if(ready===null)return fail('Baúl III sin confirmar.');if(!ready)return true;}
@@ -2495,6 +2778,12 @@
       const plan = [];
       for (const mode of ['2', '3']) {
         for (const category of cfg24.categories) plan.push({ mode, category, query: '', cheapest: true });
+      }
+      if (plan.length > 1) {
+        const nameSeed = String((typeof accountName === 'string' && accountName) || BUILD_CONFIG.botId || '');
+        let offset = 0;
+        for (let i = 0; i < nameSeed.length; i++) offset = (offset * 31 + nameSeed.charCodeAt(i)) % plan.length;
+        return [...plan.slice(offset), ...plan.slice(0, offset)];
       }
       return plan;
     }
@@ -2755,11 +3044,18 @@
             } else {
               auctionReservationPending = key;
               Promise.resolve(claim({ auctionId: picked.id, mode: step.mode })).then(result => {
-                if (result?.granted === true) auctionReservationPermit = { key, until: Date.now() + 15000 };
+                if (result?.granted === true) { auctionReservationPermit = { key, until: Date.now() + 15000 }; if (typeof setTimeout === 'function') setTimeout(() => { try { combatTick(); } catch {} }, 50); }
                 else if (result && result.granted === false) {
-                  state.auctionTeamReservations = state.auctionTeamReservations || {};
-                  state.auctionTeamReservations[key] = Number.isSafeInteger(result.expiresAt) ? result.expiresAt : Date.now() + 60000;
-                  state.message = 'Subasta reservada por otro bot; buscaré otra pieza.'; save();
+                  if (typeof result.owner === 'string' && result.owner.startsWith('balanceo 24h')) {
+                    const until = Number.isSafeInteger(result.expiresAt) ? result.expiresAt : Date.now() + 12000;
+                    state.auctionNextCheckAt = Math.min(until, Date.now() + 12000);
+                    state.message = 'Subasta en pausa (' + result.owner + ').'; save();
+                  } else {
+                    state.auctionTeamReservations = state.auctionTeamReservations || {};
+                    state.auctionTeamReservations[key] = Number.isSafeInteger(result.expiresAt) ? result.expiresAt : Date.now() + 60000;
+                    state.message = 'Subasta reservada por otro bot; buscaré otra pieza.'; save();
+                    if (typeof setTimeout === 'function') setTimeout(() => { try { combatTick(); } catch {} }, 80);
+                  }
                 } else {
                   auctionReservationRetryAt = Date.now() + 60000;
                   if (requireReservation) { state.message = 'Subasta aplazada: coordinación local no disponible.'; save(); }
@@ -2808,6 +3104,209 @@
     if (Array.isArray(state.bot24hBlockedScrolls) && state.bot24hBlockedScrolls.includes(hash)) return null;
     return { el, hash, basis, name: String(name).trim(), value: val };
   }
+  const SCROLL_SELL_TARGETS = [
+    { sub: '4', subsub: '2', label: 'Alquimista · vender' },
+    { sub: '5', subsub: '2', label: 'Mercenarios · vender' },
+    { sub: '5', subsub: '1', label: 'Mercenarios · II' },
+    { sub: '6', subsub: '2', label: 'Maléfica · vender' },
+    { sub: '1', subsub: '2', label: 'Armero · vender' },
+    { sub: '2', subsub: '2', label: 'Herrero · vender' },
+    { sub: '3', subsub: '2', label: 'Bienes generales · vender' },
+  ];
+  function scrollSellCandidates() {
+    const vendors = [...document.querySelectorAll('#mainmenu a[href]')].map(e => {
+      try {
+        const u = new URL(e.href, location.href);
+        if (!visible(e) || u.origin !== location.origin || u.pathname !== '/game/index.php' || u.searchParams.get('mod') !== 'inventory' || !/^\d+$/.test(u.searchParams.get('sub') || '')) return null;
+        return { el: e, sub: u.searchParams.get('sub'), name: (e.textContent || '').trim().toLowerCase() };
+      } catch { return null; }
+    }).filter(Boolean);
+    if (!vendors.length) return { vendors, candidates: [] };
+    const bySub = new Map(vendors.map(v => [v.sub, v]));
+    const candidates = [];
+    const seenSubs = new Set();
+    for (const t of SCROLL_SELL_TARGETS) {
+      if (bySub.has(t.sub)) {
+        candidates.push({ ...t, key: t.sub + ':' + t.subsub, vendor: bySub.get(t.sub) });
+        seenSubs.add(t.sub);
+      }
+    }
+    for (const v of vendors) {
+      if (!seenSubs.has(v.sub)) {
+        candidates.push({ sub: v.sub, subsub: '2', label: (v.name || 'Vendedor') + ' · vender', key: v.sub + ':2', vendor: v });
+      }
+    }
+    return { vendors, candidates };
+  }
+  function stepScrollSale(now, gold, onSold) {
+    const tx = state.bot24hScrollTx;
+    if (!tx) return false;
+    const txBagNum = tx.bagNumber || '512';
+    if (tx.stage === 'transfer') {
+      if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Comprobando traslado de pergamino.'); return true; }
+      const bag = document.querySelector('#inventory_nav a[data-bag-number="' + txBagNum + '"]');
+      const inv = document.querySelector('#inv'), box = document.querySelector('#packages');
+      if (!visible(bag) || !inv || !box) return true;
+      if (!bag.classList.contains('current')) { bag.click(); return true; }
+      const inInv = inventoryItemByHash(tx.hash);
+      const inPkg = [...box.querySelectorAll('[data-hash]')].some(e => e.getAttribute('data-hash') === tx.hash);
+      if (inInv && !inPkg) { tx.stage = 'npc'; tx.at = now; save(); return true; }
+      if (now - tx.at > 25000) {
+        state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
+        state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
+      }
+      return true;
+    }
+    const { vendors, candidates } = scrollSellCandidates();
+    if (!vendors.length) {
+      if (smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]', 'map', 'city', 'Abriendo ciudad para vender pergamino.')) return true;
+      return true;
+    }
+    const tried = new Set(Array.isArray(tx.triedTargets) ? tx.triedTargets : []);
+    const fullMap = state.fullSellShops && typeof state.fullSellShops === 'object' ? state.fullSellShops : {};
+    for (const k of Object.keys(fullMap)) {
+      if (!Number.isFinite(fullMap[k]) || fullMap[k] <= now) delete fullMap[k];
+    }
+    let target = (tx.stage === 'npcSold' && tx.targetKey)
+      ? candidates.find(c => c.key === tx.targetKey)
+      : (tx.targetKey && !tried.has(tx.targetKey) ? candidates.find(c => c.key === tx.targetKey) : null)
+        || candidates.find(c => !tried.has(c.key) && !(fullMap[c.key] > now))
+        || candidates.find(c => !tried.has(c.key));
+    if (!target) {
+      state.bot24hScrollTx = null;
+      state.bot24hScrollRetryAt = now + 120000;
+      log('Sin pestañas de venta libres para pergaminos; reintento en 2 min.', 'warn');
+      save();
+      return false;
+    }
+    tx.targetKey = target.key;
+    if (mod !== 'inventory' || params.get('sub') !== target.sub) {
+      navigation(target.vendor.el, 'Abriendo ' + target.label + ' para vender pergamino.');
+      return true;
+    }
+    if (params.get('subsub') !== target.subsub) {
+      const tab = [...document.querySelectorAll('#shop_nav a[href]')].find(e => {
+        try { const u = new URL(e.href, location.href); return visible(e) && u.searchParams.get('sub') === target.sub && u.searchParams.get('subsub') === target.subsub; } catch { return false; }
+      });
+      if (tab) { navigation(tab, 'Abriendo pestaña ' + target.label + '.'); return true; }
+      if (tx.stage === 'npcSold') {
+        state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false;
+      }
+      tried.add(target.key);
+      tx.triedTargets = [...tried];
+      delete tx.targetKey;
+      const hasNext = candidates.some(c => !tried.has(c.key));
+      if (hasNext) { save(); return true; }
+      state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false;
+    }
+    const bag = document.querySelector('#inventory_nav a[data-bag-number="' + txBagNum + '"]'), shop = document.querySelector('#shop');
+    if (!visible(bag) || !visible(shop)) return true;
+    if (!bag.classList.contains('current')) { bag.click(); return true; }
+    if (tx.stage === 'npcSold') {
+      const sold = [...shop.querySelectorAll('[data-hash]')].some(e => e.getAttribute('data-hash') === tx.hash);
+      if (!inventoryItemByHash(tx.hash) && sold && Number.isSafeInteger(gold) && gold === tx.balanceBefore + tx.value) {
+        state.bot24hScrollTx = null;
+        if (typeof onSold === 'function') onSold(tx, gold);
+        save();
+        return true;
+      }
+      if (now - tx.at > 25000) {
+        state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
+        state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
+      }
+      return true;
+    }
+    const el = inventoryItemByHash(tx.hash), item = bot24hScrollDetails(el);
+    if (!item) { state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false; }
+    const sr = shop.getBoundingClientRect(), cols = shop.offsetWidth / 32, rows = shop.offsetHeight / 32;
+    let cell = null;
+    if (sr && Number.isInteger(cols) && Number.isInteger(rows) && cols >= 1 && rows >= 1) {
+      const w = sr.width / cols, h = sr.height / rows, occ = [...shop.querySelectorAll('.ui-draggable')].filter(visible).map(e => e.getBoundingClientRect());
+      outer: for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const c = { left: sr.left + x * w, top: sr.top + y * h, width: w, height: h, right: sr.left + (x + 1) * w, bottom: sr.top + (y + 1) * h };
+        if (!occ.some(o => c.left < o.right && c.right > o.left && c.top < o.bottom && c.bottom > o.top)) { cell = { getBoundingClientRect: () => c }; break outer; }
+      }
+    }
+    if (!cell) {
+      tried.add(target.key);
+      tx.triedTargets = [...tried];
+      state.fullSellShops = { ...fullMap, [target.key]: now + 300000 };
+      delete tx.targetKey;
+      tx.at = now;
+      if (candidates.some(c => !tried.has(c.key))) {
+        log('Tienda ' + target.label + ' llena; probando siguiente casillero válido.', 'info');
+        save();
+        return true;
+      }
+      state.bot24hScrollTx = null;
+      state.bot24hScrollRetryAt = now + 120000;
+      log('Todas las tiendas NPC válidas están llenas para vender pergaminos; reintento en 2 min.', 'warn');
+      save();
+      return false;
+    }
+    if (!Number.isSafeInteger(gold)) { state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false; }
+    tx.stage = 'npcSold'; tx.at = now; tx.balanceBefore = gold; save();
+    dragFood(el, cell);
+    return true;
+  }
+  function acquireScrollForSale(now, purpose, reasonLabel) {
+    if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Buscando pergaminos para ' + reasonLabel + '.'); return true; }
+    const inv = document.querySelector('#inv'), box = document.querySelector('#packages');
+    const availBags = ['512', '513', '514', '515'].map(id => ({ id, el: document.querySelector('#inventory_nav a[data-bag-number="' + id + '"]') })).filter(b => b.el && visible(b.el) && b.el.getAttribute('data-available') !== 'false');
+    if (availBags.length && inv) {
+      const currentBag = availBags.find(b => b.el.classList.contains('current')) || availBags[0];
+      if (!currentBag.el.classList.contains('current')) { currentBag.el.click(); return true; }
+      const bagScroll = [...inv.querySelectorAll('.ui-draggable[data-basis]')].map(bot24hScrollDetails).find(Boolean);
+      if (bagScroll) {
+        delete state.bot24hScrollCheckedBags; delete state.bot24hFreeScrollBag; delete state.scrollGcaWaitAt;
+        state.bot24hScrollTx = { ...bagScroll, bagNumber: currentBag.id, purpose, stage: 'npc', at: now }; save(); return true;
+      }
+      const invItems = [...inv.querySelectorAll('.ui-draggable')];
+      const hasSpace = goldSpace({ inv, items: invItems }, { width: 1, height: 1 });
+      if (hasSpace && !state.bot24hFreeScrollBag) { state.bot24hFreeScrollBag = currentBag.id; save(); }
+      const checked = Array.isArray(state.bot24hScrollCheckedBags) ? state.bot24hScrollCheckedBags : [];
+      if (!checked.includes(currentBag.id)) checked.push(currentBag.id);
+      state.bot24hScrollCheckedBags = checked;
+      const nextBag = availBags.find(b => !checked.includes(b.id));
+      if (nextBag) { save(); nextBag.el.click(); return true; }
+      const freeBagId = hasSpace ? currentBag.id : (availBags.find(b => b.id === state.bot24hFreeScrollBag)?.id || null);
+      if (freeBagId) {
+        const form = document.querySelector('#pf'), qry = form?.querySelector('input[name="qry"]'), sel = form?.querySelector('select[name="f"]'), fq = form?.querySelector('select[name="fq"]'), subBtn = form?.querySelector('[type="submit"]');
+        const pfCurScroll = sel?.value || '';
+        const pfCurQry = (qry?.value || params.get('qry') || '').trim();
+        if (pfCurQry !== '' || (params.get('f') !== '20' && pfCurScroll !== '20')) {
+          if (form && qry && sel && fq && visible(subBtn) && [...sel.options].some(o => o.value === '20')) {
+            qry.value = ''; sel.value = '20'; fq.value = '-1'; subBtn.click(); return true;
+          }
+        } else if (box) {
+          if (currentBag.id !== freeBagId) {
+            const targetBag = availBags.find(b => b.id === freeBagId);
+            if (targetBag) { targetBag.el.click(); return true; }
+          }
+          const rawPkgNodes = [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')];
+          const pkgScroll = rawPkgNodes.filter(e => e.hasAttribute('data-gca-flag_double-click-event')).map(bot24hScrollDetails).find(Boolean);
+          if (pkgScroll) {
+            delete state.bot24hScrollCheckedBags; delete state.bot24hFreeScrollBag; delete state.scrollGcaWaitAt;
+            state.bot24hScrollTx = { ...pkgScroll, bagNumber: freeBagId, purpose, stage: 'transfer', at: now };
+            save();
+            pkgScroll.el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
+            return true;
+          }
+          const waitingGca = rawPkgNodes.some(e => !e.hasAttribute('data-gca-flag_double-click-event') && bot24hScrollDetails(e));
+          if (waitingGca) {
+            if (!state.scrollGcaWaitAt) { state.scrollGcaWaitAt = now; save(); return true; }
+            if (now - state.scrollGcaWaitAt < 4000) return true;
+          }
+        }
+      } else {
+        log('Venta de pergaminos (' + reasonLabel + '): baúles I-IV llenos.', 'warn');
+      }
+    }
+    delete state.bot24hScrollCheckedBags; delete state.bot24hFreeScrollBag; delete state.scrollGcaWaitAt;
+    state.bot24hScrollRetryAt = now + 60000;
+    log('Venta de pergaminos (' + reasonLabel + '): sin pergaminos listos en baúles/paquetes; reintento en 60 s.', 'info');
+    return false;
+  }
   function bot24hFinanceTick() {
     const now = Date.now(), cfg24 = bot24hConfig(), gold = goldBalance();
     if (state.bot24hGoldClaim) {
@@ -2832,90 +3331,35 @@
       }
       return true;
     }
-    if (state.bot24hScrollTx) {
-      const tx = state.bot24hScrollTx;
-      if (tx.stage === 'transfer') {
-        if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Comprobando traslado de pergamino.'); return true; }
-        const bag = document.querySelector('#inventory_nav a[data-bag-number="512"]');
-        const inv = document.querySelector('#inv'), box = document.querySelector('#packages');
-        if (!visible(bag) || !inv || !box) return true;
-        if (!bag.classList.contains('current')) { bag.click(); return true; }
-        const inInv = inventoryItemByHash(tx.hash);
-        const inPkg = [...box.querySelectorAll('[data-hash]')].some(e => e.getAttribute('data-hash') === tx.hash);
-        if (inInv && !inPkg) { tx.stage = 'npc'; tx.at = now; save(); return true; }
-        if (now - tx.at > 25000) {
-          state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
-          state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
-        }
-        return true;
-      }
-      const vendors = [...document.querySelectorAll('#mainmenu a[href]')].map(e => {
-        try {
-          const u = new URL(e.href, location.href);
-          if (!visible(e) || u.origin !== location.origin || u.pathname !== '/game/index.php' || u.searchParams.get('mod') !== 'inventory' || !/^\d+$/.test(u.searchParams.get('sub') || '')) return null;
-          return { el: e, sub: u.searchParams.get('sub'), name: (e.textContent || '').trim().toLowerCase() };
-        } catch { return null; }
-      }).filter(Boolean);
-      const vendor = vendors.find(v => v.name === 'alquimista') || vendors[0];
-      if (!vendor) { if (smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]', 'map', 'city', 'Abriendo ciudad para vender pergamino.')) return true; return true; }
-      if (mod !== 'inventory' || params.get('sub') !== vendor.sub) { navigation(vendor.el, 'Abriendo alquimista para vender pergamino.'); return true; }
-      if (params.get('subsub') !== '2') {
-        const tab = [...document.querySelectorAll('#shop_nav a[href]')].find(e => {
-          try { const u = new URL(e.href, location.href); return visible(e) && u.searchParams.get('sub') === vendor.sub && u.searchParams.get('subsub') === '2'; } catch { return false; }
-        });
-        if (tab) { navigation(tab, 'Abriendo pestaña de venta del alquimista.'); return true; }
-        state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false;
-      }
-      const bag = document.querySelector('#inventory_nav a[data-bag-number="512"]'), shop = document.querySelector('#shop');
-      if (!visible(bag) || !visible(shop)) return true;
-      if (!bag.classList.contains('current')) { bag.click(); return true; }
-      if (tx.stage === 'npcSold') {
-        const sold = [...shop.querySelectorAll('[data-hash]')].some(e => e.getAttribute('data-hash') === tx.hash);
-        if (!inventoryItemByHash(tx.hash) && sold && Number.isSafeInteger(gold) && gold === tx.balanceBefore + tx.value) {
-          state.bot24hScrollTx = null;
-          state.bot24hNeedGold = gold < cfg24.goldReserve + cfg24.minBid;
-          log('Pergamino vendido para 24h: ' + tx.name + ' (+' + tx.value.toLocaleString('es-ES') + ' oro).', 'success');
-          save();
-          return true;
-        }
-        if (now - tx.at > 25000) {
-          state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
-          state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
-        }
-        return true;
-      }
-      const el = inventoryItemByHash(tx.hash), item = bot24hScrollDetails(el);
-      if (!item) { state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false; }
-      const sr = shop.getBoundingClientRect(), cols = shop.offsetWidth / 32, rows = shop.offsetHeight / 32;
-      let cell = null;
-      if (sr && Number.isInteger(cols) && Number.isInteger(rows) && cols >= 1 && rows >= 1) {
-        const w = sr.width / cols, h = sr.height / rows, occ = [...shop.querySelectorAll('.ui-draggable')].filter(visible).map(e => e.getBoundingClientRect());
-        outer: for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-          const c = { left: sr.left + x * w, top: sr.top + y * h, width: w, height: h, right: sr.left + (x + 1) * w, bottom: sr.top + (y + 1) * h };
-          if (!occ.some(o => c.left < o.right && c.right > o.left && c.top < o.bottom && c.bottom > o.top)) { cell = { getBoundingClientRect: () => c }; break outer; }
-        }
-      }
-      if (!cell || !Number.isSafeInteger(gold)) { state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; save(); return false; }
-      tx.stage = 'npcSold'; tx.at = now; tx.balanceBefore = gold; save();
-      dragFood(el, cell);
-      return true;
+    if (state.bot24hScrollTx && state.bot24hScrollTx.purpose !== 'training') {
+      return stepScrollSale(now, gold, (tx, newGold) => {
+        state.bot24hNeedGold = newGold < cfg24.goldReserve + cfg24.minBid;
+        log('Pergamino vendido para 24h: ' + tx.name + ' (+' + tx.value.toLocaleString('es-ES') + ' oro).', 'success');
+      });
     }
     const needGold = state.bot24hNeedGold || (Number.isSafeInteger(gold) && gold < cfg24.goldReserve + cfg24.minBid);
     if (!needGold || now < (state.bot24hFinanceRetryAt || 0)) return false;
     if (cfg24.claimGold && now >= (state.bot24hGoldRetryAt || 0)) {
       if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Buscando oro en paquetes (24h).'); return true; }
-      if (params.get('f') !== '14') {
+      const pfCur = document.querySelector('#pf select[name="f"]')?.value || '';
+      if (params.get('f') !== '14' && pfCur !== '14') {
         const link = [...document.querySelectorAll('#mainnav a[href]')].find(a => {
           try { const u = new URL(a.href, location.href); return visible(a) && u.searchParams.get('mod') === 'packages' && u.searchParams.get('f') === '14' && !u.searchParams.has('fq'); } catch { return false; }
         });
         if (link) { navigation(link, 'Abriendo paquetes de oro (24h).'); return true; }
+        const pf = document.querySelector('#pf'), qry = pf?.querySelector('input[name="qry"]'), sel = pf?.querySelector('select[name="f"]'), fq = pf?.querySelector('select[name="fq"]'), subBtn = pf?.querySelector('[type="submit"]');
+        if (pf && qry && sel && fq && visible(subBtn) && [...sel.options].some(o => o.value === '14')) {
+          qry.value = ''; sel.value = '14'; fq.value = '-1'; subBtn.click(); return true;
+        }
       } else {
         const box = document.querySelector('#packages');
-        const cand = box && [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')].map(el => {
+        const cands = (box ? [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')] : []).map(el => {
           const hash = el.getAttribute('data-hash'), p = Number(el.getAttribute('data-price-gold')), a = Number(el.getAttribute('data-amount'));
           const amt = p * a;
           return visible(el) && el.hasAttribute('data-gca-flag_double-click-event') && validItemHash(hash) && Number.isSafeInteger(amt) && amt > 0 ? { el, hash, amount: amt } : null;
-        }).find(Boolean);
+        }).filter(Boolean).sort((a, b) => a.amount - b.amount);
+        const missingGold = Number.isSafeInteger(gold) ? Math.max(1, (cfg24.goldReserve + cfg24.minBid) - gold) : 1;
+        const cand = cands.find(c => c.amount >= missingGold) || cands[0];
         if (cand && Number.isSafeInteger(gold)) {
           state.bot24hGoldClaim = { hash: cand.hash, amount: cand.amount, balanceBefore: gold, at: now };
           save();
@@ -2923,50 +3367,237 @@
           return true;
         }
         state.bot24hGoldRetryAt = now + 600000;
+        log('Finanzas 24h: sin paquetes de oro (f=14) disponibles para cobrar.', 'info');
       }
     }
-    if (cfg24.sellScrolls && now >= (state.bot24hScrollRetryAt || 0)) {
-      if (mod !== 'packages') { smeltNav('#menue_packages', 'packages', null, 'Buscando pergaminos para financiar 24h.'); return true; }
-      const bag = document.querySelector('#inventory_nav a[data-bag-number="512"]'), inv = document.querySelector('#inv'), box = document.querySelector('#packages');
-      if (visible(bag) && inv) {
-        if (!bag.classList.contains('current')) { bag.click(); return true; }
-        const bagScroll = [...inv.querySelectorAll('.ui-draggable[data-basis]')].map(bot24hScrollDetails).find(Boolean);
-        if (bagScroll) { state.bot24hScrollTx = { ...bagScroll, stage: 'npc', at: now }; save(); return true; }
-        if (params.get('f') !== '20') {
-          const form = document.querySelector('#pf'), qry = form?.querySelector('input[name="qry"]'), sel = form?.querySelector('select[name="f"]'), fq = form?.querySelector('select[name="fq"]'), sub = form?.querySelector('[type="submit"]');
-          if (form && qry && sel && fq && visible(sub) && [...sel.options].some(o => o.value === '20')) {
-            qry.value = ''; sel.value = '20'; fq.value = '-1'; sub.click(); return true;
-          }
-        } else if (box) {
-          const pkgScroll = [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')].filter(e => e.hasAttribute('data-gca-flag_double-click-event')).map(bot24hScrollDetails).find(s => s && goldSpace({ inv, items: [...inv.querySelectorAll('.ui-draggable')] }, { width: 1, height: 1 }));
-          if (pkgScroll) {
-            state.bot24hScrollTx = { ...pkgScroll, stage: 'transfer', at: now };
-            save();
-            pkgScroll.el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window }));
-            return true;
-          }
-        }
-      }
-      state.bot24hScrollRetryAt = now + 300000;
+    if (cfg24.sellScrolls && !state.bot24hScrollTx && now >= (state.bot24hScrollRetryAt || 0)) {
+      if (acquireScrollForSale(now, 'bot24h', '24h')) return true;
     }
     state.bot24hNeedGold = false;
-    state.bot24hFinanceRetryAt = now + 300000;
+    state.bot24hFinanceRetryAt = now + (Number.isSafeInteger(gold) && gold < cfg24.goldReserve ? 90000 : 300000);
     save();
     return false;
   }
+  const TRAINING_STAT_KEYS = ['strength', 'dexterity', 'agility', 'constitution', 'charisma', 'intelligence'];
+  function parseTrainingGold(text, first = false) {
+    const matches = String(text || '').match(/\d{1,3}(?:\.\d{3})+|\d+/g);
+    if (!matches || !matches.length) return null;
+    const raw = (first ? matches[0] : matches[matches.length - 1]).replace(/\./g, '');
+    const n = Number(raw);
+    return Number.isSafeInteger(n) && n >= (first ? 0 : 1) ? n : null;
+  }
+  function parseTrainingStats(doc) {
+    const rootDoc = doc || document;
+    const box = rootDoc?.querySelector?.('#training_box') || rootDoc?.querySelector?.('#content');
+    if (!box) return [];
+    const stats = [];
+    const fallbackRows = [...(box.querySelectorAll?.('.training_link') || [])];
+    for (let i = 0; i < 6; i++) {
+      const tt = box.querySelector('#char_f' + i + '_tt');
+      const row = tt?.parentElement;
+      if (!tt || !row) continue;
+      const name = (tt.querySelector('.charstats_text')?.textContent || TRAINING_STAT_KEYS[i]).replace(/\s+/g, ' ').trim();
+      const valContainer = box.querySelector('#char_f' + i);
+      const valEls = [...(valContainer ? (valContainer.querySelectorAll('.training_value') || []) : (row.querySelectorAll('#char_f' + i + ' .training_value')?.length ? row.querySelectorAll('#char_f' + i + ' .training_value') : (row.querySelectorAll('.training_value') || [])))];
+      let base = valEls[0] ? parseTrainingGold(valEls[0].textContent, true) : null;
+      let total = valEls.length >= 2 ? parseTrainingGold(valEls[valEls.length - 1].textContent, true) : base;
+      if (!Number.isSafeInteger(base)) {
+        try {
+          const tip = JSON.parse(tt.getAttribute?.('data-tooltip') || 'null');
+          const findRow = re => (Array.isArray(tip) ? tip.flat(1) : []).find(pair => Array.isArray(pair) && re.test(String(pair[0]?.[0] ?? pair[0] ?? '')));
+          const bPair = findRow(/b[aá]sico|basic/i);
+          if (bPair && Number.isSafeInteger(Number(bPair[1] ?? bPair[0]?.[1]))) base = Number(bPair[1] ?? bPair[0]?.[1]);
+        } catch {}
+      }
+      const linkBox = row.querySelector('.training_link') || fallbackRows[i] || null;
+      const costEl = linkBox?.querySelector('.training_costs');
+      if (!costEl) continue;
+      // Rechazar solo si la moneda principal es rubíes; ignorar spans añadidos por GCA tras el icono de oro.
+      let beforeGoldImg = '';
+      let sawGoldImg = false;
+      let hasRubyIcon = false;
+      for (const node of [...(costEl.childNodes || [])]) {
+        if (node.nodeType === 1) {
+          const html = (node.outerHTML || '').toLowerCase();
+          if (/icon_rubies|res3\.gif/.test(html)) { hasRubyIcon = true; break; }
+          if (/res2\.gif|alt=["']?(?:oro|gold)["']?/.test(html)) { sawGoldImg = true; break; }
+          if (/^gca/i.test(node.className || '') || /gca/.test(node.id || '')) continue;
+          beforeGoldImg += ' ' + (node.textContent || '');
+        } else {
+          beforeGoldImg += ' ' + (node.textContent || '');
+        }
+      }
+      if (!sawGoldImg && !costEl.childNodes?.length) {
+        const rawHtml = (costEl.innerHTML || '') + ' ' + (costEl.textContent || '');
+        if (/rub[ií]|diamant|premium|res3|icon_rubies/i.test(rawHtml)) hasRubyIcon = true;
+        beforeGoldImg = costEl.textContent || '';
+      }
+      if (hasRubyIcon || (!sawGoldImg && /rub[ií]|diamant|premium/i.test(beforeGoldImg))) continue;
+      const cost = parseTrainingGold(beforeGoldImg) ?? parseTrainingGold(costEl.textContent);
+      if (!Number.isSafeInteger(base) || !Number.isSafeInteger(cost) || cost <= 0) continue;
+      const skill = i + 1;
+      const btn = linkBox ? [...linkBox.querySelectorAll('a[href]')].find(a => {
+        try {
+          const u = new URL(a.getAttribute('href'), location.href);
+          if (!visible(a) || u.origin !== location.origin || u.pathname !== '/game/index.php') return false;
+          if (u.searchParams.get('mod') !== 'training' || u.searchParams.get('submod') !== 'train' || u.searchParams.get('skillToTrain') !== String(skill)) return false;
+          if (/rub[ií]|diamant|premium|res3|icon_rubies/i.test((a.innerHTML || '') + ' ' + (a.textContent || '') + ' ' + (a.className || ''))) return false;
+          return true;
+        } catch { return false; }
+      }) || null : null;
+      stats.push({ skill, key: TRAINING_STAT_KEYS[i], name, base, total: Number.isSafeInteger(total) ? total : base, cost, btn });
+    }
+    return stats;
+  }
+  function pickTrainingStat(stats, priority) {
+    if (!Array.isArray(stats) || !stats.length) return null;
+    if (TRAINING_STAT_KEYS.includes(priority)) {
+      const exact = stats.find(s => s.key === priority);
+      if (exact) return exact;
+    }
+    const sorted = [...stats];
+    if (priority === 'balanced') {
+      sorted.sort((a, b) => a.base - b.base || a.cost - b.cost || a.skill - b.skill);
+    } else {
+      sorted.sort((a, b) => a.cost - b.cost || a.base - b.base || a.skill - b.skill);
+    }
+    return sorted[0];
+  }
+  function openTrainingView() {
+    const link = [...document.querySelectorAll('#mainmenu a[href]')].find(a => {
+      try { const u = new URL(a.href, location.href); return visible(a) && u.origin === location.origin && u.pathname === '/game/index.php' && u.searchParams.get('mod') === 'training' && !u.searchParams.has('submod'); } catch { return false; }
+    });
+    if (link) return navigation(link, 'Abriendo Entrenamiento.');
+    if (smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]', 'map', 'city', 'Abriendo ciudad para ir a Entrenamiento.')) return true;
+    const sh = params.get('sh');
+    const now = Date.now();
+    if (sh && /^[a-z0-9]+$/i.test(sh) && now - (state.lastNavigationAt || 0) >= 1200) {
+      state.lastNavigationAt = now;
+      state.message = 'Abriendo Entrenamiento.';
+      save();
+      location.assign('/game/index.php?mod=training&sh=' + encodeURIComponent(sh));
+      return true;
+    }
+    return false;
+  }
+  function trainingTick() {
+    if (BUILD_CONFIG.modules?.training !== true || !ownerActive || !state.running || captcha() || !verified()) return false;
+    const now = Date.now(), gold = goldBalance();
+    const cfgT = BUILD_CONFIG.training || {};
+    const priority = TRAINING_STAT_KEYS.includes(cfgT.priority) || ['cheapest', 'balanced'].includes(cfgT.priority) ? cfgT.priority : 'cheapest';
+    const sellScrolls = cfgT.sellScrolls !== false;
+    const goldReserve = Number.isSafeInteger(Number(cfgT.goldReserve)) && Number(cfgT.goldReserve) >= 0 ? Number(cfgT.goldReserve) : 2000;
+    const targetBase = Number.isInteger(Number(cfgT.targetBase)) && Number(cfgT.targetBase) > 0 ? Number(cfgT.targetBase) : 0;
+    if (state.trainingTx) {
+      const tx = state.trainingTx;
+      if (mod !== 'training') {
+        if (now - tx.at > 15000 && openTrainingView()) return true;
+        return true;
+      }
+      const stats = parseTrainingStats(document);
+      const cur = stats.find(s => s.skill === tx.skill);
+      if (cur && ((Number.isSafeInteger(gold) && gold <= tx.balanceBefore - tx.cost) || cur.base > tx.baseBefore)) {
+        state.trainingTx = null;
+        state.trainingNextAt = now + 400;
+        delete state.trainingNeedGold;
+        log('Entrenamiento completado: ' + tx.name + ' (' + tx.baseBefore + ' -> ' + cur.base + ', -' + tx.cost.toLocaleString('es-ES') + ' oro).', 'success');
+        save();
+        return true;
+      }
+      if (now - tx.at > 20000) {
+        state.trainingTx = null;
+        state.trainingRetryAt = now + 120000;
+        log('Entrenamiento de ' + tx.name + ' sin confirmar; aplazado para evitar doble gasto.', 'warn');
+        save();
+        return false;
+      }
+      return true;
+    }
+    if (state.bot24hScrollTx?.purpose === 'training') {
+      return stepScrollSale(now, gold, (tx) => {
+        state.trainingNextAt = 0;
+        state.trainingRetryAt = 0;
+        log('Pergamino vendido para entrenar: ' + tx.name + ' (+' + tx.value.toLocaleString('es-ES') + ' oro).', 'success');
+      });
+    }
+    if (now < (state.trainingRetryAt || 0) || now < (state.trainingNextAt || 0)) return false;
+    if (mod !== 'training') {
+      if (state.trainingNeedGold && Number.isSafeInteger(gold) && gold >= state.trainingNeedGold) {
+        delete state.trainingNeedGold;
+      }
+      if (state.trainingNeedGold && sellScrolls && !state.bot24hScrollTx && now >= (state.bot24hScrollRetryAt || 0)) {
+        return acquireScrollForSale(now, 'training', 'Entrenamiento');
+      }
+      return openTrainingView();
+    }
+    const stats = parseTrainingStats(document);
+    if (!stats.length) {
+      state.trainingRetryAt = now + 120000;
+      const ttCount = document.querySelector('#training_box') ? [0,1,2,3,4,5].filter(i => document.querySelector('#char_f'+i+'_tt')).length : -1;
+      const c0 = (document.querySelector('.training_costs')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      log('Entrenamiento: no se encontraron estadísticas válidas (tt=' + ttCount + ', c0="' + c0 + '").', 'warn');
+      save();
+      return false;
+    }
+    state.trainingLastStats = { at: now, stats: stats.map(s => ({ skill: s.skill, key: s.key, name: s.name, base: s.base, total: s.total, cost: s.cost, affordable: !!s.btn })) };
+    const chosen = pickTrainingStat(stats, priority);
+    if (!chosen || !Number.isSafeInteger(gold)) {
+      state.trainingNextAt = now + 60000;
+      save();
+      return false;
+    }
+    if (targetBase > 0 && chosen.base >= targetBase) {
+      delete state.trainingNeedGold;
+      state.trainingNextAt = now + 300000;
+      const doneMsg = 'Objetivo de entrenamiento alcanzado: ' + chosen.name + ' básico ' + chosen.base + '/' + targetBase + '.';
+      if (state.message !== doneMsg) { state.message = doneMsg; log(doneMsg, 'success'); }
+      save();
+      return false;
+    }
+    const neededTotal = chosen.cost + goldReserve;
+    if (gold >= neededTotal && chosen.btn) {
+      delete state.trainingNeedGold;
+      state.trainingTx = { stage: 'awaitTrain', skill: chosen.skill, key: chosen.key, name: chosen.name, cost: chosen.cost, baseBefore: chosen.base, balanceBefore: gold, at: now };
+      state.message = 'Entrenando ' + chosen.name + ' (' + chosen.cost.toLocaleString('es-ES') + ' oro).';
+      log(state.message, 'action');
+      save();
+      chosen.btn.click();
+      return true;
+    }
+    if (gold < neededTotal) {
+      if (sellScrolls && !state.bot24hScrollTx && now >= (state.bot24hScrollRetryAt || 0)) {
+        state.trainingNeedGold = neededTotal;
+        save();
+        return acquireScrollForSale(now, 'training', 'Entrenamiento');
+      }
+      delete state.trainingNeedGold;
+      state.trainingNextAt = now + 180000;
+      state.message = 'Oro insuficiente para entrenar ' + chosen.name + ' (necesita ' + neededTotal.toLocaleString('es-ES') + ').';
+      save();
+      return false;
+    }
+    state.trainingNextAt = now + 300000;
+    state.message = 'Entrenamiento de ' + chosen.name + ' no disponible en este momento.';
+    save();
+    return false;
+  }
+  function safeTrainingTick() {
+    try { return trainingTick(); } catch {
+      state.trainingTx = null;
+      state.trainingRetryAt = Date.now() + 180000;
+      log('Entrenamiento interrumpido; volveré a comprobarlo más tarde.', 'warn');
+      save();
+      return false;
+    }
+  }
   function bot24hTick() {
     if (BUILD_CONFIG.bot24h !== true || !ownerActive || !state.running || captcha() || !verified()) return false;
+    if (state.trainingTx || state.bot24hScrollTx?.purpose === 'training') return false;
     if ((state.bot24hGoldClaim || state.bot24hScrollTx) && bot24hFinanceTick()) return true;
     if (state.auctionTx && auctionTick(true)) return true;
     if (state.smeltTx && !state.smeltTx.blocked && safeSmeltingTick()) return true;
     if ((state.bot24hNeedGold || (Number.isSafeInteger(goldBalance()) && goldBalance() < bot24hConfig().goldReserve)) && bot24hFinanceTick()) return true;
     if (Date.now() >= (state.smeltNextAt || 0) && safeSmeltingTick()) return true;
-    const nowTs = Date.now();
-    const catSmelt = Object.values(state.packageSmeltByCat || {}).filter(e => e && Number.isFinite(e.count) && nowTs - (e.at || 0) < 30 * 60 * 1000).reduce((s, e) => s + e.count, 0);
-    const pkgSmeltReady = catSmelt || (state.packageSmeltAll && nowTs - (state.packageSmeltAll.at || 0) < 30 * 60 * 1000 ? state.packageSmeltAll.count : 0);
-    const hasFreeSmelt = Array.isArray(state.smeltSlots) && state.smeltSlots.some(s => s && s.status === 'libre');
-    const smeltDryRecently = nowTs - (state.smeltNoCandidateAt || 0) < 180000;
-    if (hasFreeSmelt && pkgSmeltReady >= 6 && !smeltDryRecently) return false;
     if (auctionTick(false)) return true;
     if (bot24hFinanceTick()) return true;
     return false;
@@ -3557,21 +4188,29 @@
     const tx = state.remoteAuctionBidTx;
     if (!tx) return false;
     const now = Date.now();
-    if (now - (tx.at || 0) > 45000) return finishRemoteTx('remoteAuctionBidTx', tx.cmdId, false, tx.stage==='awaitBid' ? 'Puja enviada sin confirmar; no se repetirá.' : 'Puja remota agotó el tiempo de espera.', {auctionId:tx.auctionId, uncertain:tx.stage==='awaitBid'});
+    if (now - (tx.at || 0) > 75000) return finishRemoteTx('remoteAuctionBidTx', tx.cmdId, false, tx.stage==='awaitBid' ? 'Puja enviada sin confirmar; no se repetirá.' : 'Puja remota agotó el tiempo de espera.', {auctionId:tx.auctionId, uncertain:tx.stage==='awaitBid'});
     const contract = /^15-\d+$/.test(String(tx.basis||''));
     const wantMercs = !contract && (tx.ttype === 'mercs' || String(tx.ttype) === '3');
-    const onRightTab = mod === 'auction' && (wantMercs ? params.get('ttype') === '3' : params.get('ttype') !== '3') && (params.get('itemType') || '0') === (contract ? '15' : '0');
+    const basisCat = /^(\d+)-\d+$/.exec(String(tx.basis || ''))?.[1];
+    const desiredType = contract ? '15' : (!tx.triedAllTypes && ['1','2','3','4','5','6','8','9'].includes(basisCat) ? basisCat : '0');
+    const onRightTab = mod === 'auction' && (wantMercs ? params.get('ttype') === '3' : params.get('ttype') !== '3') && (params.get('itemType') || '0') === desiredType;
     if (!onRightTab) {
       if (now - (state.lastNavigationAt || 0) < 1200) return true;
       const shKey = params.get('sh') || (() => { try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href || '', location.href).searchParams.get('sh'); } catch { return ''; } })();
       if (!shKey) return finishRemoteTx('remoteAuctionBidTx', tx.cmdId, false, 'Sesión sh no disponible para pujar.');
       state.lastNavigationAt = now; save();
-      location.assign('/game/index.php?mod=auction&itemType=' + (contract ? '15' : '0') + '&itemQuality=-1' + (wantMercs ? '&ttype=3' : '') + '&sh=' + encodeURIComponent(shKey));
+      location.assign('/game/index.php?mod=auction&itemType=' + desiredType + '&itemQuality=-1' + (wantMercs ? '&ttype=3' : '') + '&sh=' + encodeURIComponent(shKey));
       return true;
     }
     const idInput = document.querySelector('form[action*="mod=auction"] input[name="auctionid"][value="' + String(tx.auctionId || '').replace(/"/g, '') + '"]');
     const form = idInput?.closest?.('form');
-    if (!form) return finishRemoteTx('remoteAuctionBidTx', tx.cmdId, false, tx.stage==='awaitBid' ? 'Puja enviada; oferta no visible, resultado desconocido. No se repetirá.' : 'Subasta #' + tx.auctionId + ' no encontrada (puede haber terminado).', {auctionId:tx.auctionId,uncertain:tx.stage==='awaitBid'});
+    if (!form) {
+      if (tx.stage !== 'awaitBid' && desiredType !== '0' && !tx.triedAllTypes) {
+        tx.triedAllTypes = true; save();
+        return true;
+      }
+      return finishRemoteTx('remoteAuctionBidTx', tx.cmdId, false, tx.stage==='awaitBid' ? 'Puja enviada; oferta no visible, resultado desconocido. No se repetirá.' : 'Subasta #' + tx.auctionId + ' no encontrada (puede haber terminado).', {auctionId:tx.auctionId,uncertain:tx.stage==='awaitBid'});
+    }
     const bidBtn = form.querySelector('input[name="bid"]');
     const bidInput = form.querySelector('input[name="bid_amount"]');
     const box = form.closest('.auction_item_div, tr, td') || form.parentElement;
@@ -3629,9 +4268,9 @@
     const shKey = params.get('sh') || (() => { try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href || '', location.href).searchParams.get('sh'); } catch { return ''; } })();
 
     if (tx.stage === 'claimPackage') {
-      const desiredQuery = tx.name ? tx.name.trim().split(/\s+/).slice(0, 3).join(' ').slice(0, 40) : '';
-      const desiredType = /^(1|2|3|4|5|6|8|9)-\d+$/.exec(String(tx.basis || ''))?.[1] || '0';
-      if (mod !== 'packages' || (desiredQuery && params.get('qry') !== desiredQuery) || (params.get('f') || '0') !== desiredType) {
+      const desiredQuery = (!tx.retriedPackagesWithoutQry && tx.name) ? tx.name.trim().split(/\s+/).slice(0, 3).join(' ').slice(0, 40) : '';
+      const desiredType = /^(1|2|3|4|5|6|8|9|15)-\d+$/.exec(String(tx.basis || ''))?.[1] || '0';
+      if (mod !== 'packages' || (desiredQuery && params.get('qry') !== desiredQuery) || (!desiredQuery && tx.retriedPackagesWithoutQry && params.get('qry')) || (params.get('f') || '0') !== desiredType) {
         if (now - (state.lastNavigationAt || 0) < 1200) return true;
         if (!shKey) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Sesión sh no disponible para recoger paquete.');
         state.lastNavigationAt = now; save();
@@ -3665,6 +4304,11 @@
       if (pkgMatches.length > 1) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Varios objetos coinciden en paquetes; no se moverá ninguno.');
       const matchPkg = pkgMatches[0];
       if (!matchPkg) {
+        if (!tx.retriedPackagesWithoutQry && tx.name) {
+          tx.retriedPackagesWithoutQry = true;
+          save();
+          return true;
+        }
         return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Objeto no encontrado en baúl ni en paquetes.');
       }
       tx.stage = 'awaitClaimPackage'; tx.actionAt = now;
@@ -3740,7 +4384,9 @@
       }
       const stillInInv = tx.droppedHash && [...inv.querySelectorAll('.ui-draggable[data-hash]')].some(e => e.getAttribute('data-hash') === tx.droppedHash);
       if (!stillInInv) {
-        const equipped = [...document.querySelectorAll('#char .ui-draggable[data-hash], #avatar .ui-draggable[data-hash]')].some(e => e.getAttribute('data-hash') === tx.droppedHash && (e.getAttribute('data-container-number') === tx.targetSlot || e.closest?.('.ui-droppable[data-container-number="' + tx.targetSlot + '"]')));
+        const equipped = [...document.querySelectorAll('#char .ui-draggable[data-hash], #avatar .ui-draggable[data-hash]')].some(e =>
+          (e.getAttribute('data-hash') === tx.droppedHash || (tx.soulboundConfirmedAt && tx.droppedBasis && e.getAttribute('data-basis') === tx.droppedBasis))
+          && (e.getAttribute('data-container-number') === tx.targetSlot || e.closest?.('.ui-droppable[data-container-number="' + tx.targetSlot + '"]')));
         if (equipped) { evidence('equip_confirmed', { inBag: false, inSlot: true }); return finishRemoteTx('remoteEquipTx', tx.cmdId, true, 'Equipado ' + (tx.droppedName || tx.basis || 'objeto') + ' en doll ' + wantDoll + '.', { doll: wantDoll, basis: tx.droppedBasis, slot: tx.targetSlot }); }
         if (now - (tx.actionAt || 0) < 15000) return true;
         evidence('equip_unconfirmed', { inBag: false, inSlot: false });
@@ -3806,13 +4452,24 @@
         return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Desequipado sin confirmar; resultado desconocido y no se repetirá.', { uncertain: true, doll: wantDoll });
       }
     }
+    const BASIS_TO_SLOT = { '1': '3', '2': '4', '3': '5', '4': '2', '5': '9', '6': String(tx.slot || '6'), '8': '10', '9': '11' };
+    let targetSlot = tx.slot ? String(tx.slot) : BASIS_TO_SLOT[cat];
     if (cat === '15') {
-      // El pergamino del mercenario está en las ranuras 12–15 del personaje
-      // de mazmorra, no en el avatar. No vaciar equipo con el flujo de piezas.
-      return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'El cambio de mercenario requiere un ciclo de sustitución con restauración; no se movió ninguna pieza.');
+      // Las ranuras 12–15 de doll=2 alojan los contratos de mercenario; solo equipar directo si hay hueco libre.
+      const mercSlots = (tx.slot && /^1[2-5]$/.test(String(tx.slot)))
+        ? [String(tx.slot), ...['12', '13', '14', '15'].filter(s => s !== String(tx.slot))]
+        : ['12', '13', '14', '15'];
+      const freeSlot = wantDoll === '2' ? mercSlots.find(s => {
+        const dz = document.querySelector('#char .ui-droppable[data-container-number="' + s + '"], #avatar .ui-droppable[data-container-number="' + s + '"]');
+        if (!dz || !visible(dz)) return false;
+        const eqInSlot = dz.querySelector('.ui-draggable[data-basis]') || document.querySelector('#char .ui-draggable[data-container-number="' + s + '"], #avatar .ui-draggable[data-container-number="' + s + '"]');
+        return !(eqInSlot && visible(eqInSlot));
+      }) : null;
+      if (!freeSlot) {
+        return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'El cambio de mercenario requiere un ciclo de sustitución con restauración; no se movió ninguna pieza.');
+      }
+      targetSlot = freeSlot;
     }
-    const BASIS_TO_SLOT = { '1': '3', '2': '4', '3': '5', '4': '2', '5': '9', '6': String(tx.slot || '6'), '8': '10', '9': '11', '15': '8' };
-    const targetSlot = tx.slot ? String(tx.slot) : BASIS_TO_SLOT[cat];
     if (!targetSlot) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Ranura destino desconocida para ' + basis + '.');
     const dropZone = document.querySelector('#char .ui-droppable[data-container-number="' + targetSlot + '"], #avatar .ui-droppable[data-container-number="' + targetSlot + '"]');
     if (!dropZone || !visible(dropZone)) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Ranura #' + targetSlot + ' no visible en doll ' + wantDoll + '.');

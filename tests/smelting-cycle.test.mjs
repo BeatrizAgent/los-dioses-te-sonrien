@@ -197,3 +197,57 @@ test('bot24h aprovecha equipo verde/azul en baúl II sin exigir prefijo de perga
   assert.equal(x.state.smeltTx.stage,'place');
   assert.equal(x.state.smeltTx.name,'Sandalias Zickezackes de la Consagración');
 });
+
+test('confirma traslado a baúl II aunque queden otros paquetes con el mismo data-hash',()=>{
+  const now=1000000;
+  const makePkg=(pid)=>({classList:{contains:c=>c==='item-i-blue'},getAttribute:k=>({'data-basis':'6-1','data-quality':'1','data-hash':'samehash','data-measurement-x':'1','data-measurement-y':'1','data-tooltip':JSON.stringify([[['Anillo Servius','blue']]])}[k]??null),hasAttribute:()=>true,parentElement:{getAttribute:k=>k==='data-container-number'?pid:null,parentElement:{textContent:'Subasta'}},dispatchEvent:()=>{}});
+  let pkgList=[makePkg('-101'),makePkg('-102')], invList=[];
+  const bag={classList:{contains:()=>true},getAttribute:()=>'true'};
+  const inv={getBoundingClientRect:()=>({width:256,height:160}),querySelectorAll:()=>invList};
+  const packages={querySelectorAll:()=>pkgList};
+  const doc={querySelectorAll:()=>[],querySelector:s=>({'#inventory_nav a[data-bag-number="513"]':bag,'#inv':inv,'#packages':packages}[s]||null)};
+  const {c,state}=setup({stage:'search',slot:0,query:'Servius',at:now-6000},{mod:'packages',sub:null,document:doc,Date:class extends Date{static now(){return now;}},params:new URLSearchParams('f=0&fq=-1&qry=Servius'),goldSpace:()=>true,MouseEvent:class{},window:{}});
+  assert.equal(c.smeltingTick(),true);
+  assert.equal(state.smeltTx.stage,'transfer');
+  assert.equal(state.smeltTx.sourcePackageId,'-101');
+  invList=[makePkg('513')];pkgList=[makePkg('-102')];
+  assert.equal(c.smeltingTick(),true);
+  assert.equal(state.smeltTx.stage,'place');
+});
+
+test('bot24h claimGold envía #pf f=14 si falta enlace en #mainnav y elige el paquete de oro mínimo suficiente',()=>{
+  let clicked='', submitted=false;
+  const mkPack=(hash,amount)=>{
+    const el={getAttribute:k=>({'data-hash':hash,'data-price-gold':String(amount),'data-amount':'1'}[k]??null),hasAttribute:()=>true,dispatchEvent:()=>{clicked=hash;}};
+    return el;
+  };
+  const packs=[mkPack('big250k',250000),mkPack('small5k',5000),mkPack('tiny1k',1000)];
+  const pfQry={value:'old'},pfF={value:'0',options:[{value:'0'},{value:'14'}]},pfFq={value:'-1'},pfSub={click:()=>{submitted=true;}};
+  const pf={querySelector:s=>({'input[name="qry"]':pfQry,'select[name="f"]':pfF,'select[name="fq"]':pfFq,'[type="submit"]':pfSub}[s]||null)};
+  const box={querySelectorAll:()=>packs};
+  const c1=setup(null,{mod:'packages',params:new URLSearchParams('mod=packages'),BUILD_CONFIG:{bot24h:true,bot24hConfig:{claimGold:true,goldReserve:2000,minBid:500,sellScrolls:false}},goldBalance:()=>100,document:{querySelectorAll:()=>[],querySelector:s=>s==='#pf'?pf:null},MouseEvent:class{},window:{}});
+  assert.equal(c1.c.bot24hFinanceTick(),true);
+  assert.equal(submitted,true);assert.equal(pfF.value,'14');
+  const c2=setup(null,{mod:'packages',params:new URLSearchParams('mod=packages&f=14'),BUILD_CONFIG:{bot24h:true,bot24hConfig:{claimGold:true,goldReserve:2000,minBid:500,sellScrolls:false}},goldBalance:()=>100,document:{querySelectorAll:()=>[],querySelector:s=>s==='#packages'?box:null},MouseEvent:class{},window:{}});
+  assert.equal(c2.c.bot24hFinanceTick(),true);
+  assert.equal(clicked,'small5k');
+  assert.equal(c2.state.bot24hGoldClaim.amount,5000);
+});
+
+test('bot24h sellScrolls usa baúl II si el baúl I está lleno',()=>{
+  let currentBag='512', clickedHash='';
+  const bag1={classList:{contains:c=>c==='current'&&currentBag==='512'},getAttribute:k=>k==='data-available'?'true':null,click(){currentBag='512';}};
+  const bag2={classList:{contains:c=>c==='current'&&currentBag==='513'},getAttribute:k=>k==='data-available'?'true':null,click(){currentBag='513';}};
+  const fullItem={getAttribute:k=>({'data-basis':'7-7','data-measurement-x':'1','data-measurement-y':'1'}[k]??null),getBoundingClientRect:()=>({left:0,top:0})};
+  const inv={offsetWidth:32,offsetHeight:32,getBoundingClientRect:()=>({left:0,top:0,width:32,height:32}),querySelectorAll:()=>currentBag==='512'?[fullItem]:[]};
+  const scrollEl={getAttribute:k=>({'data-basis':'20-1','data-hash':'h-scr-1','data-measurement-x':'1','data-measurement-y':'1','data-price-gold':'45000','data-tooltip':JSON.stringify([[['Pergaminos Lucius']]])}[k]??null),hasAttribute:k=>k==='data-gca-flag_double-click-event',dispatchEvent(){clickedHash='h-scr-1';}};
+  const box={querySelectorAll:()=>[scrollEl]};
+  const doc={querySelector:s=>({'#inventory_nav a[data-bag-number="512"]':bag1,'#inventory_nav a[data-bag-number="513"]':bag2,'#inv':inv,'#packages':box}[s]||null)};
+  const x=setup(null,{mod:'packages',params:new URLSearchParams('mod=packages&f=20'),BUILD_CONFIG:{bot24h:true,bot24hConfig:{claimGold:false,sellScrolls:true,goldReserve:2000,minBid:500}},goldBalance:()=>53,goldSpace:({items})=>items.length===0,document:doc,MouseEvent:class{},window:{}});
+  assert.equal(x.c.bot24hFinanceTick(),true);
+  assert.equal(currentBag,'513');
+  assert.equal(x.c.bot24hFinanceTick(),true);
+  assert.equal(clickedHash,'h-scr-1');
+  assert.equal(x.state.bot24hScrollTx.bagNumber,'513');
+  assert.equal(x.state.bot24hScrollTx.stage,'transfer');
+});

@@ -36,7 +36,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.291/);
+  assert.match(script, /@version\s+0\.12\.306/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -214,4 +214,24 @@ test('bot24h funciona sin telemetría, sobrevive al enlace web y permite sobrepu
   assert.match(market, /unconfirmedBidIds/);
   assert.match(market, /if \(wasOurBid && !ownBidText && !isTeamBid && clock\.bidIds\) delete clock\.bidIds\[id\]/);
   assert.doesNotMatch(market, /if \(is24h && \(isPlayerItem \|\| hasExistingBid\)\) continue;/);
+});
+
+test('smeltPurple permite fundir equipo lila (q=2) cuando está habilitado y sigue protegiendo Lucius/Antonius y naranja/rojo', () => {
+  const market = fragments[3];
+  const smeltFn = market.slice(market.indexOf('  function smeltItem('), market.indexOf('  function smeltNav('));
+  const ctxOff = { visible: () => true, validItemHash: () => true, Number, JSON, BUILD_CONFIG: { smeltPurple: false } };
+  vm.createContext(ctxOff);
+  vm.runInContext(smeltFn, ctxOff);
+  const ctxOn = { visible: () => true, validItemHash: () => true, Number, JSON, BUILD_CONFIG: { smeltPurple: true } };
+  vm.createContext(ctxOn);
+  vm.runInContext(smeltFn, ctxOn);
+  const makeEl = (name, q = '2', cls = 'item-i-purple', basis = '5-7') => ({
+    classList: { contains: c => c === cls },
+    getAttribute: k => ({ 'data-basis': basis, 'data-quality': q, 'data-tooltip': JSON.stringify([[[name]]]), 'data-hash': 'h-9', 'data-measurement-x': '1', 'data-measurement-y': '1' }[k] ?? null),
+    closest: () => ({ textContent: 'Mazmorra' }),
+  });
+  assert.equal(ctxOff.smeltItem(makeEl('Guantes Sentarions del Peligro')), null);
+  assert.equal(ctxOn.smeltItem(makeEl('Guantes Sentarions del Peligro'))?.quality, 'purple');
+  assert.equal(ctxOn.smeltItem(makeEl('Brazaletes Lucius de las Artes Marciales')), null);
+  assert.equal(ctxOn.smeltItem(makeEl('Casco Sentarions Naranja', '3', 'item-i-orange')), null);
 });

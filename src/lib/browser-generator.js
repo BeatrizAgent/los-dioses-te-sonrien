@@ -3,7 +3,7 @@ import catalog from '../data/catalog.json';
 import { fragments } from './userscript-fragments.js';
 import { buildUserscript, DEFAULT_CONFIG, eligibleDungeons, eligibleExpeditions, normalizeBuildConfig } from './build-config.mjs';
 
-const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction'];
+const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'training'];
 let currentObjectUrl = '';
 
 function option(select, value, label) {
@@ -188,6 +188,8 @@ export function initializeGenerator() {
     document.querySelector('#smelting-fields').hidden = bot24hOn || !form.querySelector('input[name=smelting]').checked;
     const auctionFields = document.querySelector('#auction-fields');
     if (auctionFields) auctionFields.hidden = bot24hOn || !form.querySelector('input[name=auction]').checked;
+    const trainingFields = document.querySelector('#training-fields');
+    if (trainingFields) trainingFields.hidden = bot24hOn || !form.querySelector('input[name=training]')?.checked;
     const bot24hFields = document.querySelector('#bot24h-fields');
     if (bot24hFields) {
       bot24hFields.hidden = !bot24hOn;
@@ -210,20 +212,21 @@ export function initializeGenerator() {
   areaSelect.addEventListener('change', refreshCatalog);
   enemySelect.addEventListener('change', refreshCatalog);
   dungeonSelect.addEventListener('change', refreshCatalog);
-  document.querySelector('#market-profile-huggin').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
-  document.querySelector('#taberna-sync').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
-  document.querySelector('#alliance-chat').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
-  document.querySelector('#remote-control').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#market-profile-huggin')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#taberna-sync')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#alliance-chat')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#remote-control')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   dungeonLossLimit.addEventListener('input', () => { result.hidden = true; error.hidden = true; });
-  document.querySelector('#smelting-priority').addEventListener('change', () => { result.hidden = true; error.hidden = true; });
+  document.querySelector('#smelting-priority')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   document.querySelector('#smelt-first')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   document.querySelector('#pvp-blacklist-only')?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   expeditionToggle.addEventListener('change', updateModuleControls);
   dungeonToggle.addEventListener('change', updateModuleControls);
-  form.querySelector('input[name=smelting]').addEventListener('change', updateModuleControls);
+  form.querySelector('input[name=smelting]')?.addEventListener('change', updateModuleControls);
   form.querySelector('input[name=auction]')?.addEventListener('change', updateModuleControls);
+  form.querySelector('input[name=training]')?.addEventListener('change', updateModuleControls);
   document.querySelector('#bot24h-mode')?.addEventListener('change', () => { error.hidden = true; result.hidden = true; updateModuleControls(); });
-  for (const id of ['#auction-antonius','#auction-food','#auction-reserve','#bot24h-min-bid','#bot24h-max-bid','#bot24h-gold-reserve','#bot24h-sell-scrolls','#bot24h-claim-gold']) {
+  for (const id of ['#auction-antonius','#auction-food','#auction-reserve','#training-priority','#training-gold-reserve','#training-target-base','#training-first','#training-sell-scrolls','#bot24h-min-bid','#bot24h-max-bid','#bot24h-gold-reserve','#bot24h-sell-scrolls','#bot24h-claim-gold']) {
     document.querySelector(id)?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   }
   for (const key of moduleKeys) {
@@ -233,7 +236,7 @@ export function initializeGenerator() {
       result.hidden = true;
     });
   }
-  for (const name of ['pvpArena','pvpTurma']) form.querySelector(`input[name="${name}"]`).addEventListener('change', () => { error.hidden = true; result.hidden = true; });
+  for (const name of ['pvpArena','pvpTurma']) form.querySelector(`input[name="${name}"]`)?.addEventListener('change', () => { error.hidden = true; result.hidden = true; });
   refreshCatalog();
   updateModuleControls();
 
@@ -244,15 +247,16 @@ export function initializeGenerator() {
       const bot24h = document.querySelector('#bot24h-mode')?.checked === true;
       const pvp = bot24h
         ? { arena: false, turma: false, blacklistOnly: false }
-        : {arena:form.querySelector('input[name="pvpArena"]').checked,turma:form.querySelector('input[name="pvpTurma"]').checked,blacklistOnly:document.querySelector('#pvp-blacklist-only')?.checked === true};
+        : {arena:form.querySelector('input[name="pvpArena"]')?.checked === true,turma:form.querySelector('input[name="pvpTurma"]')?.checked === true,blacklistOnly:false};
+      const disabledInMobile = new Set(['guildGold', 'foodMarket', 'foodSale', 'repair']);
       const modules = bot24h
         ? Object.fromEntries(moduleKeys.map(key => [key, key === 'smelting' || key === 'auction']))
-        : Object.fromEntries(moduleKeys.map(key => [key, key==='arenaCircus' ? pvp.arena || pvp.turma : form.querySelector(`input[name="${key}"]`).checked]));
+        : Object.fromEntries(moduleKeys.map(key => [key, disabledInMobile.has(key) ? false : key === 'arenaCircus' ? (pvp.arena || pvp.turma) : Boolean(form.querySelector(`input[name="${key}"]`)?.checked)]));
       const input = {
-        tabernaSync: document.querySelector('#taberna-sync').checked,
-        allianceChat: document.querySelector('#alliance-chat').checked,
-        remoteControl: document.querySelector('#remote-control').checked,
-        marketProfile: document.querySelector('#market-profile-huggin').checked ? 'huggin' : '',
+        tabernaSync: false,
+        allianceChat: false,
+        remoteControl: false,
+        marketProfile: '',
         playerLevel: level.value,
         campaignRegion: regionSelect.value,
         modules,
@@ -278,6 +282,13 @@ export function initializeGenerator() {
           usableFood: document.querySelector('#auction-food')?.checked !== false,
           goldReserve: Number(document.querySelector('#auction-reserve')?.value || 50000),
           packageFoodLimit: Number(document.querySelector('#auction-package-food-limit')?.value ?? 20),
+        } : undefined,
+        training: !bot24h && modules.training ? {
+          priority: document.querySelector('#training-priority')?.value || 'cheapest',
+          goldReserve: Number(document.querySelector('#training-gold-reserve')?.value ?? 2000),
+          targetBase: Number(document.querySelector('#training-target-base')?.value ?? 0),
+          trainFirst: document.querySelector('#training-first')?.checked === true,
+          sellScrolls: document.querySelector('#training-sell-scrolls')?.checked !== false,
         } : undefined,
       };
       const config = normalizeBuildConfig(input, catalog);

@@ -31,6 +31,7 @@
     ['smelting', 'Fundición', 'Funde equipo verde/azul en baúl II. Requiere Crazy Addon.'],
     ['repair', 'Refinar equipo', 'Repara piezas al 50 % o menos usando baúl III. Requiere Crazy Addon.'],
     ['auction', 'Subastas x5', 'Vigila cierre x5 y puja Antonius/Lucius o comida según tus topes.'],
+    ['training', 'Entrenamiento', 'Entrena estadísticas con oro (sin rubíes) y vende pergaminos en NPCs si falta oro.'],
   ];
 
   const TABS = [
@@ -455,7 +456,7 @@
         }
         ctrlCard.append(makeEl('div', 'card-sub', 'Combina grupos o ajusta cada función. Guarda los cambios para aplicarlos.'), groups);
 
-        const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', foodSale: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado' };
+        const moduleIcons = { arenaCircus: 'pve', missions: 'eventos', healing: 'mercado', foodMarket: 'mercado', foodSale: 'mercado', expedition: 'pve', dungeon: 'pve', guildGold: 'mercado', smelting: 'forja', repair: 'forja', auction: 'mercado', training: 'mercado' };
         for (const [key, title, desc] of MODULE_META) {
           ctrlCard.append(makeSwitchRow(title, desc, draft.modules[key] === true, val => {
             draft.modules[key] = val;
@@ -720,7 +721,60 @@
         sField.append(ta);
         sellerCard.append(sField);
 
-        scroll.append(healCard, sellerCard);
+        draft.training = draft.training || { priority: 'cheapest', sellScrolls: true, goldReserve: 2000 };
+        const trainCard = makeEl('div', 'card');
+        trainCard.append(makeEl('div', 'card-title', 'Entrenamiento de estadísticas'));
+        trainCard.append(makeSwitchRow('Entrenar automáticamente', 'Sube estadísticas con oro (nunca rubíes) respetando tu reserva mínima.', draft.modules.training, val => {
+          draft.modules.training = val;
+          render();
+        }, 'mercado'));
+        const trGrid = makeEl('div', 'field-grid');
+        const trf1 = makeEl('div', 'field');
+        trf1.append(makeEl('label', '', 'Prioridad'));
+        const trSel = makeEl('select', 'select');
+        for (const [val, label] of [
+          ['cheapest', 'Estadística más barata'],
+          ['balanced', 'Nivel básico más bajo'],
+          ['strength', 'Fuerza'],
+          ['dexterity', 'Destreza'],
+          ['agility', 'Agilidad'],
+          ['constitution', 'Constitución'],
+          ['charisma', 'Carisma'],
+          ['intelligence', 'Inteligencia'],
+        ]) {
+          const opt = document.createElement('option');
+          opt.value = val; opt.textContent = label;
+          if (draft.training.priority === val) opt.selected = true;
+          trSel.append(opt);
+        }
+        trSel.onchange = () => { draft.training.priority = trSel.value; };
+        trf1.append(trSel);
+        const trf2 = makeEl('div', 'field');
+        trf2.append(makeEl('label', '', 'Reserva mínima de oro'));
+        const trRes = makeEl('input', 'input');
+        trRes.type = 'number'; trRes.min = '0'; trRes.step = '500';
+        trRes.value = String(draft.training.goldReserve ?? 2000);
+        trRes.onchange = () => { draft.training.goldReserve = Number(trRes.value); };
+        trf2.append(trRes);
+        const trf3 = makeEl('div', 'field');
+        trf3.append(makeEl('label', '', 'Objetivo básico (0 = sin límite)'));
+        const trTgt = makeEl('input', 'input');
+        trTgt.type = 'number'; trTgt.min = '0'; trTgt.max = '999'; trTgt.step = '10';
+        trTgt.value = String(draft.training.targetBase ?? 0);
+        trTgt.onchange = () => { draft.training.targetBase = Number(trTgt.value); };
+        trf3.append(trTgt);
+        trGrid.append(trf1, trf2, trf3);
+        trainCard.append(trGrid);
+        trainCard.append(makeSwitchRow('Priorizar entrenamiento antes de combatir', 'Entrena y vende pergaminos aunque haya combates listos hasta cumplir el objetivo.', draft.training.trainFirst === true, val => {
+          draft.training.trainFirst = val;
+          render();
+        }, 'mercado'));
+        trainCard.append(makeSwitchRow('Vender pergaminos si falta oro', 'Rota entre Alquimista, Mercenarios (vender e II), Armero, Herrero, Bienes y Maléfica.', draft.training.sellScrolls !== false, val => {
+          draft.training.sellScrolls = val;
+          render();
+        }, 'mercado'));
+
+        scroll.append(healCard, trainCard, sellerCard);
       } else if (activeTab === 'forja') {
         const aucCard = makeEl('div', 'card');
         aucCard.append(makeSwitchRow('Vender alimentos en alianza', 'Prioriza el ciclo de venta y vuelve después a las demás tareas.', draft.modules.foodSale, val => {
@@ -812,6 +866,9 @@
           pSel.onchange = () => { draft.smeltingPriority = pSel.value; };
           pField.append(pSel);
           forgeCard.append(pField);
+          forgeCard.append(makeSwitchRow('Fundir también equipo lila', 'Permite fundir equipo púrpura (lila) de paquetes/baúl II; sigue protegiendo Antonius, Lucius, Gaius, Marcellus y reservados.', draft.smeltPurple === true, val => {
+            draft.smeltPurple = val;
+          }));
         }
         forgeCard.append(makeSwitchRow('Refinar equipo del personaje', 'Repara piezas al 50 % o menos desde baúl III.', draft.modules.repair, val => {
           draft.modules.repair = val;
@@ -1049,7 +1106,7 @@
           draft.bot24hConfig.claimGold = val;
           render();
         }, 'mercado'));
-        p24Card.append(makeSwitchRow('Vender pergaminos al Alquimista', 'Si sigue faltando oro para pujar o fundir, vende pergaminos 1x1 al Alquimista.', draft.bot24hConfig.sellScrolls !== false, val => {
+        p24Card.append(makeSwitchRow('Vender pergaminos en tiendas NPC', 'Si falta oro, vende pergaminos 1x1 rotando las 7 pestañas válidas (incluido Mercenarios vender e II).', draft.bot24hConfig.sellScrolls !== false, val => {
           draft.bot24hConfig.sellScrolls = val;
           render();
         }, 'mercado'));

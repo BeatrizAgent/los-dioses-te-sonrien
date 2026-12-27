@@ -1,6 +1,6 @@
   function cooldownSeconds(text) {
     const value = String(text || '').trim();
-    if (/^(?:Al Circo Turma|Ir a la Arena|Ir a la Expedición|Ir a la Mazmorra)$/i.test(value)) return 0;
+    if (/^(?:Al Circo Turma|Ir a la Arena|Ir a la Expedición|Ir a la Mazmorra|To the Circus Turma|Go to (?:the )?(?:Arena|Expedition|Dungeon)|Circus Turma|Arena|Expedition|Expedici[oó]n|Dungeon|Mazmorra)$/i.test(value)) return 0;
     const m = value.match(/(?:^|\s)(\d+):(\d{2})(?::(\d{2}))?/);
     if (!m) return null;
     return m[3] === undefined ? Number(m[1])*60 + Number(m[2]) : Number(m[1])*3600 + Number(m[2])*60 + Number(m[3]);
@@ -155,6 +155,13 @@
     const fingerprint=listed.map(x=>x.getAttribute('data-hash')).filter(validItemHash).sort().join('|');
     if(fingerprint && Object.entries(scan.fingerprints).some(([p,value])=>Number(p)!==page && value===fingerprint)){skipHealing('Página de paquetes repetida; revisaré después.');return true;}
     if(fingerprint)scan.fingerprints[page]=fingerprint;
+    const hasGcaPackageClick = listed.some(x => x.hasAttribute('data-gca-flag_double-click-event'));
+    if (listed.length > 0 && !hasGcaPackageClick) {
+      state.noGcaPackagesUntil = Date.now() + 3600000;
+      if (!collecting && typeof BUILD_CONFIG !== 'undefined' && BUILD_CONFIG.modules?.healing && !state.npcFoodTx && Date.now() >= (state.npcFoodRetryAt || 0)) state.npcFoodNeeded = true;
+      skipHealing('Sin Crazy Addon para paquetes; recogida aplazada.', 1800000);
+      return true;
+    }
     const candidates=listed.map(collecting ? (state.foodSaleCollect ? el=>{const candidate=foodSaleCandidate(el);return candidate?{item:el,name:candidate.name}:null;} : packageUsable) : healingFood).filter(Boolean);
     const available=candidates.filter(x=>x.item.hasAttribute('data-gca-flag_double-click-event') && validItemHash(x.item.getAttribute('data-hash')) && !(Array.isArray(state.unknownPackageFood) && state.unknownPackageFood.includes(x.item.getAttribute('data-hash'))));
     const food=available.find(x=>inventorySpace({inv,items:inventory},{width:Number(x.item.getAttribute('data-measurement-x')),height:Number(x.item.getAttribute('data-measurement-y'))},collecting ? 1 : 0));
@@ -164,17 +171,17 @@
       if(visible(document.querySelector('.paging_right_step'))){if(page>=100 || !go(page+1))skipHealing('No se pudo abrir la siguiente página de paquetes.');return true;}
       if (!collecting && BUILD_CONFIG.modules.foodMarket && !scan.sawUnavailable && !state.foodBuyTx && Date.now()>=(state.foodBuyRetryAt||0)) state.foodBuyNeeded=true;
       else if (!collecting && BUILD_CONFIG.modules.healing && !scan.sawUnavailable && !state.npcFoodTx && Date.now()>=(state.npcFoodRetryAt||0)) state.npcFoodNeeded=true;
-      skipHealing(scan.sawUnavailable ? 'Sin alimentos trasladables o espacio no verificable; revisaré después.' : collecting ? 'Sin utilizables en paquetes; continúo.' : 'Sin alimento utilizable en paquetes; continúo.'); return true;
+      skipHealing(scan.sawUnavailable ? 'Sin alimentos trasladables o espacio no verificable; revisaré después.' : collecting ? 'Sin utilizables en paquetes; continúo.' : 'Sin alimento utilizable en paquetes; continúo.', collecting && !scan.sawUnavailable ? 600000 : 0); return true;
     }
     const hash=food.item.getAttribute('data-hash');
     state.pendingPackageFood={hash,name:food.name,before:inventory.filter(x=>x.getAttribute('data-hash')===hash).length,at:Date.now()};
     state.message='Recogiendo '+(collecting?'utilizable: ':'alimento: ')+food.name+'.'; log(state.message,'action'); save();
     food.item.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window})); return true;
   }
-  function skipHealing(message) {
+  function skipHealing(message, collectDelayMs=0) {
     delete state.healBagSwitchAt; delete state.packageFilterRequestedAt;
-    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+120000;if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now()+120000;}delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,'warn');save();return;}
-    state.pendingHeal=null; state.packageFoodTrip=false; delete state.packageScan; delete state.packageWaitAt; state.healSkipUntil=Date.now()+60000;
+    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+(collectDelayMs>0?collectDelayMs:120000);if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now()+(collectDelayMs>0?collectDelayMs:120000);}delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,'warn');save();return;}
+    state.pendingHeal=null; state.packageFoodTrip=false; delete state.packageScan; delete state.packageWaitAt; state.healSkipUntil=Date.now()+(collectDelayMs>0?collectDelayMs:60000);
     state.message=message; log(message,'warn'); save();
   }
   function dragFood(item, target, useTouch=false) {
@@ -261,6 +268,11 @@
     const food=foods[0], hash=food?.item.getAttribute('data-hash');
     if (!food) {
       if ([...document.querySelectorAll('#inv .ui-draggable[data-tooltip][data-hash]')].some(x=>healingFood(x) && Array.isArray(state.unknownHealFood) && state.unknownHealFood.includes(x.getAttribute('data-hash')))) { skipHealing('Hay comida con curación pendiente de comprobar; sigo con la cola.'); return true; }
+      if (Date.now() < (state.noGcaPackagesUntil || 0)) {
+        if (typeof BUILD_CONFIG !== 'undefined' && BUILD_CONFIG.modules?.healing && !state.npcFoodTx && Date.now() >= (state.npcFoodRetryAt || 0)) state.npcFoodNeeded = true;
+        skipHealing('Sin comida en baúl I (paquetes sin Crazy Addon); revisaré después.', 300000);
+        return true;
+      }
       const link=document.querySelector('#menue_packages');
       if (!visible(link)) { skipHealing('No se encuentra la entrada a paquetes. Curación aplazada; continúo con la cola.'); return true; }
       state.packageFoodTrip=true; delete state.packageScan; delete state.packageWaitAt; save(); navigation(link,'Buscando alimentos en paquetes.'); return true;
@@ -395,7 +407,7 @@
     const balance=goldBalance(), offer=foodMarketOffers(support).find(x=>!sellerBlocked(x.seller) && Number.isSafeInteger(balance) && x.price<=balance && !(state.foodUnknownOffers||[]).some(u=>u.id===x.food.item.getAttribute('data-item-id') && u.hash===x.food.item.getAttribute('data-hash')));
     if (!offer) {
       if (support) {const page=Number(params.get('p')||'1'),text=document.body?.innerText||'',match=text.match(/Página\s+(\d+)\s*\/\s*(\d+)/i);if(!match || Number(match[1])!==page){state.foodBuyRetryAt=Date.now()+60000;state.message='Paginación de alimentos no verificable.';save();return false;}if(page<Number(match[2])) {if(foodMarketGoPage(page+1))return true;state.foodBuyRetryAt=Date.now()+60000;state.message='No se pudo revisar la siguiente página de alimentos.';save();return false;}state.foodSupportNeeded=false;state.goldSupportSweepDone=true;state.message='Alimentos asequibles revisados; continúo con el oro.';save();return false;}
-      state.foodBuyNeeded=false; state.foodBuyRetryAt=Date.now()+60000;
+      state.foodBuyNeeded=false; state.foodBuyRetryAt=Date.now()+600000;
       if (typeof BUILD_CONFIG !== 'undefined' && BUILD_CONFIG.modules?.healing && !state.npcFoodTx && Date.now()>=(state.npcFoodRetryAt||0)) state.npcFoodNeeded=true;
       state.message='Sin alimento asequible en la alianza; revisaré Bienes generales.'; log(state.message,'warn'); save(); return false; }
     const item=offer.food.item,hash=item.getAttribute('data-hash'),basis=item.getAttribute('data-basis'),offerId=item.getAttribute('data-item-id');
@@ -473,7 +485,7 @@
     }).filter(Boolean).sort((a,b)=>Number(b.food.oneCell)-Number(a.food.oneCell) || a.price-b.price || b.food.amount-a.food.amount);
     const chosen=candidates[0];
     if (!chosen) {
-      state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000;
+      state.npcFoodNeeded=false; state.npcFoodRetryAt=now+600000;
       state.message='Sin comida asequible o espacio en baúl I en Bienes generales.'; log(state.message,'warn'); save(); return false;
     }
     const beforeCount=invItems.filter(x=>x.getAttribute('data-hash')===chosen.hash || x.getAttribute('data-basis')===chosen.basis).length;

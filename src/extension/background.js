@@ -193,6 +193,85 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'guildGoldConfirmBuy') {
+    const offerId = String(msg.offerId || '');
+    const storageKey = typeof msg.storageKey === 'string' ? msg.storageKey : '';
+    const tabId = sender?.tab?.id;
+    if (!isGladiatusGameUrl(sender?.tab?.url || '') || !Number.isInteger(tabId) || !/^\d{1,24}$/.test(offerId) || !storageKey || storageKey.length > 180 || typeof api.scripting?.executeScript !== 'function') {
+      sendResponse({ ok: false, uncertain: false, reason: 'El puente de confirmación de página no está disponible.' });
+      return false;
+    }
+    api.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      args: [offerId, storageKey],
+      func: (targetOfferId, key) => {
+        const findBtn = () => [...document.querySelectorAll('#market_item_table input[name="buy"]')].find(b => {
+          const form = b.form;
+          if (!form) return false;
+          const elems = form.elements ? [...form.elements] : [...form.querySelectorAll('input[name="buyid"]')];
+          return elems.some(el => el.name === 'buyid' && String(el.value) === targetOfferId);
+        }) || null;
+        const button = findBtn();
+        if (!button || button.disabled || button.value !== 'Comprar') {
+          return { ok: false, uncertain: false, reason: 'Oferta ya no disponible en la página.' };
+        }
+        const original = window.confirm;
+        if (typeof original !== 'function') {
+          return { ok: false, uncertain: false, reason: 'Confirmación nativa no disponible.' };
+        }
+        let confirmed = false;
+        let rejected = false;
+        let attempted = false;
+        const wrapper = message => {
+          if (typeof message === 'string' && /^Este objeto está vinculado al alma\s+¿Realmente quieres comprar este objeto\?$/.test(message.trim())) {
+            try {
+              const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+              if (parsed?.goldTx?.stage === 'buy' && parsed.goldTx.offerId === targetOfferId && !parsed.goldTx.rejected) {
+                parsed.goldTx.confirmed = true;
+                localStorage.setItem(key, JSON.stringify(parsed));
+                const verify = JSON.parse(localStorage.getItem(key) || '{}');
+                if (verify?.goldTx?.confirmed === true && verify.goldTx.offerId === targetOfferId) {
+                  confirmed = true;
+                  return true;
+                }
+              }
+            } catch {}
+          }
+          rejected = true;
+          try {
+            const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+            if (parsed?.goldTx?.offerId === targetOfferId) {
+              parsed.goldTx.rejected = true;
+              localStorage.setItem(key, JSON.stringify(parsed));
+            }
+          } catch {}
+          return false;
+        };
+        try {
+          window.confirm = wrapper;
+          if (window.confirm !== wrapper) {
+            return { ok: false, uncertain: false, reason: 'No se pudo instalar la confirmación de página.' };
+          }
+          attempted = true;
+          button.click();
+          if (rejected) return { ok: false, uncertain: false, rejected: true, reason: 'Aviso de compra desconocido; operación detenida.' };
+          return { ok: true, confirmed };
+        } catch {
+          return { ok: false, uncertain: attempted, reason: attempted ? 'Compra interrumpida; resultado desconocido.' : 'No se pudo preparar la confirmación.' };
+        } finally {
+          try { window.confirm = original; } catch {}
+        }
+      },
+    }).then(results => {
+      const payload = results?.[0]?.result;
+      sendResponse(payload && typeof payload === 'object' ? payload : { ok: false, uncertain: false, reason: 'El puente de confirmación de página no está disponible.' });
+    }).catch(() => {
+      sendResponse({ ok: false, uncertain: false, reason: 'El puente de confirmación de página no está disponible.' });
+    });
+    return true;
+  }
+
   return false;
 });
 

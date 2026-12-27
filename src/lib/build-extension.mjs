@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.291';
+export const EXTENSION_VERSION = '0.12.306';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 
@@ -481,7 +481,7 @@ export function buildExtensionManifests(version) {
       default_popup: 'popup.html',
       default_icon: icons,
     },
-    permissions: ['storage', 'tabs', 'declarativeNetRequest', 'webRequest'],
+    permissions: ['storage', 'tabs', 'scripting', 'declarativeNetRequest', 'webRequest'],
     host_permissions: hostUrls,
     web_accessible_resources: [
       {

@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'forge', 'guildStorage'];
+export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'forge', 'guildStorage', 'training'];
 
 export const DEFAULT_CONFIG = Object.freeze({
   playerLevel: 20,
@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     auction: false,
     forge: false,
     guildStorage: false,
+    training: false,
   }),
   expeditionAreaId: 'af-voodoo-temple',
   expeditionEnemyId: 'af-voodoo-temple-cobra',
@@ -24,6 +25,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   dungeonLossLimit: 3,
   smeltingPriority: 'crystal',
   smeltFirst: false,
+  smeltPurple: false,
   forge: Object.freeze({
     prefix: '0',
     base: '1-1',
@@ -40,6 +42,13 @@ export const DEFAULT_CONFIG = Object.freeze({
     depositMaterials: true,
     withdrawMaterials: true,
     storeInForge: true,
+  }),
+  training: Object.freeze({
+    priority: 'cheapest',
+    sellScrolls: true,
+    goldReserve: 2000,
+    targetBase: 0,
+    trainFirst: false,
   }),
   bot24h: false,
   bot24hConfig: Object.freeze({
@@ -142,6 +151,7 @@ export function normalizeBuildConfig(input, catalog) {
   const smeltingPriority = input.smeltingPriority ?? 'crystal';
   if (!['crystal','stamina','green-blue','scrolls'].includes(smeltingPriority)) throw new TypeError('Prioridad de fundición no válida.');
   const smeltFirst = input.smeltFirst === true || bot24h;
+  const smeltPurple = input.smeltPurple === true;
   const marketProfile = input.marketProfile || '';
   const foodSaleLimit = input.foodSaleLimit == null ? 10 : Number(input.foodSaleLimit);
   if (!Number.isSafeInteger(foodSaleLimit) || foodSaleLimit<1 || foodSaleLimit>100) throw new RangeError('El límite de anuncios debe estar entre 1 y 100.');
@@ -161,7 +171,7 @@ export function normalizeBuildConfig(input, catalog) {
   const rawMaxRuns = rawForge.maxRuns == null ? 0 : Number(rawForge.maxRuns);
   const forgeMaxRuns = Number.isInteger(rawMaxRuns) && rawMaxRuns >= 0 && rawMaxRuns <= 100 ? rawMaxRuns : 0;
   const forgeStoreSalvage = rawForge.storeSalvage !== false;
-  const forgeQuality = ['-1', '0', '1'].includes(String(rawForge.quality)) ? String(rawForge.quality) : '-1';
+  const forgeQuality = ['-1', '0', '1', '2'].includes(String(rawForge.quality)) ? String(rawForge.quality) : '-1';
   const forge = { prefix: forgePrefix, base: forgeBase, suffix: forgeSuffix, name: forgeName, quality: forgeQuality, goldReserve: forgeGoldReserve, maxSlots: forgeMaxSlots, maxRuns: forgeMaxRuns, storeSalvage: forgeStoreSalvage };
   const rawGs = input.guildStorage && typeof input.guildStorage === 'object' ? input.guildStorage : {};
   const gsRole = ['bot', 'main'].includes(rawGs.role) ? rawGs.role : 'bot';
@@ -171,7 +181,20 @@ export function normalizeBuildConfig(input, catalog) {
     withdrawMaterials: rawGs.withdrawMaterials !== false,
     storeInForge: rawGs.storeInForge !== false,
   };
-  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, forge, guildStorage, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
+  const trainingPriorities = ['cheapest', 'balanced', 'strength', 'dexterity', 'agility', 'constitution', 'charisma', 'intelligence'];
+  const rawTr = input.training && typeof input.training === 'object' ? input.training : {};
+  if (rawTr.priority !== undefined && !trainingPriorities.includes(rawTr.priority)) {
+    throw new TypeError('Prioridad de entrenamiento no válida.');
+  }
+  const rawTargetBase = rawTr.targetBase == null ? 0 : Number(rawTr.targetBase);
+  const training = {
+    priority: trainingPriorities.includes(rawTr.priority) ? rawTr.priority : 'cheapest',
+    sellScrolls: rawTr.sellScrolls !== false,
+    goldReserve: Number.isSafeInteger(Number(rawTr.goldReserve)) && Number(rawTr.goldReserve) >= 0 ? Number(rawTr.goldReserve) : 2000,
+    targetBase: Number.isInteger(rawTargetBase) && rawTargetBase >= 0 && rawTargetBase <= 999 ? rawTargetBase : 0,
+    trainFirst: rawTr.trainFirst === true,
+  };
+  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, smeltPurple, forge, guildStorage, training, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
 }
 
 export function buildUserscript(config, fragments) {

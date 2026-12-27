@@ -29,3 +29,19 @@ test('comprueba tras una hora y permite forzar antes, sin cambiar estado',()=>{
 test('lectura activa posterior reanuda Turma',()=>{
   const state={turmaParticipation:{status:'pasivo',checkedAt:1},turmaCheckRequested:true};const {context}=setup({status:'Activo',state});context.checkTurmaParticipation();assert.equal(state.turmaParticipation.status,'activo');assert.equal(state.turmaCheckRequested,false);
 });
+test('no comprueba ni activa Circo Turma por debajo de nivel 10',()=>{
+  let levelText='9';
+  const visits=[];
+  const link={getAttribute:()=>'/game/index.php?mod=overview&sh=private'};
+  const state={turmaParticipation:{status:'pasivo',checkedAt:1},turmaCheckRequested:true};
+  const ctx={state,mod:'overview',sub:'',Date:{now:()=>10000000},URL,location:{href:'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=overview',origin:'https://s65-es.gladiatus.gameforge.com',assign:u=>visits.push(u)},
+    document:{querySelectorAll:()=>[],querySelector:s=>s==='#header_values_level'?{textContent:levelText}:link},visible:()=>true,log(){},save(){}};
+  vm.createContext(ctx);vm.runInContext(functions,ctx);
+  assert.equal(ctx.turmaUnlocked(),false);
+  assert.equal(ctx.checkTurmaParticipation(),false);
+  assert.equal(visits.length,0);
+  levelText='10';
+  assert.equal(ctx.turmaUnlocked(),true);
+  assert.equal(ctx.checkTurmaParticipation(),true);
+  assert.equal(visits.length,1);
+});
