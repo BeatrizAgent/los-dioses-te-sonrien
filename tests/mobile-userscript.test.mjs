@@ -116,3 +116,64 @@ test('combatTick acepta puntos sin barra total y omite recogida automática de p
   assert.match(combatSource, /\^?\(\?:\\\\d\+\|\\\\d\+\\s\*\(\?:\\\/\)|readPointsNow = sel => \{ const raw = \(document\.querySelector\(sel\)\?\.textContent \|\| ''\)\.trim\(\); const m = \/\^\(\\d\+\)\(\?:\\s\*\\\/\\s\*\\d\+\)\?\$\/\.exec\(raw\)/);
   assert.match(combatSource, /const canAutoCollectPackages = BUILD_CONFIG\.remoteControl === true \|\| Date\.now\(\) >= \(state\.noGcaPackagesUntil \|\| 0\)/);
 });
+
+test('reparación omite piezas sin materiales en horreum o ya marcadas por pieza y se invalida al ganar stock', () => {
+  const start = marketSource.indexOf('  let repairDiagnosticPhase=');
+  const end = marketSource.indexOf('  const AUCTION_TEAM_BOTS', start);
+  const repairCode = marketSource.slice(start, end);
+  const now = 5_000_000;
+  const itemA = { name: 'Botas', hash: 'h1', basis: '8-4', quality: '2', level: '40', owner: 'Bot', width: 1, height: 2, refinement: 40, refinementValue: 40, refinementMax: 100 };
+  const itemB = { name: 'Casco', hash: 'h2', basis: '4-2', quality: '2', level: '40', owner: 'Bot', width: 1, height: 1, refinement: 30, refinementValue: 30, refinementMax: 100 };
+  const bag = { classList: { contains: () => true }, getAttribute: () => 'true' };
+  const inv = { querySelectorAll: () => [] };
+  let dragged = 0;
+
+  const baseCtx = (state, equipped) => {
+    const doc = {
+      querySelector: s => s.includes('data-bag-number') ? bag : s === '#inv' ? inv : s.includes('#remove-resource-amount') ? { getAttribute: () => '{"1":{"-1":0,"0":0}}' } : null,
+      querySelectorAll: s => s.includes('#char') ? equipped : [],
+    };
+    const ctx = {
+      state, host: 's65-es.gladiatus.gameforge.com', accountName: 'Bot',
+      BUILD_CONFIG: { modules: { repair: true } }, mod: 'overview', sub: '',
+      params: new URLSearchParams('mod=overview'), Date: { now: () => now },
+      Number, String, Object, Array, URL, Math, JSON,
+      document: doc, visible: x => !!x, validItemHash: x => !!x,
+      selectMainGladiator: () => 'ready', mainGladiatorSelected: () => true,
+      goldBalance: () => 50000, repairFreeRect: () => ({ left: 0, top: 0, width: 32, height: 32 }),
+      repairItem: e => e?.mock || null, repairSame: () => true, repairBagReady: () => true,
+      dragFood: () => { dragged++; return true; },
+      save: () => {}, log: () => {},
+    };
+    vm.createContext(ctx);
+    vm.runInContext(repairCode, ctx);
+    return ctx;
+  };
+
+  // Horreum sin Estándar (-1) ni Ceres (0): no desmonta ni gasta banco
+  const stZero = { repairStorage: { host: 's65-es.gladiatus.gameforge.com', character: 'Bot', at: now, hasBasic: false, basicTotal: 0, sig: 'empty' } };
+  const cZero = baseCtx(stZero, [{ mock: { ...itemA, el: { parentElement: { getAttribute: () => '10' } } } }]);
+  assert.equal(cZero.repairTick(), false);
+  assert.equal(dragged, 0);
+  assert.equal(stZero.repairTx, undefined);
+  assert.ok(stZero.repairNextAt >= now + 1800000);
+  assert.equal(cZero.parseForgeStorageRepairTotals({ querySelector: () => ({ getAttribute: () => '{"12":[8,1,6]}' }) }).ceresTotal, 8);
+  assert.equal(cZero.parseForgeStorageRepairTotals({ querySelector: () => ({ getAttribute: () => '[]' }) }).hasBasic, false);
+
+  // Pieza A marcada sin material bajo el stock actual: repara B en su lugar, e invalida al subir stock
+  const cMat = baseCtx({}, []);
+  const sig = cMat.parseForgeStorageRepairTotals({ querySelector: () => ({ getAttribute: () => '{"1":{"-1":3}}' }) }).sig;
+  const stSkip = {
+    repairStorage: { host: 's65-es.gladiatus.gameforge.com', character: 'Bot', at: now, hasBasic: true, basicTotal: 3, sig },
+    repairMissingMatByItem: { [cMat.repairItemMaterialKey(itemA)]: { until: now + 100000, sig } },
+  };
+  const cPickB = baseCtx(stSkip, [
+    { mock: { ...itemA, el: { parentElement: { getAttribute: () => '10' } } } },
+    { mock: { ...itemB, el: { parentElement: { getAttribute: () => '4' } } } },
+  ]);
+  assert.equal(cPickB.repairTick(), true);
+  assert.equal(dragged, 1);
+  assert.equal(stSkip.repairTx?.item?.name, 'Casco');
+  cPickB.applyRepairStorageSnapshot({ stdTotal: 5, ceresTotal: 0, basicTotal: 5, hasBasic: true, sig: '1:-1=5' }, now + 10);
+  assert.equal(Object.keys(stSkip.repairMissingMatByItem).length, 0);
+});

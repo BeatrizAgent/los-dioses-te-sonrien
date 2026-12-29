@@ -69,3 +69,19 @@ test('baseline de categoría exacta no cae en búsqueda amplia con conectores ti
  assert.equal(x.tx.baselineEmpty,true);
  assert.equal(x.c.goldBroadPlan(x.tx.item).query, 'Pendiente');
 });
+test('recupera paquete de oro en drop archivado que sigue en baúl I lleno y evita duplicar precios activos',()=>{
+ const x=fixture();
+ const item={name:'Pendiente Sugilith',owner:'Davros',soul:'1',basis:'9-5',level:1,usable:false,width:1,height:1};
+ const el={getAttribute:k=>k==='data-hash'?'hashSug':null};
+ x.state.goldTx=null;
+ x.c.mod='guildMarket';
+ x.c.goldBag=reqFree=>reqFree?null:{items:[el]};
+ x.c.goldItem=()=>item;
+ x.state.goldUnresolved=[{stage:'drop',confirmed:true,hash:'hashSug',price:500000,fee:20000,item,flowId:'gold-1353-1',offerId:'1353',problem:'x',blocked:true,saleScan:{packagesPage:51}}];
+ assert.equal(x.c.goldTick(),true);
+ assert.equal(x.state.goldTx.stage,'market');
+ assert.equal(x.state.goldTx.hash,'hashSug');
+ assert.equal(x.state.goldTx.blocked,undefined);
+ assert.equal(x.state.goldTx.saleScan,undefined);
+ assert.equal(x.state.goldUnresolved.length,0);
+});

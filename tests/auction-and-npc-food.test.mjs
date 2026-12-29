@@ -36,7 +36,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.321/);
+  assert.match(script, /@version\s+0\.12\.323/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -308,4 +308,43 @@ test('60-panel.js evita ranuras de baúl (512..515) en snapshot y remoteEquipTic
   assert.match(guildMarket, /isValidDollSlot = s =>/);
   assert.match(guildMarket, /claimTriedBags/);
   assert.match(guildMarket, /Baúles I–IV sin espacio suficiente para recoger el paquete\./);
+});
+
+test('subastas protegen miembros reales de la alianza además de AUCTION_TEAM_BOTS y baúles se limitan a I–IV', () => {
+  const market = fragments[3];
+  const panel = fragments[7];
+  const start = market.indexOf('  const AUCTION_TEAM_BOTS');
+  const end = market.indexOf('  const AUCTION_MERC_QUERIES', start);
+  const state = {
+    allianceRoster: { host: 's64-es.gladiatus.gameforge.com', character: 'CassiusFerox', at: Date.now(), members: ['princesa_lia', 'saul:)', 'hollow'] },
+  };
+  const ctx = { state, host: 's64-es.gladiatus.gameforge.com', accountName: 'CassiusFerox', Date, String, Number, Set, RegExp, Object, Array };
+  vm.createContext(ctx);
+  vm.runInContext(market.slice(start, end), ctx);
+
+  const rosterDoc = {
+    querySelector: s => s === '#content' ? { textContent: 'Miembros de alianza' } : null,
+    querySelectorAll: () => [
+      { textContent: ' Princesa_Lia ' },
+      { textContent: 'Saul:)' },
+      { textContent: 'Princesa_Lia' },
+    ],
+  };
+  assert.deepEqual(Array.from(ctx.parseAllianceRosterFromDoc(rosterDoc)), ['princesa_lia', 'saul:)']);
+
+  const teamNames = ctx.getAuctionTeamNames('cassiusferox');
+  assert.equal(teamNames.has('princesa_lia'), true);
+  assert.equal(teamNames.has('saul:)'), true);
+  assert.equal(teamNames.has('cassiusferox'), false);
+
+  const makeForm = (bidder, text = '') => ({
+    querySelectorAll: () => bidder ? [{ textContent: bidder }] : [],
+  });
+  assert.equal(ctx.isTeamBidderMatch(makeForm('Princesa_Lia'), 'princesa_lia puja minima', 'cassiusferox', teamNames), true);
+  assert.equal(ctx.isTeamBidderMatch(makeForm('Saul:)'), 'saul:) puja minima', 'cassiusferox', teamNames), true);
+  assert.equal(ctx.isTeamBidderMatch(makeForm('RivalExterno'), 'rivalexterno puja minima', 'cassiusferox', teamNames), false);
+
+  assert.match(panel, /bagIndex >= 1 && bagIndex <= 4/);
+  assert.match(panel, /\^51\[2-5\]\$/);
+  assert.doesNotMatch(market, /51\[2-9\]/);
 });

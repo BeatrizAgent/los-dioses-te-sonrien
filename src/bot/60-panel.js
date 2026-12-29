@@ -658,12 +658,15 @@
       const levelRaw = (document.querySelector('#header_values_level')?.textContent || '').replace(/\D/g, '');
       const bagNode = document.querySelector('#inv');
       const bagTab = document.querySelector('#inventory_nav a.current');
-      const bagIndex = bagTab ? [...document.querySelectorAll('#inventory_nav a')].indexOf(bagTab) + 1 : 0;
+      const rawBagNum = Number(bagTab?.getAttribute?.('data-bag-number'));
+      const bagIndex = (Number.isInteger(rawBagNum) && rawBagNum >= 512 && rawBagNum <= 515)
+        ? (rawBagNum - 511)
+        : (bagTab ? [...document.querySelectorAll('#inventory_nav a')].indexOf(bagTab) + 1 : 0);
       const bagCols = bagNode ? (Math.round(bagNode.offsetWidth / 32) || 8) : 0;
       const bagRows = bagNode ? (Math.round(bagNode.offsetHeight / 32) || 5) : 0;
-      const allBagEls = bagNode && bagIndex >= 1 && bagIndex <= 8 ? [...bagNode.querySelectorAll('.ui-draggable[data-basis]')].filter(el => el.getAttribute('data-container-number') === String(511 + bagIndex)) : [];
+      const allBagEls = bagNode && bagIndex >= 1 && bagIndex <= 4 ? [...bagNode.querySelectorAll('.ui-draggable[data-basis]')].filter(el => el.getAttribute('data-container-number') === String(511 + bagIndex)) : [];
       const usedCells = allBagEls.reduce((acc, el) => acc + ((Number(el.getAttribute('data-measurement-x')) || 1) * (Number(el.getAttribute('data-measurement-y')) || 1)), 0);
-      const bag = bagNode && bagIndex >= 1 && bagIndex <= 8 ? {
+      const bag = bagNode && bagIndex >= 1 && bagIndex <= 4 ? {
         index: bagIndex, available: bagTab.getAttribute('data-available') === 'true', partial: true, at: Date.now(), cols: bagCols, rows: bagRows, freeCount: Math.max(0, bagCols * bagRows - usedCells),
         items: allBagEls.slice(0, 40).map(el => {
           const tip = readTooltipDetails(el), vis = readElementVisual(el);
@@ -791,7 +794,8 @@
           return false;
         }
       } else if (head === 'bags' && mod === 'overview') {
-        const bagTabs = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible);
+        const bagTabs = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')]
+          .filter(a => visible(a) && /^51[2-5]$/.test(a.getAttribute('data-bag-number') || '') && a.getAttribute('data-available') !== 'false');
         const activeBag = bagTabs.find(a => a.classList.contains('current'))?.getAttribute('data-bag-number') || '512';
         state.remoteScanBagsDone = Array.isArray(state.remoteScanBagsDone) ? state.remoteScanBagsDone : [];
         if (!state.remoteScanBagsDone.includes(activeBag)) {

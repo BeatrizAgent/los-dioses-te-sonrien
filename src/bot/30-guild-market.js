@@ -753,7 +753,7 @@
         const inv = document.querySelector('#inv');
         const bagOrder = { '512': 0, '513': 1, '514': 2, '515': 3 };
         const availBags = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')]
-          .filter(a => visible(a) && a.getAttribute('data-available') === 'true')
+          .filter(a => visible(a) && /^51[2-5]$/.test(a.getAttribute('data-bag-number') || '') && a.getAttribute('data-available') === 'true')
           .sort((a, b) => (bagOrder[a.getAttribute('data-bag-number')] ?? 99) - (bagOrder[b.getAttribute('data-bag-number')] ?? 99));
         const tried = Array.isArray(state.forgeTriedBags) ? state.forgeTriedBags : [];
         const currentBag = availBags.find(a => a.classList.contains('current'));
@@ -1128,7 +1128,7 @@
     const currentShopTab = currentShopTabIdx + 1;
     const bagOrder = { '512': 0, '513': 1, '514': 2, '515': 3 };
     const availBags = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')]
-      .filter(a => visible(a) && a.getAttribute('data-available') === 'true')
+      .filter(a => visible(a) && /^51[2-5]$/.test(a.getAttribute('data-bag-number') || '') && a.getAttribute('data-available') === 'true')
       .sort((a, b) => (bagOrder[a.getAttribute('data-bag-number')] ?? 99) - (bagOrder[b.getAttribute('data-bag-number')] ?? 99));
     const currentBag = availBags.find(a => a.classList.contains('current'));
     const mode = rtx ? (rtx.stage === 'deposit' ? 'deposit' : rtx.mode) : (gsCfg.role === 'main' ? 'withdraw' : 'deposit');
@@ -1941,7 +1941,7 @@
     if (tx?.manualReview || (tx?.blocked && tx?.unresolvedSince && now-tx.unresolvedSince>=120000)) {
       if (tx.manualReview && Number.isFinite(tx.reviewAt) && now<tx.reviewAt) return false;
       if (!Array.isArray(state.goldUnresolved)) state.goldUnresolved=[];
-      if (!['baseline','readyBuy'].includes(tx.stage)) state.goldUnresolved.push({...tx,unresolvedAt:now}); state.goldTx=null; state.goldEnabled=true; state.goldCheckAt=now+60000;
+      if (!['baseline','readyBuy'].includes(tx.stage)) state.goldUnresolved.push({...tx,unresolvedAt:now,retryRecoverAt:now+600000}); state.goldTx=null; state.goldEnabled=true; state.goldCheckAt=now+60000;
       state.message='Operación de oro sin confirmar; continuaré excluyendo el objeto pendiente.'; log(state.message,'warn'); save(); return false;
     }
     if (tx?.blocked) {
@@ -1957,6 +1957,40 @@
     if (!tx && pendingOnly) return false;
     if (tx && (!Number.isFinite(tx.at) || now-tx.at>60000)) { goldPause('Operación sin confirmar.'); return false; }
     if (!tx) {
+      const watches = Array.isArray(state.goldSaleWatches) ? state.goldSaleWatches : [];
+      const unresolved = Array.isArray(state.goldUnresolved) ? state.goldUnresolved : [];
+      const recoverCandidate = unresolved.find(u =>
+        u && u.stage==='drop' && u.confirmed===true && validItemHash(u.hash) && Number.isSafeInteger(u.price) && u.price>=100000 &&
+        now>=(u.retryRecoverAt||0) && !watches.some(w => w?.stage==='await_sale' && w.price===u.price) &&
+        Number.isSafeInteger(balance) && balance>100000+(Number.isSafeInteger(u.fee)&&u.fee>0?u.fee:Math.ceil(u.price*0.04))
+      );
+      if (recoverCandidate) {
+        if (mod!=='guildMarket') {
+          const link=document.querySelector('#gca_shortcuts_bar a[href*="mod=guildMarket"]') || document.querySelector('#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]');
+          const navSelector=link===document.querySelector('#gca_shortcuts_bar a[href*="mod=guildMarket"]') ? '#gca_shortcuts_bar a[href*="mod=guildMarket"]' : '#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]';
+          if (visible(link) && now-(state.lastNavigationAt||0)>=3000 && goldNav(navSelector,'guildMarket','Recuperando paquete de oro del baúl I.')) return true;
+        } else if (now-goldPageOpenedAt<5000) {
+          state.message='Esperando a que cargue el baúl I para recuperar oro.'; save(); return true;
+        } else {
+          const bag=goldBag(false);
+          if (bag) {
+            const matches=bag.items.filter(x=>x.getAttribute('data-hash')===recoverCandidate.hash && goldSame(goldItem(x),recoverCandidate.item));
+            if (matches.length===1) {
+              state.goldUnresolved=unresolved.filter(u=>u!==recoverCandidate);
+              const recovered={...recoverCandidate,stage:'market',at:now};
+              for (const k of ['blocked','problem','unresolvedSince','unresolvedAt','retryAt','retryRecoverAt','loadedAt','saleScan','saleBaseline','saleBaselineRetryAt','ownCountScope','ownBefore','backendRequest','backendPermit','readProgress','readNav']) delete recovered[k];
+              state.goldTx=recovered;
+              state.message='Reanudando anuncio de '+recovered.item.name+' desde baúl I.';
+              log(state.message,'action'); save();
+              return true;
+            }
+            recoverCandidate.retryRecoverAt=now+1800000;
+            save();
+          } else if (state.goldBagSwitchAt && now-state.goldBagSwitchAt<5000) {
+            return true;
+          }
+        }
+      }
       if (!Number.isSafeInteger(balance) || balance<=200000 || now<(state.goldCheckAt||0)) return false;
       if (mod!=='guildMarket') {
         const link=document.querySelector('#gca_shortcuts_bar a[href*="mod=guildMarket"]') || document.querySelector('#mainmenu a[href*="mod=guildMarket"],#mainnav a[href*="mod=guildMarket"]');
@@ -2517,7 +2551,7 @@
   // Devuelve un rectángulo libre para arrastrar al centro del hueco, no al centro del baúl.
   function repairFreeRect(inv,item,containerNumber='514') {
     if (!inv || !Number.isInteger(item?.width) || !Number.isInteger(item?.height) || item.width<1 || item.height<1) return null;
-    if (!/^51[2-9]$/.test(String(containerNumber))) return null;
+    if (!/^51[2-5]$/.test(String(containerNumber))) return null;
     const box=inv.getBoundingClientRect(),cols=inv.offsetWidth/32,rows=inv.offsetHeight/32;
     if (!Number.isInteger(cols)||!Number.isInteger(rows)||cols<item.width||rows<item.height||cols>20||rows>20||!Number.isFinite(box.left)||!Number.isFinite(box.top)||!Number.isFinite(box.width)||!Number.isFinite(box.height)||box.width<=0||box.height<=0)return null;
     const cellX=box.width/cols,cellY=box.height/rows,used=[];
@@ -2574,9 +2608,55 @@
     return true;
   }
   let repairDiagnosticPhase='inicio';
+  const REPAIR_STORAGE_TTL_MS = 30 * 60 * 1000;
+  let repairStorageFetchInFlight = false;
+  function repairItemMaterialKey(item) { return [item?.basis || '', item?.quality || '', item?.level || '', item?.name || ''].join('|'); }
+  function repairShKey() {
+    try {
+      return (typeof params !== 'undefined' && params?.get?.('sh'))
+        || new URL(document.querySelector('#mainmenu a[href*="sh="]')?.getAttribute?.('href') || '', location?.href).searchParams.get('sh')
+        || new URL(location?.href).searchParams.get('sh')
+        || '';
+    } catch { return ''; }
+  }
+  function parseForgeStorageRepairTotals(doc) {
+    const inp = doc?.querySelector?.('#remove-resource-amount');
+    const raw = inp?.getAttribute?.('data-max');
+    if (!raw) return null;
+    let map;
+    try { map = JSON.parse(raw); } catch { return null; }
+    if (!map || typeof map !== 'object') return null;
+    let stdTotal = 0, ceresTotal = 0;
+    const sigParts = [];
+    for (const [id, qObj] of Object.entries(map)) {
+      if (!qObj || typeof qObj !== 'object') continue;
+      const std = Math.max(0, Math.floor(Number(qObj['-1'] || 0) || 0));
+      const ceres = Math.max(0, Math.floor(Number(qObj['0'] || 0) || 0));
+      if (std > 0) { stdTotal += std; sigParts.push(id + ':-1=' + std); }
+      if (ceres > 0) { ceresTotal += ceres; sigParts.push(id + ':0=' + ceres); }
+    }
+    sigParts.sort();
+    return { stdTotal, ceresTotal, basicTotal: stdTotal + ceresTotal, hasBasic: (stdTotal + ceresTotal) > 0, sig: sigParts.join('|') || 'empty' };
+  }
+  function applyRepairStorageSnapshot(stock, now = Date.now()) {
+    if (!stock || typeof stock !== 'object') return false;
+    const curHost = typeof host === 'string' ? host : '';
+    const curChar = typeof accountName === 'string' ? accountName : '';
+    const prev = state.repairStorage;
+    const sameOwner = prev && (!prev.host || prev.host === curHost) && (!prev.character || prev.character === curChar);
+    if (sameOwner && prev.sig !== stock.sig && stock.basicTotal > (prev.basicTotal || 0)) {
+      state.repairMissingMatByItem = {};
+    }
+    state.repairStorage = { host: curHost, character: curChar, at: now, ...stock };
+    return true;
+  }
   function repairTick() {
     repairDiagnosticPhase='inicio';
     let tx=state.repairTx; const now=Date.now();
+    if (mod==='forge' && sub==='storage') {
+      const stock=parseForgeStorageRepairTotals(document);
+      if (stock) { applyRepairStorageSnapshot(stock, now); save(); }
+    }
     if (!BUILD_CONFIG.modules.repair && !tx) return false;
     if (tx?.blocked) {
       if (repairAcknowledge(true)) return false;
@@ -2612,9 +2692,38 @@
       if (!visible(bag)||bag.getAttribute('data-available')!=='true'||!inv) {state.repairNextAt=now+3600000;save();return false;}
       const bagReady=repairBagReady(bag,inv);
       if (bagReady!==true) {if(bagReady===null){state.repairNextAt=now+300000;state.message='Baúl III sin confirmar; reparación aplazada.';save();return false;}return true;}
-      repairDiagnosticPhase='equipo'; const equipped=[...document.querySelectorAll('#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]')].map(repairItem).filter(Boolean);
-      const choice=equipped.find(x=>x.refinement<=50 && /^[2-9]$|^1[01]$/.test(x.el.parentElement?.getAttribute('data-container-number')||''));
-      if (!choice) {state.repairNextAt=now+300000;save();return false;}
+      repairDiagnosticPhase='equipo'; const equipped=[...(document.querySelectorAll?.('#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]')||[])].map(repairItem).filter(Boolean);
+      const damaged=equipped.filter(x=>x.refinement<=50 && /^[2-9]$|^1[01]$/.test(x.el.parentElement?.getAttribute('data-container-number')||''));
+      if (!damaged.length) {state.repairNextAt=now+300000;save();return false;}
+      const curHost=typeof host==='string'?host:''; const curChar=typeof accountName==='string'?accountName:'';
+      const rs=state.repairStorage;
+      const storageFresh=Boolean(rs && (!rs.host || rs.host===curHost) && (!rs.character || rs.character===curChar) && Number.isFinite(rs.at) && now>=rs.at && now-rs.at<REPAIR_STORAGE_TTL_MS);
+      const activeSig=storageFresh ? (rs.sig || '') : '';
+      const skipMap=state.repairMissingMatByItem && typeof state.repairMissingMatByItem==='object' ? state.repairMissingMatByItem : {};
+      const choice=damaged.find(x=>{
+        const entry=skipMap[repairItemMaterialKey(x)];
+        return !(entry && Number.isFinite(entry.until) && entry.until>now && (!activeSig || !entry.sig || entry.sig===activeSig));
+      });
+      if (!choice) {state.repairNextAt=now+1800000;state.message='Reparación aplazada: faltan materiales estándar o Ceres para las piezas dañadas.';save();return false;}
+      if (!storageFresh && typeof fetch==='function' && typeof DOMParser==='function') {
+        const sh=repairShKey();
+        if (sh && !repairStorageFetchInFlight && now>=(state.repairStorageFetchRetryAt||0)) {
+          repairStorageFetchInFlight=true;
+          state.repairStorageFetchRetryAt=now+15000;
+          fetch('/game/index.php?mod=forge&submod=storage&sh='+encodeURIComponent(sh),{credentials:'same-origin'})
+            .then(res=>res.ok?res.text():'')
+            .then(html=>{
+              if (!html) return;
+              const doc=new DOMParser().parseFromString(html,'text/html');
+              const stock=parseForgeStorageRepairTotals(doc);
+              if (stock) { applyRepairStorageSnapshot(stock, Date.now()); delete state.repairStorageFetchRetryAt; save(); }
+            })
+            .catch(()=>{})
+            .finally(()=>{ repairStorageFetchInFlight=false; });
+          save();return false;
+        }
+      }
+      if (storageFresh && !rs.hasBasic) {state.repairNextAt=now+1800000;state.message='Reparación omitida: sin materiales estándar ni Ceres en el horreum.';log(state.message,'info');save();return false;}
       repairDiagnosticPhase='espacio'; const freeRect=repairFreeRect(inv,choice);
       if(!freeRect){state.repairNextAt=now+300000;state.message='Sin espacio verificable para reparar en baúl III; lo intentaré después.';save();return false;}
       const slot=choice.el.parentElement.getAttribute('data-container-number');
@@ -2677,7 +2786,7 @@
         const safeOptions=[...sel.options].filter(o=>['-1','0'].includes(o.value));
         if(safeOptions.length!==2||safeOptions.some(o=>!/\(\d+\/\d+\)/.test(o.textContent))){if(now-tx.at>20000)return fail('Disponibilidad de recursos sin confirmar.');return true;}
         const option=[...sel.options].find(o=>['-1','0'].includes(o.value)&&/\((\d+)\/(\d+)\)/.test(o.textContent)&&(()=>{const m=o.textContent.match(/\((\d+)\/(\d+)\)/);return Number(m[2])>0&&Number(m[1])>=Number(m[2]);})());
-        if(!option){if(!Number.isSafeInteger(tx.item.refinementValue))return fail('Refinamiento original no registrado.');tx.stage='cancel';tx.reason='Faltan recursos estándar o Ceres suficientes.';tx.at=now;save();return true;}
+        if(!option){if(!Number.isSafeInteger(tx.item.refinementValue))return fail('Refinamiento original no registrado.');tx.missingMaterials=true;tx.stage='cancel';tx.reason='Faltan recursos estándar o Ceres suficientes.';tx.at=now;save();return true;}
         sel.value=option.value;if(!['-1','0'].includes(sel.value))return fail('Calidad de recursos no verificable.');
         tx.stage='start';tx.at=now;tx.actionAt=now;tx.resourceQuality=sel.value;save();btn.click();return true;
       }
@@ -2785,12 +2894,23 @@
         if(equipped&&equipped.hash===tx.item.hash&&repairSame(equipped,tx.item)&&!bagItems().some(x=>x.hash===tx.item.hash)){
           if(equipped.refinement===100){state.repairTx=null;state.repairNextAt=now;state.message='Pieza reparada y equipada: '+tx.item.name;log(state.message,'success');save();return true;}
           const noMatOrGca = /Faltan recursos|Crazy Addon/i.test(tx.reason || '');
-          state.repairTx=null;state.repairNextAt=now+(noMatOrGca?14400000:300000);state.message='Pieza original reequipada; '+(tx.reason||'reparación aplazada.');log(state.message,'warn');save();return true;
+          const missingMat = tx.missingMaterials===true || /Faltan recursos/i.test(tx.reason || '');
+          if (missingMat) {
+            state.repairMissingMatByItem = state.repairMissingMatByItem && typeof state.repairMissingMatByItem==='object' ? state.repairMissingMatByItem : {};
+            state.repairMissingMatByItem[repairItemMaterialKey(tx.item)] = { until: now + 14400000, sig: state.repairStorage?.sig || '' };
+          }
+          const hasOtherDamaged = missingMat && [...(document.querySelectorAll?.('#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]')||[])].map(repairItem).filter(Boolean).some(x=>{
+            const slot=x.el.parentElement?.getAttribute('data-container-number')||'';
+            const k=repairItemMaterialKey(x);
+            const entry=state.repairMissingMatByItem?.[k];
+            return x.refinement<=50 && /^[2-9]$|^1[01]$/.test(slot) && k!==repairItemMaterialKey(tx.item) && !(entry && Number.isFinite(entry.until) && entry.until>now);
+          });
+          state.repairTx=null;state.repairNextAt=now+(noMatOrGca?(hasOtherDamaged?300000:14400000):300000);state.message='Pieza original reequipada; '+(tx.reason||'reparación aplazada.');log(state.message,'warn');save();return true;
         }
         if(now-tx.actionAt>20000)return fail('Reequipamiento original sin confirmar.');return true;
       }
       if(tx.stage==='verifyEquip'){
-        if(equipped&&equipped.hash===tx.newHash&&(tx.cancelled?equipped.refinementValue===tx.item.refinementValue&&equipped.refinementMax===tx.item.refinementMax:equipped.refinement===100)&&repairSame(equipped,tx.item)&&!bagItems().some(x=>x.hash===tx.newHash)){const noMatOrGca=tx.cancelled&&/Faltan recursos|Crazy Addon/i.test(tx.reason||'');state.repairTx=null;state.repairNextAt=tx.cancelled?now+(noMatOrGca?14400000:300000):now;state.message=tx.cancelled?'Pieza recuperada y equipada; '+tx.reason:'Pieza reparada y equipada: '+tx.item.name;log(state.message,tx.cancelled?'warn':'success');save();return true;}
+        if(equipped&&equipped.hash===tx.newHash&&(tx.cancelled?equipped.refinementValue===tx.item.refinementValue&&equipped.refinementMax===tx.item.refinementMax:equipped.refinement===100)&&repairSame(equipped,tx.item)&&!bagItems().some(x=>x.hash===tx.newHash)){const noMatOrGca=tx.cancelled&&/Faltan recursos|Crazy Addon/i.test(tx.reason||'');const missingMat=tx.cancelled&&(tx.missingMaterials===true||/Faltan recursos/i.test(tx.reason||''));if(missingMat){state.repairMissingMatByItem=state.repairMissingMatByItem&&typeof state.repairMissingMatByItem==='object'?state.repairMissingMatByItem:{};state.repairMissingMatByItem[repairItemMaterialKey(tx.item)]={until:now+14400000,sig:state.repairStorage?.sig||''};}const hasOtherDamaged=missingMat&&[...(document.querySelectorAll?.('#char > .ui-droppable[data-container-number] > [data-tooltip][data-basis]')||[])].map(repairItem).filter(Boolean).some(x=>{const slot=x.el.parentElement?.getAttribute('data-container-number')||'';const k=repairItemMaterialKey(x);const entry=state.repairMissingMatByItem?.[k];return x.refinement<=50&&/^[2-9]$|^1[01]$/.test(slot)&&k!==repairItemMaterialKey(tx.item)&&!(entry&&Number.isFinite(entry.until)&&entry.until>now);});state.repairTx=null;state.repairNextAt=tx.cancelled?now+(noMatOrGca?(hasOtherDamaged?300000:14400000):300000):now;state.message=tx.cancelled?'Pieza recuperada y equipada; '+tx.reason:'Pieza reparada y equipada: '+tx.item.name;log(state.message,tx.cancelled?'warn':'success');save();return true;}
         if(now-tx.actionAt>20000)return fail('Reequipamiento sin confirmar.');return true;
       }
       {const hash=tx.stage==='equip'?tx.newHash:tx.stage==='restore'?tx.item?.hash:null;const ready=repairBagReady(bag,inv,hash?{hash,item:tx.item,allowMissingContainer:tx.stage==='equip'}:null);if(ready===null)return fail('Baúl III sin confirmar.');if(!ready)return true;}
@@ -2820,10 +2940,48 @@
     }
   }
   const AUCTION_TEAM_BOTS = ['cassiusferox','cassianvesper','huginnrr','prefectacilius','carrazerafan','fancarrazera','curioumbrius','carrazera1','carrazera2','magichuanca','carrazera','dreddy','el_chino[aaj]','primusflavius'];
+  const ALLIANCE_ROSTER_TTL_MS = 60 * 60 * 1000;
+  let allianceRosterFetchInFlight = false;
+  function normalizeBidderName(raw) {
+    return String(raw || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es');
+  }
   function hasExactBidderName(lowerText, name) {
     if (!name) return false;
     const escaped = String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp('(?:^|[^a-z0-9_\\[])' + escaped + '(?:$|[^a-z0-9_\\]])', 'i').test(lowerText);
+  }
+  function parseAllianceRosterFromDoc(doc) {
+    if (!doc?.querySelector?.('#content')) return null;
+    const links = [...doc.querySelectorAll('#content table a[href*="mod=player"], #content a[href*="mod=player"]')];
+    const seen = new Set();
+    const members = [];
+    for (const a of links) {
+      const n = normalizeBidderName(a.textContent);
+      if (n && !seen.has(n)) { seen.add(n); members.push(n); }
+    }
+    const bodyText = doc.querySelector('#content')?.textContent || '';
+    if (!members.length && !/alianza|miembros|fundar alianza/i.test(bodyText) && !doc.querySelector('#mainmenu a[href*="mod=guild"]')) return null;
+    return members;
+  }
+  function getAuctionTeamNames(selfLower) {
+    const out = new Set();
+    for (const b of AUCTION_TEAM_BOTS) { const n = normalizeBidderName(b); if (n && n !== selfLower) out.add(n); }
+    const r = state.allianceRoster;
+    const curHost = typeof host === 'string' ? host : '';
+    const curChar = typeof accountName === 'string' ? accountName : '';
+    if (r && Array.isArray(r.members) && (!r.host || r.host === curHost) && (!r.character || r.character === curChar)) {
+      for (const m of r.members) { const n = normalizeBidderName(m); if (n && n !== selfLower) out.add(n); }
+    }
+    return out;
+  }
+  function isTeamBidderMatch(form, lowerText, selfLower, teamNames) {
+    const playerLinks = form?.querySelectorAll ? [...form.querySelectorAll('a[href*="mod=player"]')] : [];
+    const linkNames = playerLinks.map(a => normalizeBidderName(a.textContent)).filter(Boolean);
+    for (const name of teamNames) {
+      if (!name || name === selfLower) continue;
+      if (linkNames.includes(name) || hasExactBidderName(lowerText, name)) return true;
+    }
+    return false;
   }
   const AUCTION_MERC_QUERIES = ['Antonius','Lucius'];
   const AUCTION_X5_DEFAULT_CYCLE_MS = 45 * 60 * 1000;
@@ -3115,7 +3273,41 @@
     }
     delete state.auctionFilterAt;
     const clock = auctionClockFor(step.mode);
-    const selfLower = String(accountName || '').trim().toLowerCase();
+    const selfLower = normalizeBidderName(accountName);
+    const curHost = typeof host === 'string' ? host : '';
+    const curChar = typeof accountName === 'string' ? accountName : '';
+    const roster = state.allianceRoster;
+    const hasRoster = Boolean(roster && (!roster.host || roster.host === curHost) && (!roster.character || roster.character === curChar) && Array.isArray(roster.members));
+    const rosterStale = !hasRoster || !Number.isFinite(roster.at) || now < roster.at || (now - roster.at >= ALLIANCE_ROSTER_TTL_MS);
+    if (rosterStale && typeof fetch === 'function' && typeof DOMParser === 'function') {
+      let sh = '';
+      try {
+        sh = (typeof params !== 'undefined' && params?.get?.('sh'))
+          || new URL(document.querySelector('#mainmenu a[href*="sh="]')?.getAttribute?.('href') || '', location?.href).searchParams.get('sh')
+          || new URL(location?.href).searchParams.get('sh')
+          || '';
+      } catch {}
+      if (sh && !allianceRosterFetchInFlight && now >= (state.allianceRosterFetchCooldownAt || 0)) {
+        allianceRosterFetchInFlight = true;
+        state.allianceRosterFetchCooldownAt = now + 15000;
+        fetch('/game/index.php?mod=guild&submod=memberList&sh=' + encodeURIComponent(sh), { credentials: 'same-origin' })
+          .then(res => res.ok ? res.text() : '')
+          .then(html => {
+            if (!html) return;
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const members = parseAllianceRosterFromDoc(doc);
+            if (members !== null) {
+              state.allianceRoster = { host: curHost, character: curChar, at: Date.now(), members };
+              delete state.allianceRosterFetchCooldownAt;
+              save();
+            }
+          })
+          .catch(() => {})
+          .finally(() => { allianceRosterFetchInFlight = false; });
+        if (!hasRoster) { save(); return true; }
+      }
+    }
+    const teamNames = getAuctionTeamNames(selfLower);
     if (state.auctionTeamReservations && typeof state.auctionTeamReservations === 'object') {
       for (const [key, until] of Object.entries(state.auctionTeamReservations)) if (!Number.isSafeInteger(until) || until <= now) delete state.auctionTeamReservations[key];
     }
@@ -3135,7 +3327,7 @@
       const isPremium = Boolean(bidBtn && /rub[ií]|diamant|premium/i.test(bidBtn.outerHTML + ' ' + text));
       const ownBidText = /ya eres el mejor postor|eres el mayor postor|oferta más alta|tu puja/i.test(text) || hasExactBidderName(lowerText, selfLower);
       const isPlayerItem = Boolean(form.querySelector('a[href*="mod=player"]'));
-      const isTeamBid = !ownBidText && AUCTION_TEAM_BOTS.some(b => b !== selfLower && hasExactBidderName(lowerText, b));
+      const isTeamBid = !ownBidText && (AUCTION_TEAM_BOTS.some(b => b !== selfLower && hasExactBidderName(lowerText, b)) || isTeamBidderMatch(form, lowerText, selfLower, teamNames));
       const wasOurBid = Boolean(clock.bidIds?.[id]);
       if (wasOurBid && !ownBidText && !isTeamBid && clock.bidIds) delete clock.bidIds[id];
       const isOwnBid = ownBidText;
@@ -3872,7 +4064,7 @@
     if (tx.stage==='identify') {
       if (mod!=='guildMarket') return navigate('#gca_shortcuts_bar a[href*="mod=guildMarket"]','guildMarket','Abriendo mercado de alianza.');
       if (now-goldPageOpenedAt<5000) return true;
-      const tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible), id=String(511+tx.bag), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id), inv=document.querySelector('#inv');
+      const tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(x=>visible(x) && /^51[2-5]$/.test(x.getAttribute('data-bag-number')||'') && x.getAttribute('data-available')!=='false'), id=String(511+tx.bag), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id), inv=document.querySelector('#inv');
       if (!tab || !inv) return fail('baúl no disponible.');
       if (!tab.classList.contains('current')) { tx.bagSwitchAt=now;save();tab.click();return true; }
       if (tx.bagSwitchAt && now-tx.bagSwitchAt<5000) return true;
@@ -3937,7 +4129,7 @@
       if(!box || !inv || !Number.isInteger(tx.packagePage) || !validItemHash(tx.packageHash))return fail('paquete o baúl no verificable.',true);
       if(!tx.packageFilter || params.get('f')!==tx.packageFilter.type || params.get('fq')!=='-1' || (params.get('qry')||'')!==tx.packageFilter.query)return fail('el filtro cambió antes de recoger el paquete.',true);
       if(page!==tx.packagePage){const u=new URL(location.href);u.searchParams.set('page',String(tx.packagePage));state.lastNavigationAt=now;save();location.assign(u.href);return true;}
-      const tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible), id=String(511+tx.destinationBag), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id);
+      const tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(x=>visible(x) && /^51[2-5]$/.test(x.getAttribute('data-bag-number')||'') && x.getAttribute('data-available')!=='false'), id=String(511+tx.destinationBag), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id);
       if(!tab)return fail('baúl de destino no disponible.',true);
       if(!tab.classList.contains('current')){tx.bagSwitchAt=now;save();tab.click();return true;}
       if(tx.bagSwitchAt && now-tx.bagSwitchAt<5000)return true;
@@ -3961,7 +4153,7 @@
     if(tx.stage==='verifyClaimOverview') {
       if(mod!=='overview')return navigate('#mainmenu a[href*="mod=overview"]','overview','Comprobando el baúl tras la recogida.');
       if(now-goldPageOpenedAt<5000)return true;
-      const inv=document.querySelector('#inv'), id=String(511+tx.destinationBag), tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id);
+      const inv=document.querySelector('#inv'), id=String(511+tx.destinationBag), tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(x=>visible(x) && /^51[2-5]$/.test(x.getAttribute('data-bag-number')||'') && x.getAttribute('data-available')!=='false'), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id);
       if(!inv || !tab){if(now-tx.verifyAt<30000)return true;return fail('baúl no verificable tras recogida; no se repetirá.',true);}
       if(!tab.classList.contains('current')){tx.bagSwitchAt=now;save();tab.click();return true;}
       if(tx.bagSwitchAt && now-tx.bagSwitchAt<5000)return true;
@@ -4004,7 +4196,7 @@
       tx.listingPage=scan.listingPage;tx.stage='cancelTarget';delete tx.scan;save();return true;
     }
     if(tx.stage==='prepare') {
-      const tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible), id=String(511+tx.bag), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id), inv=document.querySelector('#inv');
+      const tabs=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(x=>visible(x) && /^51[2-5]$/.test(x.getAttribute('data-bag-number')||'') && x.getAttribute('data-available')!=='false'), id=String(511+tx.bag), tab=tabs.find(x=>x.getAttribute('data-bag-number')===id), inv=document.querySelector('#inv');
       if(!tab || !inv)return fail('baúl de venta no visible.');
       if(!tab.classList.contains('current')){tx.bagSwitchAt=now;save();tab.click();return true;}
       if(tx.bagSwitchAt && now-tx.bagSwitchAt<5000)return true;
@@ -4102,7 +4294,7 @@
       state.lastNavigationAt=now;save();location.assign('/game/index.php?mod=overview&doll='+encodeURIComponent(wanted)+'&sh='+encodeURIComponent(sh));return false;
     };
     const bag=index=>{
-      const id=String(511+Number(index)),links=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible),tab=links.find(x=>x.getAttribute('data-bag-number')===id),inv=document.querySelector('#inv');
+      const id=String(511+Number(index)),links=[...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(x=>visible(x) && /^51[2-5]$/.test(x.getAttribute('data-bag-number')||'')),tab=links.find(x=>x.getAttribute('data-bag-number')===id),inv=document.querySelector('#inv');
       if(!tab||!inv||tab.getAttribute('data-available')!=='true'){fail('baúl '+index+' inactivo o no verificable.',!!tx.pending);return null;}
       if(!tab.classList.contains('current')){if(!tx.bagRequestedAt||now-tx.bagRequestedAt>5000){tx.bagRequestedAt=now;save();tab.click();}return null;}
       if(tx.bagRequestedAt&&now-tx.bagRequestedAt<5000)return null;
@@ -4490,7 +4682,7 @@
       const pkgInv = document.querySelector('#inv');
       const pkgBagMismatch = pkgInv ? [...pkgInv.querySelectorAll('.ui-draggable[data-container-number]')].some(e => {
         const cn = e.getAttribute('data-container-number') || '';
-        return /^51[2-9]$/.test(cn) && cn !== activeBag;
+        return /^51[2-5]$/.test(cn) && cn !== activeBag;
       }) : false;
       if (tx.bagSwitchAt && (now - tx.bagSwitchAt < 1000 || (pkgBagMismatch && now - tx.bagSwitchAt < 4000))) return true;
       const box = document.querySelector('#packages');
@@ -4649,7 +4841,7 @@
     }
     const bagMismatch = [...inv.querySelectorAll('.ui-draggable[data-container-number]')].some(e => {
       const cn = e.getAttribute('data-container-number') || '';
-      return /^51[2-9]$/.test(cn) && cn !== activeBag;
+      return /^51[2-5]$/.test(cn) && cn !== activeBag;
     });
     if (tx.bagSwitchAt && (now - tx.bagSwitchAt < 1000 || (bagMismatch && now - tx.bagSwitchAt < 4000))) return true;
     let match = null;
