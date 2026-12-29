@@ -72,3 +72,15 @@ test('lectura completa admite paginación doble de GCA (+2 páginas) sin marcar 
  const run=vm.runInNewContext(snapshotCode+'\ngoldSaleSnapshot',c),got=await run();
  assert.equal(got.complete,true);assert.deepEqual(seen,[['messages',1],['messages',3],['packages',1],['packages',3]]);
 });
+test('lectura de paquetes filtra f=14 Oro y supera 50 páginas si hay muchas',async()=>{
+ const snapshotCode=source.slice(source.indexOf('  async function goldSaleSnapshot('),source.indexOf('  function goldSaleCompare('));
+ const origin='https://s65-es.gladiatus.gameforge.com',location={origin,href:origin+'/game/index.php?mod=overview'}, seenPkgFilters=[];
+ const root={querySelector:s=>({href:origin+'/game/index.php?mod='+(s==='#menue_messages'?'messages':'packages')})};
+ function doc(mod,page){return {querySelector:s=>s==='#menue_packages'||s==='#menue_messages'||s===(mod==='packages'?'#packages':'#content')?{}:null,querySelectorAll:s=>{
+  if(s==='.paging_right_step[href]')return mod==='messages'&&page<55?[{getAttribute:()=>'/game/index.php?mod=messages&page='+(page+1)}]:[];
+  if(s==='#content .message_box')return mod==='messages'?[{id:'message'+page,textContent:'Has vendido el objeto "Anillo" en el mercado y recibes 250.000'}]:[];
+  if(s==='#packages .packageItem')return mod==='packages'?[{textContent:'Mercado',querySelector:q=>q==='input[name="packages[]"]'?{value:'10'}:{getAttribute:k=>k==='data-basis'?'14-1':'[[["250.000 Oro","white"]]]'}}]:[];return []}}}
+ const c={document:root,location,URL,Date,JSON,Number,String,Set,Array,DOMParser:class{parseFromString(s){return doc(...JSON.parse(s))}},fetch:async href=>{let u=new URL(href),mod=u.searchParams.get('mod'),page=Number(u.searchParams.get('page')||1);if(mod==='packages')seenPkgFilters.push(u.searchParams.get('f'));return {ok:true,text:async()=>JSON.stringify([mod,page])}}};
+ const run=vm.runInNewContext(snapshotCode+'\ngoldSaleSnapshot',c),got=await run();
+ assert.equal(got.complete,true);assert.equal(got.messages.length,55);assert.deepEqual(seenPkgFilters,['14']);
+});

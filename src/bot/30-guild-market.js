@@ -8,6 +8,12 @@
     return {query,type,optimized:!!query && (query!==name || type!=='0')};
   }
   function packageBroadPlan(item) { return {query:item.name,type:'0',optimized:false}; }
+  function goldBroadPlan(item) {
+    const name=typeof item?.name==='string' ? item.name.trim() : '';
+    const parts=name.match(/[\p{L}\p{N}]+/gu) || [];
+    const terms=parts.filter(s=>s.length>=4).sort((a,b)=>b.length-a.length);
+    return {query:terms[0] || name,type:'0',optimized:false};
+  }
   // Solo cierra una transacción bloqueada tras una recogida manual confirmada.
   // No mueve piezas ni interpreta un resultado incierto como una nueva forja.
   function reconcileManualForge(tx, params) {
@@ -1767,9 +1773,11 @@
       const link=document.querySelector(selector);let start;
       try {start=new URL(link?.href,location.href);}catch {throw Error('enlace ausente');}
       if(start.origin!==location.origin||start.pathname!=='/game/index.php'||start.searchParams.get('mod')!==mod)throw Error('ruta inválida');
-      start.searchParams.delete('page');const entries=Array.isArray(progress[mod])?progress[mod]:(progress[mod]=[]),seen=new Set(entries.map(x=>x.id));
+      start.searchParams.delete('page');
+      if (mod==='packages') { start.searchParams.set('f','14'); start.searchParams.set('fq','-1'); start.searchParams.set('qry',''); }
+      const entries=Array.isArray(progress[mod])?progress[mod]:(progress[mod]=[]),seen=new Set(entries.map(x=>x.id));
       if(progress[mod+'Done']===true)return entries;
-      for(let page=Number(progress[mod+'Page'])||1;page<=50;page++) {
+      for(let page=Number(progress[mod+'Page'])||1;page<=250;page++) {
         const u=new URL(start.href);if(page>1)u.searchParams.set('page',String(page));
         const res=await fetch(u.href,{credentials:'same-origin',cache:'no-store'});if(!res.ok)throw Error('lectura fallida');
         const doc=new DOMParser().parseFromString(await res.text(),'text/html');
@@ -1941,7 +1949,7 @@
       if (!Number.isFinite(tx.retryAt)) tx.retryAt=now;
       if (now<tx.retryAt) return false;
       tx.blocked=false; tx.at=now; delete tx.retryAt; delete tx.loadedAt;
-      if (tx.stage==='drop') tx.stage='market'; // El arrastre no publica ni consume oro.
+      if (tx.stage==='drop') { tx.stage='market'; delete tx.saleScan; delete tx.saleBaselineRetryAt; } // El arrastre no publica ni consume oro.
       if (tx.stage==='packages' || tx.stage==='verifyBuy') delete tx.packageScan; // Volver a comprobar la primera página.
       state.goldEnabled=true; state.message='Revisando la operación de oro pendiente.'; log(state.message); save();
     }
@@ -2018,10 +2026,10 @@
       if (marketComparable && tx.offerPage) { const page=goldOfferPage(); if (!page || tx.offerPage>page.total || (params.get('s')||'')!==tx.offerSort || (params.get('fl')||'0')!==tx.offerFl) marketComparable=false; else if (page.page!==tx.offerPage) { if (!goldOfferGo(tx.offerPage)) return false; return true; } }
       const offerStillPresent=marketComparable && goldOffers(true).some(o=>{const e=o.button.closest('tr')?.querySelector('[data-tooltip][data-basis]');return o.price===tx.price && o.seller===tx.seller && goldSame(o.item,tx.item) && e?.getAttribute('data-item-id')===tx.offerId && e?.getAttribute('data-hash')===tx.offerHash;});
       if (marketComparable && now-goldPageOpenedAt>=5000 && /^\d+$/.test(tx.offerId||'') && !offerStillPresent && tx.baselineEmpty===true && tx.confirmed && !tx.rejected && Number.isSafeInteger(tx.balanceBefore) && balance===tx.balanceBefore-tx.price) {
-        tx.stage='packages';tx.at=now;delete tx.packageScan;delete tx.loadedAt;save();return true;
+        tx.stage='packages';tx.at=now;delete tx.packageFilter;delete tx.packageScan;delete tx.loadedAt;save();return true;
       }
       if (!offerStillPresent && now-tx.at>=5000 && /^\d+$/.test(tx.offerId||'') && tx.baselineEmpty===true && tx.confirmed && !tx.rejected) {
-        tx.stage='verifyBuy';tx.at=now;delete tx.packageScan;delete tx.loadedAt;
+        tx.stage='verifyBuy';tx.at=now;delete tx.packageFilter;delete tx.packageScan;delete tx.loadedAt;
         state.message='Comprobando automáticamente la compra en paquetes.';save();return true;
       }
       if (offerStillPresent && now-tx.at>=10000 && now-(tx.buyRefreshAt||0)>=30000) {
@@ -2063,7 +2071,7 @@
         state.goldTx=null;state.goldCheckAt=now+5000;state.message='Ya existe un paquete igual; buscaré otra oferta.';save();return false;
       }
       if (!matches.length && /^\s*No hay paquetes\s*$/i.test(packages.textContent || '') && (params.get('page')||'1')==='1') {
-        if(packageFilter.optimized){tx.packageFilter=packageBroadPlan(tx.item);delete tx.packageScan;delete tx.loadedAt;tx.at=now;save();return true;}
+        if(packageFilter.optimized && !(tx.stage==='baseline' && ['1','2','3','4','5','6','8','9'].includes(packageFilter.type))){tx.packageFilter=goldBroadPlan(tx.item);delete tx.packageScan;delete tx.loadedAt;tx.at=now;save();return true;}
         if(tx.stage==='baseline'){tx.baselineEmpty=true;tx.baselineScope='all-filtered-pages';tx.baselineTruncated=false;tx.stage='readyBuy';tx.at=now;delete tx.packageScan;delete tx.loadedAt;save();return true;}
         if(tx.stage==='verifyBuy'){goldPause('Compra aún sin paquete verificable; volveré a comprobarla sin repetir.');return false;}
         if (!Array.isArray(state.goldUnresolved)) state.goldUnresolved=[];
@@ -2109,7 +2117,7 @@
           scan.expectedPage=nextPage; save();
           if (page>=100 || !goPage(nextPage)) { goldPause('No se pudo completar la búsqueda de paquetes.'); return false; } return true;
         }
-        if (scan.matches.length===0 && packageFilter.optimized){tx.packageFilter=packageBroadPlan(tx.item);delete tx.packageScan;delete tx.loadedAt;tx.at=now;save();return true;}
+        if (scan.matches.length===0 && packageFilter.optimized && !(tx.stage==='baseline' && ['1','2','3','4','5','6','8','9'].includes(packageFilter.type))){tx.packageFilter=goldBroadPlan(tx.item);delete tx.packageScan;delete tx.loadedAt;tx.at=now;save();return true;}
         if(tx.stage==='baseline') {
           if(scan.matches.length){state.goldTx=null;state.goldCheckAt=now+60000;state.message='Ya existe un paquete igual; omito esta oferta.';save();return false;}
           tx.baselineEmpty=true;tx.baselineScope='all-filtered-pages';tx.baselineTruncated=false;tx.stage='readyBuy';tx.at=now;delete tx.packageScan;delete tx.loadedAt;save();return true;

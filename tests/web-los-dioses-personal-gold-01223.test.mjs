@@ -57,3 +57,15 @@ test('búsqueda previa sin compra no excluye un objeto para siempre',()=>{
  const x=fixture();x.tx.stage='baseline';x.tx.manualReview=true;x.tx.reviewAt=Date.now()-1;
  assert.equal(x.c.goldTick(),false);assert.equal(x.state.goldTx,null);assert.equal(x.state.goldUnresolved.length,0);
 });
+test('baseline de categoría exacta no cae en búsqueda amplia con conectores tipo de',()=>{
+ const x=fixture({names:['Otro']});
+ x.tx.item={name:'Pendiente de Oro',owner:'Davros',soul:'1',basis:'9-1',width:1,height:1};
+ x.tx.packageFilter={query:'Pendiente',type:'9',optimized:true};
+ x.tx.stage='baseline';
+ x.c.params=new URLSearchParams('f=9&fq=-1&qry=Pendiente&page=1');
+ x.c.location.href='https://s65-es.gladiatus.gameforge.com/game/index.php?mod=packages&f=9&fq=-1&qry=Pendiente&page=1';
+ assert.equal(x.c.goldTick(),true);
+ assert.equal(x.tx.stage,'readyBuy');
+ assert.equal(x.tx.baselineEmpty,true);
+ assert.equal(x.c.goldBroadPlan(x.tx.item).query, 'Pendiente');
+});
