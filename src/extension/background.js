@@ -7,8 +7,27 @@ const DEFAULT_EXT_NET_PREFS = {
 };
 
 const RELOAD_COOLDOWN_MS = 20000;
+const NET_ERROR_RELOAD_DELAY_MS = 4000;
 const MAX_RELOAD_ATTEMPTS = 3;
 const tabReloadState = new Map();
+
+function scheduleGameTabReload(tabId, url, delayMs = 1500) {
+  if (!cachedPrefs.autoReload5xx) return false;
+  if (!Number.isInteger(tabId) || tabId < 0 || !isGladiatusGameUrl(url)) return false;
+
+  const now = Date.now();
+  const entry = tabReloadState.get(tabId) || { lastReloadAt: 0, attempts: 0 };
+  if (now - entry.lastReloadAt < RELOAD_COOLDOWN_MS || entry.attempts >= MAX_RELOAD_ATTEMPTS) return false;
+
+  entry.attempts += 1;
+  entry.lastReloadAt = now;
+  tabReloadState.set(tabId, entry);
+
+  setTimeout(() => {
+    api.tabs.update(tabId, { url }).catch(() => {});
+  }, delayMs);
+  return true;
+}
 
 let cachedPrefs = { ...DEFAULT_EXT_NET_PREFS };
 
@@ -277,22 +296,18 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 api.webRequest?.onHeadersReceived?.addListener(
   details => {
-    if (!cachedPrefs.autoReload5xx) return;
     if (details.type !== 'main_frame') return;
     if (![404, 500, 502, 503, 504].includes(details.statusCode)) return;
-    if (!isGladiatusGameUrl(details.url)) return;
+    scheduleGameTabReload(details.tabId, details.url, 1500);
+  },
+  { urls: ['https://*.gladiatus.gameforge.com/game/index.php*'], types: ['main_frame'] }
+);
 
-    const now = Date.now();
-    const entry = tabReloadState.get(details.tabId) || { lastReloadAt: 0, attempts: 0 };
-    if (now - entry.lastReloadAt < RELOAD_COOLDOWN_MS || entry.attempts >= MAX_RELOAD_ATTEMPTS) return;
-
-    entry.attempts += 1;
-    entry.lastReloadAt = now;
-    tabReloadState.set(details.tabId, entry);
-
-    setTimeout(() => {
-      api.tabs.update(details.tabId, { url: details.url }).catch(() => {});
-    }, 1500);
+api.webRequest?.onErrorOccurred?.addListener(
+  details => {
+    if (details.type !== 'main_frame') return;
+    if (/abort/i.test(String(details.error || ''))) return;
+    scheduleGameTabReload(details.tabId, details.url, NET_ERROR_RELOAD_DELAY_MS);
   },
   { urls: ['https://*.gladiatus.gameforge.com/game/index.php*'], types: ['main_frame'] }
 );

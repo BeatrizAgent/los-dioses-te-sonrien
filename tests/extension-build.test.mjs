@@ -278,3 +278,35 @@ test('manifiestos Chrome/Firefox, updates.json y ZIP se generan correctamente', 
   assert.equal(zip.subarray(0, 4).toString('binary'), 'PK\x03\x04');
   assert.ok(zip.includes(Buffer.from('manifest.json')));
 });
+
+test('background recarga pestañas Gladiatus tras error de red/túnel sin repetir aborts', async () => {
+  const source = await readFile(new URL('../src/extension/background.js', import.meta.url), 'utf8');
+  let onHeaders, onError;
+  const updated = [];
+  const timers = [];
+  const event = { addListener() {} };
+  const browser = {
+    runtime: { onMessage: event, onInstalled: event, onStartup: event },
+    storage: { local: { get: async () => ({}) } },
+    webRequest: {
+      onHeadersReceived: { addListener(fn) { onHeaders = fn; } },
+      onErrorOccurred: { addListener(fn) { onError = fn; } },
+    },
+    tabs: { update: async (tabId, data) => updated.push({ tabId, data }), onUpdated: event, onRemoved: event },
+  };
+  const ctx = { browser, URL, AbortSignal, Map, Set, setTimeout: (fn, ms) => timers.push({ fn, ms }), fetch: async () => ({ ok: true, status: 200, text: async () => '{}' }) };
+  vm.runInNewContext(source, ctx);
+  const url = 'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=overview&sh=abc';
+  onError({ tabId: 7, type: 'main_frame', url, error: 'NS_BINDING_ABORTED' });
+  assert.equal(timers.length, 0);
+  onError({ tabId: 7, type: 'main_frame', url, error: 'NS_ERROR_PROXY_CONNECTION_REFUSED' });
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 4000);
+  await timers[0].fn();
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].tabId, 7);
+  assert.equal(updated[0].data.url, url);
+  onHeaders({ tabId: 8, type: 'main_frame', url, statusCode: 502 });
+  assert.equal(timers.length, 2);
+  assert.equal(timers[1].ms, 1500);
+});

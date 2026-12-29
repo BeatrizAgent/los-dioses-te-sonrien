@@ -1199,10 +1199,11 @@
               if (state.guildTransferTx?.blocked) { delete state.guildTransferTx; delete state.gsTriedBags; state.guildStorageNextAt = 0; }
               if (state.storeMaterialsTx && (state.storeMaterialsTx.blocked || state.storeMaterialsTx.stage !== 'awaitStore' || Date.now() - Number(state.storeMaterialsTx.at || 0) > 60000)) { delete state.storeMaterialsTx; }
               delete state.mainStoreInvPending;
-              if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.', 'Tiempo agotado con pieza pendiente.'].includes(state.repairTx.problem)) {
+              if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.', 'Tiempo agotado con pieza pendiente.', 'Envío al paquete sin confirmar.'].includes(state.repairTx.problem)) {
                 const p = state.repairTx.problem, st = state.repairTx.stage;
                 state.repairTx.blocked = false;
-                if (p !== 'Tiempo agotado con pieza pendiente.') state.repairTx.stage = 'restore';
+                if (p === 'Envío al paquete sin confirmar.') state.repairTx.stage = 'awaitPackage';
+                else if (p !== 'Tiempo agotado con pieza pendiente.') state.repairTx.stage = 'restore';
                 else if (['crafting', 'package', 'awaitPackage'].includes(st)) state.repairTx.stage = 'crafting';
                 else if (['search', 'find', 'collect'].includes(st)) state.repairTx.stage = 'search';
                 else if (['equip', 'verifyEquip'].includes(st)) state.repairTx.stage = state.repairTx.newHash ? 'equip' : 'search';

@@ -2714,7 +2714,9 @@
         tx.stage='awaitPackage';tx.at=now;tx.actionAt=now;save();send.click();return true;
       }
       if(tx.stage==='awaitPackage') {
-        if(active===tx.slotIndex && slots[active].classList.contains('forge_closed')){tx.stage='search';tx.at=now;save();return true;}
+        if(active!==tx.slotIndex){slots[tx.slotIndex]?.click();return true;}
+        if(slots[active]?.classList.contains('forge_closed')){tx.stage='search';tx.at=now;save();return true;}
+        if(slots[active]?.classList.contains('forge_finished-succeeded')){tx.stage='package';tx.at=now;save();return true;}
         if(now-tx.actionAt>20000)return fail('Envío al paquete sin confirmar.');return true;
       }
     }

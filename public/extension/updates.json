@@ -3,9 +3,9 @@
     "los-dioses-bot@gladibot.yampi.eu": {
       "updates": [
         {
-          "version": "0.12.318",
+          "version": "0.12.319",
           "update_link": "https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi",
-          "update_hash": "sha256:77974e8b7163228c3683bdc94d2994d56fce92386c79be59b58016f3e0bb0e49"
+          "update_hash": "sha256:36becde76096ee24dda14c88cea3c940edb1131adc00b915ec27f00343f3b5a7"
         }
       ]
     }
