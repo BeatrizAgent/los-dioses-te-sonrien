@@ -318,8 +318,8 @@ test('el perfil remoto guardado conserva todos los slots válidos tras recargar'
     localStorage: { getItem: () => JSON.stringify({ enabled: true, botId: id }) },
     remotePrefKey: 'test',
   });
-  for (let id = 2; id <= 16; id++) assert.equal(load(`bot-${id}`), `bot-${id}`);
-  for (const id of ['bot-1', 'bot-17', 'bot-02']) assert.equal(load(id), 'bot-2');
+  for (let id = 2; id <= 17; id++) assert.equal(load(`bot-${id}`), `bot-${id}`);
+  for (const id of ['bot-1', 'bot-18', 'bot-02']) assert.equal(load(id), 'bot-2');
 });
 
 test('remoteControl es opcional por defecto y se serializa en enlaces de instalación', () => {
@@ -388,4 +388,232 @@ test('remoteAuctionBidTick filtra primero por categoría basis y recurre a itemT
   state.lastNavigationAt = 0;
   assert.equal(fn(), true);
   assert.match(dests[1], /itemType=0/);
+});
+
+test('remoteEquipTick recurre a otro baúl para desequipar y recarga overview al encadenar cola', () => {
+  const market = fragments[3];
+  const fStart = market.indexOf('  function finishRemoteTx(');
+  const fEnd = market.indexOf('  function remotePackageFail(', fStart);
+  const eStart = market.indexOf('  function remoteEquipTick()');
+  const eEnd = market.indexOf('  function remoteMercRoleTick()', eStart);
+  assert.ok(fStart >= 0 && fEnd > fStart && eStart >= 0 && eEnd > eStart);
+
+  let now = 1000000;
+  let activeBag = '512';
+  let eqInChar = true;
+  let newInBag512 = true;
+  const dragged = [];
+  const dests = [];
+  const state = {
+    remoteEquipTx: { cmdId: 'eq-1', doll: '6', bag: 1, slot: '6', basis: '6-1', hash: 'h-new', at: now },
+    remoteEquipQueue: [{ cmdId: 'eq-2', doll: '6', bag: 1, slot: '2', basis: '4-6', hash: 'h-helm' }],
+  };
+  const makeEl = (attrs, parentSlot = null) => ({
+    getAttribute: k => attrs[k] ?? null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 32, height: 32 }),
+    closest: s => (parentSlot && s.includes(parentSlot) ? {} : null),
+    querySelector: () => null,
+  });
+  const newItem = makeEl({ 'data-hash': 'h-new', 'data-basis': '6-1', 'data-content-type': '48', 'data-level': '10' });
+  const oldItem = makeEl({ 'data-hash': 'h-old', 'data-basis': '6-7', 'data-container-number': '6' }, '6');
+  const bagTabs = ['512', '513'].map(bn => ({
+    getAttribute: k => (k === 'data-bag-number' ? bn : null),
+    classList: { contains: c => c === 'current' && activeBag === bn },
+    click: () => { activeBag = bn; },
+  }));
+  const dropZone = {
+    getAttribute: k => (k === 'data-content-type-accept' ? '48' : null),
+    querySelector: s => (eqInChar && s.includes('.ui-draggable') ? oldItem : null),
+  };
+  const inv = {
+    offsetWidth: 256, offsetHeight: 160,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 256, height: 160 }),
+    querySelectorAll: () => (activeBag === '512' ? (newInBag512 ? [newItem] : []) : (!eqInChar ? [oldItem] : [])),
+  };
+  const ctx = {
+    state, mod: 'overview', params: new URLSearchParams('doll=6&sh=abc'),
+    Date: { now: () => now }, Number, String, Array, Boolean, JSON, Math, RegExp, URL, encodeURIComponent,
+    document: {
+      querySelector: s => {
+        if (s === '#doll') return { value: '6' };
+        if (s === '#inv') return inv;
+        if (s.includes('data-container-number="6"') && s.includes('.ui-droppable')) return dropZone;
+        if (s.includes('data-container-number="6"') && s.includes('.ui-draggable')) return eqInChar ? oldItem : null;
+        return null;
+      },
+      querySelectorAll: s => {
+        if (s === '#inventory_nav a[data-bag-number]') return bagTabs;
+        if (s.includes('#char .ui-draggable')) {
+          if (!eqInChar && !newInBag512) return [makeEl({ 'data-hash': 'h-new', 'data-basis': '6-1', 'data-container-number': '6' }, '6')];
+          return eqInChar ? [oldItem] : [];
+        }
+        return [];
+      },
+    },
+    location: { assign: u => dests.push(u), href: 'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=overview&doll=6&sh=abc' },
+    save: () => {}, log: () => {}, visible: () => true,
+    repairFreeRect: (_inv, _size, bag) => (bag === '513' ? { left: 0, top: 0, width: 32, height: 32 } : null),
+    dragFood: (el, target) => {
+      dragged.push({ hash: el.getAttribute('data-hash'), toDropZone: target === dropZone });
+      if (el === oldItem) eqInChar = false;
+      if (el === newItem) newInBag512 = false;
+      return true;
+    },
+  };
+  const { finishRemoteTx, remoteEquipTick } = vm.runInNewContext(
+    `${market.slice(fStart, fEnd)}\n${market.slice(eStart, eEnd)}\n({ finishRemoteTx, remoteEquipTick })`,
+    ctx,
+  );
+  ctx.finishRemoteTx = finishRemoteTx;
+
+  assert.equal(remoteEquipTick(), true);
+  now += 2600;
+  assert.equal(remoteEquipTick(), true);
+  assert.equal(activeBag, '513');
+  assert.equal(state.remoteEquipTx.unequipTargetBag, '513');
+  now += 1300;
+  assert.equal(remoteEquipTick(), true);
+  assert.equal(dragged[0].hash, 'h-old');
+  assert.equal(remoteEquipTick(), true);
+  assert.equal(state.remoteEquipTx.unequipSlotDone, true);
+  assert.equal(remoteEquipTick(), true);
+  assert.equal(activeBag, '512');
+  now += 1100;
+  assert.equal(remoteEquipTick(), true);
+  assert.equal(dragged[1].hash, 'h-new');
+  assert.equal(dragged[1].toDropZone, true);
+  assert.equal(remoteEquipTick(), false);
+  assert.equal(state.remoteEquipTx.cmdId, 'eq-2');
+  assert.equal(state.remoteEquipTx.needsOverviewReload, true);
+  assert.equal(remoteEquipTick(), true);
+  assert.match(dests[0], /mod=overview&doll=6/);
+  assert.equal(state.remoteEquipTx.needsOverviewReload, undefined);
+});
+
+test('remoteEquipTick espera a que #inv cambie de baúl antes de buscar objeto tras desequipar', () => {
+  const market = fragments[3];
+  const eStart = market.indexOf('  function remoteEquipTick()');
+  const eEnd = market.indexOf('  function remoteMercRoleTick()', eStart);
+  assert.ok(eStart >= 0 && eEnd > eStart);
+
+  let now = 2000000;
+  let staleDom = true;
+  const finishCalls = [];
+  const state = {
+    remoteEquipTx: { cmdId: 'eq-wait', doll: '1', bag: 2, slot: '6', basis: '6-1', hash: 'h-want', unequipSlotDone: true, at: now },
+  };
+  const makeEl = attrs => ({
+    getAttribute: k => attrs[k] ?? null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 32, height: 32 }),
+    closest: () => null,
+    querySelector: () => null,
+  });
+  const staleItem = makeEl({ 'data-hash': 'h-old', 'data-container-number': '512', 'data-basis': '6-7' });
+  const wantItem = makeEl({ 'data-hash': 'h-want', 'data-container-number': '513', 'data-basis': '6-1', 'data-content-type': '48', 'data-level': '15' });
+  const dropZone = { getAttribute: k => (k === 'data-content-type-accept' ? '48' : null), querySelector: () => null };
+  const bagTabs = ['512', '513'].map(bn => ({
+    getAttribute: k => (k === 'data-bag-number' ? bn : null),
+    classList: { contains: c => c === 'current' && bn === '513' },
+    click: () => {},
+  }));
+  const inv = {
+    offsetWidth: 256, offsetHeight: 160,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 256, height: 160 }),
+    querySelectorAll: () => (staleDom ? [staleItem] : [wantItem]),
+  };
+  let dragged = false;
+  const ctx = {
+    state, mod: 'overview', params: new URLSearchParams('doll=1&sh=abc'),
+    Date: { now: () => now }, Number, String, Array, Boolean, JSON, Math, RegExp, URL, encodeURIComponent,
+    document: {
+      querySelector: s => (s === '#doll' ? { value: '1' } : s === '#inv' ? inv : s.includes('.ui-droppable') ? dropZone : null),
+      querySelectorAll: s => (s === '#inventory_nav a[data-bag-number]' ? bagTabs : []),
+    },
+    location: { assign: () => {}, href: 'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=overview&doll=1&sh=abc' },
+    save: () => {}, log: () => {}, visible: () => true, repairFreeRect: () => null,
+    dragFood: () => { dragged = true; return true; },
+    finishRemoteTx: (...a) => { finishCalls.push(a); return false; },
+  };
+  state.remoteEquipTx.bagSwitchAt = now - 1100;
+  const fn = vm.runInNewContext(`${market.slice(eStart, eEnd)}\nremoteEquipTick`, ctx);
+  assert.equal(fn(), true);
+  assert.equal(finishCalls.length, 0);
+  staleDom = false;
+  assert.equal(fn(), true);
+  assert.equal(dragged, true);
+});
+
+test('remoteEquipTick tras unequip_confirmed en el mismo baúl busca y equipa la pieza en el siguiente tick', () => {
+  const market = fragments[3];
+  const eStart = market.indexOf('  function remoteEquipTick()');
+  const eEnd = market.indexOf('  function remoteMercRoleTick()', eStart);
+  assert.ok(eStart >= 0 && eEnd > eStart);
+
+  const now = 3000000;
+  let oldEquipped = true;
+  let newInBag = true;
+  const dragged = [];
+  const finishCalls = [];
+  const state = {
+    remoteEquipTx: { cmdId: 'eq-same-bag', doll: '4', bag: 3, slot: '7', basis: '6-3', hash: 'h-new', at: now },
+  };
+  const makeEl = (attrs, slotParent = null) => ({
+    getAttribute: k => attrs[k] ?? null,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 32, height: 32 }),
+    closest: s => (slotParent && s.includes(slotParent) ? {} : null),
+    querySelector: () => null,
+  });
+  const oldEl = makeEl({ 'data-hash': 'h-old', 'data-basis': '6-1', 'data-container-number': '7' }, '7');
+  const newEl = makeEl({ 'data-hash': 'h-new', 'data-basis': '6-3', 'data-container-number': '514', 'data-content-type': '48', 'data-level': '11' });
+  const dropZone = {
+    getAttribute: k => (k === 'data-content-type-accept' ? '48' : null),
+    querySelector: s => (oldEquipped && s.includes('.ui-draggable') ? oldEl : null),
+  };
+  const bagTabs = ['512', '514'].map(bn => ({
+    getAttribute: k => (k === 'data-bag-number' ? bn : null),
+    classList: { contains: c => c === 'current' && bn === '514' },
+    click: () => {},
+  }));
+  const inv = {
+    offsetWidth: 256, offsetHeight: 160,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 256, height: 160 }),
+    querySelectorAll: () => {
+      const list = [];
+      if (newInBag) list.push(newEl);
+      if (!oldEquipped) list.push(oldEl);
+      return list;
+    },
+  };
+  const ctx = {
+    state, mod: 'overview', params: new URLSearchParams('doll=4&sh=abc'),
+    Date: { now: () => now }, Number, String, Array, Boolean, JSON, Math, RegExp, URL, encodeURIComponent,
+    document: {
+      querySelector: s => (s === '#doll' ? { value: '4' } : s === '#inv' ? inv : s.includes('data-container-number="7"') && s.includes('.ui-droppable') ? dropZone : null),
+      querySelectorAll: s => {
+        if (s === '#inventory_nav a[data-bag-number]') return bagTabs;
+        if (s.includes('#char .ui-draggable')) return oldEquipped ? [oldEl] : [];
+        return [];
+      },
+    },
+    location: { assign: () => {}, href: 'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=overview&doll=4&sh=abc' },
+    save: () => {}, log: () => {}, visible: () => true,
+    repairFreeRect: () => ({ left: 64, top: 0, width: 32, height: 32 }),
+    dragFood: (el, target) => {
+      dragged.push({ hash: el.getAttribute('data-hash'), toDropZone: target === dropZone });
+      if (el === oldEl) oldEquipped = false;
+      if (el === newEl) newInBag = false;
+      return true;
+    },
+    finishRemoteTx: (...a) => { finishCalls.push(a); return false; },
+  };
+  const fn = vm.runInNewContext(`${market.slice(eStart, eEnd)}\nremoteEquipTick`, ctx);
+  assert.equal(fn(), true);
+  assert.equal(dragged[0].hash, 'h-old');
+  assert.equal(fn(), true);
+  assert.equal(state.remoteEquipTx.unequipSlotDone, true);
+  assert.equal(finishCalls.length, 0);
+  assert.equal(fn(), true);
+  assert.equal(dragged[1].hash, 'h-new');
+  assert.equal(dragged[1].toDropZone, true);
+  assert.equal(finishCalls.length, 0);
 });

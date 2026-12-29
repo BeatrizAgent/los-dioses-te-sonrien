@@ -36,7 +36,7 @@ test('normalizeBuildConfig admite módulo auction con reserva 50.000 y límite 1
   });
   const script = buildUserscript(cfg, fragments);
   assert.doesNotThrow(() => new vm.Script(script));
-  assert.match(script, /@version\s+0\.12\.306/);
+  assert.match(script, /@version\s+0\.12\.318/);
 });
 
 test('50-combat-and-arena.js inyecta subastas debajo de críticos y permite mod=auction y mod=inventory', () => {
@@ -225,6 +225,9 @@ test('smeltPurple permite fundir equipo lila (q=2) cuando está habilitado y sig
   const ctxOn = { visible: () => true, validItemHash: () => true, Number, JSON, BUILD_CONFIG: { smeltPurple: true } };
   vm.createContext(ctxOn);
   vm.runInContext(smeltFn, ctxOn);
+  const ctxAll = { visible: () => true, validItemHash: () => true, Number, JSON, BUILD_CONFIG: { smeltPurple: true, smeltOrange: true, smeltRed: true } };
+  vm.createContext(ctxAll);
+  vm.runInContext(smeltFn, ctxAll);
   const makeEl = (name, q = '2', cls = 'item-i-purple', basis = '5-7') => ({
     classList: { contains: c => c === cls },
     getAttribute: k => ({ 'data-basis': basis, 'data-quality': q, 'data-tooltip': JSON.stringify([[[name]]]), 'data-hash': 'h-9', 'data-measurement-x': '1', 'data-measurement-y': '1' }[k] ?? null),
@@ -234,4 +237,75 @@ test('smeltPurple permite fundir equipo lila (q=2) cuando está habilitado y sig
   assert.equal(ctxOn.smeltItem(makeEl('Guantes Sentarions del Peligro'))?.quality, 'purple');
   assert.equal(ctxOn.smeltItem(makeEl('Brazaletes Lucius de las Artes Marciales')), null);
   assert.equal(ctxOn.smeltItem(makeEl('Casco Sentarions Naranja', '3', 'item-i-orange')), null);
+  assert.equal(ctxAll.smeltItem(makeEl('Casco Sentarions Naranja', '3', 'item-i-orange'))?.quality, 'orange');
+  assert.equal(ctxAll.smeltItem(makeEl('Espada Ichorus Roja', '4', 'item-i-red', '1-3'))?.quality, 'red');
+  assert.equal(ctxAll.smeltItem(makeEl('Coraza Sebastianus Roja', '4', 'item-i-red', '3-7')), null);
+  assert.equal(ctxAll.smeltItem(makeEl('Casco Lucius Naranja', '3', 'item-i-orange', '4-2')), null);
+});
+
+test('remoteControl permite activar subastas sin pujar comida ni Antonius/Lucius', () => {
+  const input = {
+    ...DEFAULT_CONFIG,
+    remoteControl: true,
+    modules: { ...DEFAULT_CONFIG.modules, auction: true },
+    auction: { antoniusLucius: false, gaiusMarcellus: false, usableFood: false, goldReserve: 50000 },
+  };
+  assert.throws(() => normalizeBuildConfig({ ...input, remoteControl: false }, catalog), /Selecciona al menos una/);
+  const cfg = normalizeBuildConfig(input, catalog);
+  assert.equal(cfg.modules.auction, true);
+  assert.equal(cfg.auction.usableFood, false);
+  assert.equal(cfg.auction.antoniusLucius, false);
+  const qs = configToSearch(input);
+  assert.equal(qs.get('auction'), '');
+  const roundtrip = normalizeBuildConfig(searchToConfig(qs), catalog);
+  assert.equal(roundtrip.auction.usableFood, false);
+  assert.equal(roundtrip.auction.antoniusLucius, false);
+});
+
+test('selectHealingBag reinicia healBagSwitchAt obsoleto al cambiar de módulo sin bloquear comida', () => {
+  const healing = fragments[2];
+  const helpers = healing.slice(healing.indexOf('  function rememberUnknownPackageFood('), healing.indexOf('  function packageFoodTick('));
+  const skip = healing.slice(healing.indexOf('  function skipHealing('), healing.indexOf('  function dragFood('));
+  let clicks = 0, now = 10000;
+  const state = { running: true, healBagSwitchAt: now, healBagSwitchMod: 'overview', pendingPackageFood: { hash: 'food-1' } };
+  const bag = { click: () => clicks++ };
+  const ctx = { state, mod: 'packages', Date: { now: () => now }, visible: () => true, validItemHash: x => !!x, save() {}, log() {} };
+  now += 20000;
+  vm.createContext(ctx);
+  vm.runInContext(helpers + skip, ctx);
+  ctx.selectHealingBag(bag);
+  assert.equal(clicks, 1);
+  assert.equal(state.healBagSwitchAt, now);
+  assert.equal(state.healBagSwitchMod, 'packages');
+  assert.deepEqual(Array.from(state.unknownPackageFood || []), []);
+});
+
+test('bot24hBlockedScrolls caduca a los 30 min y smeltDone registra éxitos al iniciar fundición', () => {
+  const guildMarket = fragments[3];
+  const fnDetails = guildMarket.slice(guildMarket.indexOf('  function bot24hScrollDetails('), guildMarket.indexOf('  const SCROLL_SELL_TARGETS'));
+  const state = {
+    bot24hBlockedScrolls: ['h-old', 'h-fresh'],
+    bot24hBlockedScrollsAt: { 'h-old': 1000, 'h-fresh': 1700000 },
+  };
+  const el = hash => ({
+    getAttribute: k => ({ 'data-basis': '20-4', 'data-hash': hash, 'data-measurement-x': '1', 'data-measurement-y': '1', 'data-price-gold': '25000', 'data-tooltip': JSON.stringify([[['Pergaminos Test']]]) }[k] ?? null),
+  });
+  const ctx = { state, Date: { now: () => 2000000 }, visible: () => true, validItemHash: () => true };
+  vm.createContext(ctx);
+  vm.runInContext(fnDetails, ctx);
+  assert.equal(ctx.bot24hScrollDetails(el('h-fresh')), null);
+  assert.equal(ctx.bot24hScrollDetails(el('h-old'))?.hash, 'h-old');
+  assert.deepEqual(Array.from(state.bot24hBlockedScrolls), ['h-fresh']);
+  assert.match(guildMarket, /smeltDone\('Fundición iniciada: '\+tx\.name\+'\.',3000,'success'\)/);
+  assert.match(guildMarket, /smeltDone\('Fundición aplazada: reserva de oro insuficiente\.', 120000\)/);
+});
+
+test('60-panel.js evita ranuras de baúl (512..515) en snapshot y remoteEquipTick valida targetSlot y espacio al recoger paquete', () => {
+  const panel = fragments[7];
+  const guildMarket = fragments[3];
+  assert.match(panel, /el\.parentElement\?\.closest\('\[data-container-number\]'\)/);
+  assert.match(panel, /\/\^\(\[2-9\]\|1\[0-5\]\)\$\/\.test\(rawSlot\)/);
+  assert.match(guildMarket, /isValidDollSlot = s =>/);
+  assert.match(guildMarket, /claimTriedBags/);
+  assert.match(guildMarket, /Baúles I–IV sin espacio suficiente para recoger el paquete\./);
 });

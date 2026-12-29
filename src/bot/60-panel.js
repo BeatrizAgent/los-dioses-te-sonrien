@@ -55,7 +55,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(remotePrefKey) || 'null');
       if (saved && typeof saved.enabled === 'boolean') remoteCfg.enabled = saved.enabled;
-      if (typeof saved?.botId === 'string' && /^bot-(?:[2-9]|1[0-6])$/.test(saved.botId)) remoteCfg.botId = saved.botId;
+      if (typeof saved?.botId === 'string' && /^bot-(?:[2-9]|1[0-7])$/.test(saved.botId)) remoteCfg.botId = saved.botId;
     } catch {}
     const saveRemoteCfg = () => { try { localStorage.setItem(remotePrefKey, JSON.stringify(remoteCfg)); } catch {} };
     window.__GLADIBOT_AUCTION_RESERVE__ = async ({ auctionId, mode }) => {
@@ -83,7 +83,7 @@
     const rcSelect = document.createElement('select');
     rcSelect.setAttribute('aria-label', 'Perfil remoto');
     rcSelect.style.cssText = 'padding:4px 6px;border-radius:6px;background:#151b23;color:#ece6d9;border:1px solid #806c4d;font:inherit;font-size:12px;';
-    for (const id of Array.from({ length: 15 }, (_, i) => 'bot-' + (i + 2))) {
+    for (const id of Array.from({ length: 16 }, (_, i) => 'bot-' + (i + 2))) {
       const opt = document.createElement('option'); opt.value = id; opt.textContent = id.toUpperCase();
       if (id === remoteCfg.botId) opt.selected = true;
       rcSelect.append(opt);
@@ -242,6 +242,26 @@
           if (smeltCats.includes(catFilter)) {
             state.packageSmeltByCat = state.packageSmeltByCat && typeof state.packageSmeltByCat === 'object' ? state.packageSmeltByCat : {};
             state.packageSmeltByCat[catFilter] = { count: smeltEls.length, hasMore, at: Date.now() };
+            if (!qryFilter && Number(params.get('page') || 1) === 1) {
+              const eqEls = smeltEls.filter(el => el.hasAttribute('data-tooltip'));
+              const prevPkg = state.packageEquipment && typeof state.packageEquipment === 'object' ? state.packageEquipment : {};
+              const cats = prevPkg.categories && typeof prevPkg.categories === 'object' ? { ...prevPkg.categories } : {};
+              cats[catFilter] = {
+                at: Date.now(),
+                items: eqEls.slice(0, 20).map(el => {
+                  const tip = readTooltipDetails(el);
+                  return {
+                    name: tip.name,
+                    basis: el.getAttribute('data-basis') || '',
+                    hash: el.getAttribute('data-hash') || '',
+                    level: Number(el.getAttribute('data-level')) || 0,
+                    quality: readItemQuality(el, tip.rows),
+                    stats: tip.stats.slice(0, 14),
+                  };
+                }),
+              };
+              state.packageEquipment = { categories: cats, at: Date.now() };
+            }
           } else {
             state.packageSmeltAll = { count: smeltEls.length, hasMore, at: Date.now() };
           }
@@ -332,7 +352,7 @@
             const expectedNames = [[baseName, recipe.prefix, recipe.suffix], [recipe.prefix, baseName, recipe.suffix]].map(parts=>normal(parts.filter(Boolean).join(' ')));
             const matching = baseName && expectedNames.includes(previewName);
             if (matching) {
-              state.forgePreview = { ...recipe, baseValue:String(base.value||'').slice(0,60), prefixValue:String(prefix.value||'').slice(0,60), suffixValue:String(suffix.value||'').slice(0,60), basis:String(base.selectedOptions?.[0]?.getAttribute?.('data-basis')||'').slice(0,30), chance: info('#forge_chance_of_success'), duration: info('#forge_duration'), canStart: visible(start) && !start.classList?.contains('disabled') && !start.hasAttribute?.('disabled'), at: Date.now() };
+              state.forgePreview = { ...recipe, baseValue:String(base.value||'').slice(0,60), prefixValue:String(prefix.value||'').slice(0,60), suffixValue:String(suffix.value||'').slice(0,60), basis:String(base.selectedOptions?.[0]?.getAttribute?.('data-basis')||'').slice(0,30), chance: info('#forge_chance_of_success'), duration: info('#forge_duration'), canStart: visible(start) && !start.classList?.contains('disabled') && !start.hasAttribute?.('disabled'), resourceOptions: [...(document.querySelector('#resource-quality')?.options || [])].map(o => ({ value: String(o.value || ''), text: String(o.textContent || '').replace(/\s+/g, ' ').trim() })).filter(o => o.value !== ''), at: Date.now() };
               changed = true;
             }
           }
@@ -469,12 +489,19 @@
         // A POST filter can change the results without changing the URL.
         // Treat the rendered controls as part of the view identity.
         const typeControl = document.querySelector('#content form select[name="itemType"]');
+        const qualControl = document.querySelector('#content form select[name="itemQuality"]');
+        const lvlControl = document.querySelector('#content form input[name="itemLevel"]');
         const queryControl = document.querySelector('#content form input[name="qry"]');
+        const typeVal = String(typeControl?.value || params.get('itemType') || '0');
+        const qualVal = String(qualControl?.value || params.get('itemQuality') || '-1');
+        const lvlVal = String(lvlControl?.value || params.get('itemLevel') || '').trim();
+        const qryVal = String(queryControl?.value || params.get('qry') || '').trim();
+        const unfilteredCatalogView = (!typeVal || typeVal === '0') && (!qualVal || qualVal === '-1') && (!lvlVal || lvlVal === '0') && !qryVal;
         const contractView = params.get('itemType') === '15' && params.get('ttype') !== '3' && !(params.get('qry') || '') && typeControl?.value === '15' && !!queryControl && !queryControl.value.trim();
         const ttypeKey = contractView ? 'contracts' : (params.get('ttype') === '3' ? 'mercs' : 'gladiator');
         const forms = [...document.querySelectorAll('form[action*="mod=auction"]')];
-        if (forms.length || contractView) {
-          const parsedItems = forms.slice(0, 80).map(f => {
+        if ((forms.length && unfilteredCatalogView) || contractView) {
+          const parsedItems = forms.slice(0, 350).map(f => {
             const auctionId = f.querySelector('input[name="auctionid"]')?.value || '';
             const el = f.querySelector('.ui-draggable[data-tooltip], [data-tooltip]');
             const bidInput = f.querySelector('input[name="bid_amount"]');
@@ -533,8 +560,9 @@
         const tip = readTooltipDetails(el);
         const vis = readElementVisual(el);
         const quality = readItemQuality(el, tip.rows);
-        const parent = el.closest('[data-container-number]');
-        const slot = parent?.getAttribute('data-container-number') || el.getAttribute('data-container-number') || '';
+        const parent = el.parentElement?.closest('[data-container-number]') || el.closest('[data-container-number]');
+        const rawSlot = parent?.getAttribute('data-container-number') || el.getAttribute('data-container-number') || '';
+        const slot = /^([2-9]|1[0-5])$/.test(rawSlot) ? rawSlot : '';
         let rect = null;
         try {
           if (charRect && charRect.width > 0 && charRect.height > 0) {
@@ -640,7 +668,7 @@
         items: allBagEls.slice(0, 40).map(el => {
           const tip = readTooltipDetails(el), vis = readElementVisual(el);
           return {
-            name: tip.name, hash: el.getAttribute('data-hash') || '', basis: el.getAttribute('data-basis') || '', quality: readItemQuality(el, tip.rows),
+            name: tip.name, hash: el.getAttribute('data-hash') || '', basis: el.getAttribute('data-basis') || '', quality: readItemQuality(el, tip.rows), amount: Number(el.getAttribute('data-amount')) || 1,
             level: Number(el.getAttribute('data-level')) || null, img: vis.img, bgPos: vis.bgPos, bgSize: vis.bgSize, stats: tip.stats,
             rect: {
               x: Number(el.getAttribute('data-position-x')) || 0,
@@ -726,6 +754,8 @@
       const contractFilter = document.querySelector('#content form select[name="itemType"]');
       const contractQuery = document.querySelector('#content form input[name="qry"]');
       const onAuctionContracts = mod === 'auction' && params.get('ttype') !== '3' && params.get('itemType') === '15' && !(params.get('qry') || '') && contractFilter?.value === '15' && !!contractQuery && !contractQuery.value.trim() && state.auctionCatalog?.contractsComplete === true;
+      const pkgCatMatch = /^packages_f([1-689])$/.exec(head || '');
+      const onPkgCat = Boolean(pkgCatMatch) && mod === 'packages' && params.get('f') === pkgCatMatch[1] && !params.get('qry') && Number(params.get('page') || 1) === 1;
       const onAuctionMessages = mod === 'messages' && params.get('folder') === '0';
       const currentDoll = document.querySelector('#doll')?.value || document.querySelector('#plDoll')?.value || params.get('doll') || '1';
       const finishScanIfDone = async (withSnapshot) => {
@@ -744,7 +774,12 @@
         }
         return true;
       };
-      if (head === 'overview_discover' && mod === 'overview') {
+      if (head === 'packages_gear') {
+        queue.shift();
+        queue.unshift('packages_f1', 'packages_f2', 'packages_f3', 'packages_f4', 'packages_f5', 'packages_f6', 'packages_f8', 'packages_f9');
+        state.remoteScanQueue = queue;
+        save();
+      } else if (head === 'overview_discover' && mod === 'overview') {
         const snap = collectOverviewSnapshot();
         queue.shift();
         const extraDolls = (snap?.detectedDolls || []).filter(d => /^[2-6]$/.test(d) && d !== currentDoll).map(d => 'doll:' + d);
@@ -800,7 +835,7 @@
         });
         if(entries.some(e=>!/^\d+$/.test(e.id)) || new Set(entries.map(e=>e.id)).size!==entries.length) {const a=state.remoteScanAck;delete state.remoteScanQueue;delete state.remoteScanAck;delete state.remoteScanProgress;save();if(a?.id)void ackRemoteCommand(a.id,false,'Identificadores de mensajes ambiguos.');return false;}
         if(state.remoteScanAck)state.remoteScanAck.auctionMessages={entries,observedAt:Date.now()};queue.shift();state.remoteScanQueue=queue;save();if(!queue.length){void finishScanIfDone(false);return false;}
-      } else if ((head === 'packages' && onPackages) || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery) || (head === 'storage' && onStorage) || (head === 'guildStorage' && onGuildStorage) || (head === 'auction' && onAuction) || (head === 'auction_mercs' && onAuctionMercs) || (head === 'auction_contracts' && onAuctionContracts)) {
+      } else if ((head === 'packages' && onPackages) || onPkgCat || (head === 'forge' && onForge) || (head === 'smeltery' && onSmeltery) || (head === 'storage' && onStorage) || (head === 'guildStorage' && onGuildStorage) || (head === 'auction' && onAuction) || (head === 'auction_mercs' && onAuctionMercs) || (head === 'auction_contracts' && onAuctionContracts)) {
         queue.shift();
         state.remoteScanQueue = queue;
         save();
@@ -816,12 +851,13 @@
       state.lastNavigationAt = Date.now();
       save();
       if (next === 'packages') location.assign('/game/index.php?mod=packages&sh=' + encodeURIComponent(sh));
+      else if (/^packages_f([1-689])$/.test(next || '')) location.assign('/game/index.php?mod=packages&f=' + next.slice(10) + '&fq=-1&qry=&sh=' + encodeURIComponent(sh));
       else if (next === 'forge') location.assign('/game/index.php?mod=forge&submod=forge&sh=' + encodeURIComponent(sh));
       else if (next === 'smeltery') location.assign('/game/index.php?mod=forge&submod=smeltery&sh=' + encodeURIComponent(sh));
       else if (next === 'storage') location.assign('/game/index.php?mod=forge&submod=storage&sh=' + encodeURIComponent(sh));
       else if (next === 'guildStorage') location.assign('/game/index.php?mod=guildStorage&sh=' + encodeURIComponent(sh));
-      else if (next === 'auction') location.assign('/game/index.php?mod=auction&itemType=0&itemQuality=-1&sh=' + encodeURIComponent(sh));
-      else if (next === 'auction_mercs') location.assign('/game/index.php?mod=auction&ttype=3&itemType=0&itemQuality=-1&sh=' + encodeURIComponent(sh));
+      else if (next === 'auction') location.assign('/game/index.php?mod=auction&itemType=0&itemQuality=-1&qry=&itemLevel=&sh=' + encodeURIComponent(sh));
+      else if (next === 'auction_mercs') location.assign('/game/index.php?mod=auction&ttype=3&itemType=0&itemQuality=-1&qry=&itemLevel=&sh=' + encodeURIComponent(sh));
       else if (next === 'auction_contracts') location.assign('/game/index.php?mod=auction&itemType=15&itemQuality=-1&sh=' + encodeURIComponent(sh));
       else if (next === 'auction_messages') location.assign('/game/index.php?mod=messages&submod=messageShow&folder=0&sh=' + encodeURIComponent(sh));
       else if (next === 'overview_discover' || next === 'bags') location.assign('/game/index.php?mod=overview&sh=' + encodeURIComponent(sh));
@@ -930,6 +966,7 @@
       const sentLogCount = recentLogs.length;
       const forgeCatOut = state.forgeCatalog && Date.now() - state.forgeCatalog.at < 30 * 60 * 1000 && state.forgeCatalog.at !== state._sentForgeCatalogAt ? state.forgeCatalog : null;
       const auctionCatOut = state.auctionCatalog && Date.now() - state.auctionCatalog.at < 30 * 60 * 1000 && state.auctionCatalog.at !== state._sentAuctionCatalogAt ? state.auctionCatalog : null;
+      const pkgEqOut = state.packageEquipment && Date.now() - state.packageEquipment.at < 30 * 60 * 1000 && state.packageEquipment.at !== state._sentPackageEquipmentAt ? state.packageEquipment : null;
       try {
         const res = await fetch(`${remoteApiBase}/api/bot/heartbeat`, {
           method: 'POST',
@@ -1002,6 +1039,7 @@
             },
             guildStorageItems: state.guildStorageItems && Date.now() - state.guildStorageItems.at < 30 * 60 * 1000 ? state.guildStorageItems : null,
             auctionCatalog: auctionCatOut,
+            packageEquipment: pkgEqOut,
             experimentalForges: typeof forgeRecoveryJobs==='function' ? {at:Date.now(),jobs:Object.values(forgeRecoveryJobs()).filter(tx=>tx && Number.isInteger(tx.slot) && tx.slot>=0 && tx.slot<6).map(tx=>({slot:tx.slot,stage:tx.blocked?'blocked':tx.finished?'finished':String(tx.stage||''),outcome:tx.outcome||null,name:String(tx.recipe?.name||'').slice(0,100),requestedAt:tx.requestedAt||null}))} : null,
             experimentalForge: state.forgeRecoveryTx ? {
               stage: state.forgeRecoveryTx.blocked ? 'blocked' : state.forgeRecoveryTx.finished ? 'finished' : state.forgeRecoveryTx.stage === 'awaitDirectCollect' ? 'awaitCollect' : state.forgeRecoveryTx.stage === 'failedPackage' ? 'package' : state.forgeRecoveryTx.stage === 'awaitFailedPackage' ? 'awaitPackage' : state.forgeRecoveryTx.stage,
@@ -1042,6 +1080,7 @@
           }
           if (forgeCatOut) { state._sentForgeCatalogAt = forgeCatOut.at; didUpdateSent = true; }
           if (auctionCatOut) { state._sentAuctionCatalogAt = auctionCatOut.at; didUpdateSent = true; }
+          if (pkgEqOut) { state._sentPackageEquipmentAt = pkgEqOut.at; didUpdateSent = true; }
           if (didUpdateSent) save();
           const hbData = await res.json().catch(() => null);
           if (Array.isArray(hbData?.flowEventAcks) && Array.isArray(state.flowJournal?.outbox)) {
@@ -1050,6 +1089,13 @@
           }
           if (hbData?.blacklist && Array.isArray(hbData.blacklist.targets)) {
             state.sharedBlacklist = hbData.blacklist;
+            save();
+          }
+          if (Array.isArray(hbData?.protectedEquipItems)) {
+            state.protectedEquipItems = hbData.protectedEquipItems
+              .filter(x => x && (typeof x.name === 'string' || typeof x.basis === 'string' || typeof x.hash === 'string'))
+              .slice(0, 60)
+              .map(x => ({ basis: String(x.basis || '').trim(), name: String(x.name || '').trim(), hash: String(x.hash || '').trim(), at: Number(x.at) || Date.now() }));
             save();
           }
           remoteConnected = true;
@@ -1144,8 +1190,15 @@
               delete state.bot24hFreeScrollBag;
               delete state.scrollGcaWaitAt;
               delete state.fullSellShops;
+              delete state.bot24hBlockedScrolls;
+              delete state.bot24hBlockedScrollsAt;
+              delete state.unknownPackageFood;
+              delete state.unknownHealFood;
               if (state.bot24hScrollTx && state.bot24hScrollTx.stage !== 'npcSold' && Date.now() - Number(state.bot24hScrollTx.at || 0) > 120000) delete state.bot24hScrollTx;
-              if (state.smeltTx?.blocked && state.smeltTx.stage !== 'rent' && ['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.', 'Traslado a baúl II sin confirmar; no repetiré.', 'Operación sin confirmar; revisión necesaria.'].includes(state.smeltTx.problem)) { delete state.smeltTx; state.smeltNextAt = 0; }
+              if (state.smeltTx?.blocked && (['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.', 'Traslado a baúl II sin confirmar; no repetiré.', 'Operación sin confirmar; revisión necesaria.', 'Recogida de recursos sin confirmar.'].includes(state.smeltTx.problem) || (state.smeltTx.stage === 'rent' && state.smeltTx.problem === 'Inicio de fundición sin confirmar; no repetiré el pago.' && (BUILD_CONFIG.bot24h === true || (Number.isSafeInteger(state.smeltTx.cost) && state.smeltTx.cost > 0 && state.smeltTx.cost <= 10000))))) { delete state.smeltTx; state.smeltNextAt = 0; }
+              if (state.guildTransferTx?.blocked) { delete state.guildTransferTx; delete state.gsTriedBags; state.guildStorageNextAt = 0; }
+              if (state.storeMaterialsTx && (state.storeMaterialsTx.blocked || state.storeMaterialsTx.stage !== 'awaitStore' || Date.now() - Number(state.storeMaterialsTx.at || 0) > 60000)) { delete state.storeMaterialsTx; }
+              delete state.mainStoreInvPending;
               if (state.repairTx?.blocked && ['Vista previa de pieza no confirmada.', 'Ranura original ocupada.', 'Tiempo agotado con pieza pendiente.'].includes(state.repairTx.problem)) {
                 const p = state.repairTx.problem, st = state.repairTx.stage;
                 state.repairTx.blocked = false;
@@ -1202,7 +1255,7 @@
             } else if (state.remotePackageTx || state.remoteScanQueue?.length || state.remoteEquipTx || state.remoteAuctionBidTx || state.remoteMercRoleTx || state.forgeRecoveryTx && !state.forgeRecoveryTx.blocked && !state.forgeRecoveryTx.finished) {
               await ackRemoteCommand(cmd.id, false, 'Otra operación remota está en curso.');
             } else {
-              const allowedScan = new Set(['packages', 'forge', 'smeltery', 'storage', 'guildStorage', 'auction', 'auction_mercs', 'auction_contracts', 'auction_messages', 'bags', 'overview_discover']);
+              const allowedScan = new Set(['packages', 'packages_gear', 'packages_f1', 'packages_f2', 'packages_f3', 'packages_f4', 'packages_f5', 'packages_f6', 'packages_f8', 'packages_f9', 'forge', 'smeltery', 'storage', 'guildStorage', 'auction', 'auction_mercs', 'auction_contracts', 'auction_messages', 'bags', 'overview_discover']);
               const reqPages = Array.isArray(cmd.params?.pages) ? cmd.params.pages.map(p => p === 'overview' ? 'overview_discover' : String(p || '')).filter(p => allowedScan.has(p)) : [];
               const pages = reqPages.length ? reqPages : ['packages', 'forge', 'smeltery', 'storage', 'overview_discover'];
               state.remoteScanQueue = [...pages];
@@ -1362,6 +1415,7 @@
               const merged = mergeConfigPatch(BUILD_CONFIG, patch, EXT_CATALOG);
               applyHotConfig(BUILD_CONFIG, state, merged, EXT_CATALOG, localStorage, extConfigStorageKey(host, accountName), log);
               if (enableForge) state.running = true;
+              if (p.storeSalvage === false) delete state.forgeStorePackagesPending;
               state.forgeNextAt = 0;
               state.trainingNextAt = 0;
               state.trainingRetryAt = 0;
@@ -1371,6 +1425,10 @@
               delete state.bot24hFreeScrollBag;
               delete state.scrollGcaWaitAt;
               delete state.fullSellShops;
+              delete state.bot24hBlockedScrolls;
+              delete state.bot24hBlockedScrollsAt;
+              delete state.unknownPackageFood;
+              delete state.unknownHealFood;
               if (state.bot24hScrollTx && state.bot24hScrollTx.stage !== 'npcSold' && Date.now() - Number(state.bot24hScrollTx.at || 0) > 120000) delete state.bot24hScrollTx;
               state.message = enableForge ? 'Herrería activada por orden remota.' : 'Herrería desactivada por orden remota.';
               save(); renderStatus();
@@ -1412,6 +1470,21 @@
               save(); renderStatus();
               combatTick();
             }
+          } else if (cmd.action === 'store_materials') {
+            if (state.storeMaterialsTx && !state.storeMaterialsTx.blocked) {
+              await ackRemoteCommand(cmd.id, false, 'Horreum: ya hay un almacenamiento en curso.');
+              continue;
+            }
+            const p = cmd.params && typeof cmd.params === 'object' ? cmd.params : {};
+            state.storeMaterialsTx = {
+              cmdId: cmd.id,
+              fromInventory: p.fromInventory !== false,
+              fromPackages: p.fromPackages === true,
+              stage: 'navigate',
+              at: Date.now(),
+            };
+            state.message = 'Horreum: orden remota recibida.';
+            save();
           } else if (cmd.action === 'smelt') {
             if (captcha()) {
               await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');

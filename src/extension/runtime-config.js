@@ -13,11 +13,30 @@ function readLiveCharacterLevel(doc, fallbackLevel) {
   return Number.isInteger(fb) && fb >= 1 && fb <= 104 ? fb : 20;
 }
 
+function attachPreservedInput(target, inputCfg) {
+  if (!target || typeof target !== 'object' || !inputCfg || typeof inputCfg !== 'object') return target;
+  Object.defineProperty(target, '__preservedInput', {
+    value: {
+      expeditionAreaId: inputCfg.expeditionAreaId,
+      expeditionEnemyId: inputCfg.expeditionEnemyId,
+      dungeonId: inputCfg.dungeonId,
+      dungeonLossLimit: inputCfg.dungeonLossLimit,
+      auction: inputCfg.auction ? { ...inputCfg.auction } : undefined,
+    },
+    configurable: true,
+    enumerable: false,
+    writable: true,
+  });
+  return target;
+}
+
 function toInputConfig(cfg, catalog) {
   const base = cfg || {};
+  const preserved = base.__preservedInput && typeof base.__preservedInput === 'object' ? base.__preservedInput : {};
   const fallbackRegion = base.campaignRegion || catalog?.scope?.regions?.[0] || 'África';
   const fallbackExp = catalog?.expeditions?.find(a => a.region === fallbackRegion) || catalog?.expeditions?.[0];
   const fallbackDung = catalog?.dungeons?.find(d => d.region === fallbackRegion) || catalog?.dungeons?.[0];
+  const auctionSrc = base.auction || preserved.auction || {};
   return {
     playerLevel: Number.isInteger(Number(base.playerLevel)) ? Number(base.playerLevel) : 20,
     campaignRegion: fallbackRegion,
@@ -27,13 +46,16 @@ function toInputConfig(cfg, catalog) {
       turma: base.pvp?.turma !== false,
       blacklistOnly: base.pvp?.blacklistOnly === true,
     },
-    expeditionAreaId: base.expedition?.area?.id || base.expeditionAreaId || fallbackExp?.id || 'af-voodoo-temple',
-    expeditionEnemyId: base.expedition?.enemy?.id || base.expeditionEnemyId || fallbackExp?.enemies?.[0]?.id || 'af-voodoo-temple-cobra',
-    dungeonId: base.dungeon?.id || base.dungeonId || fallbackDung?.id || 'dungeon-temple-perdition',
-    dungeonLossLimit: Number.isInteger(Number(base.dungeon?.lossLimit)) ? Number(base.dungeon.lossLimit) : (Number.isInteger(Number(base.dungeonLossLimit)) ? Number(base.dungeonLossLimit) : 3),
+    expeditionAreaId: base.expedition?.area?.id || base.expeditionAreaId || preserved.expeditionAreaId || fallbackExp?.id || 'af-voodoo-temple',
+    expeditionEnemyId: base.expedition?.enemy?.id || base.expeditionEnemyId || preserved.expeditionEnemyId || fallbackExp?.enemies?.[0]?.id || 'af-voodoo-temple-cobra',
+    dungeonId: base.dungeon?.id || base.dungeonId || preserved.dungeonId || fallbackDung?.id || 'dungeon-temple-perdition',
+    dungeonLossLimit: Number.isInteger(Number(base.dungeon?.lossLimit)) ? Number(base.dungeon.lossLimit) : (Number.isInteger(Number(base.dungeonLossLimit)) ? Number(base.dungeonLossLimit) : (Number.isInteger(Number(preserved.dungeonLossLimit)) ? Number(preserved.dungeonLossLimit) : 3)),
     smeltingPriority: ['crystal', 'stamina', 'green-blue', 'scrolls'].includes(base.smeltingPriority) ? base.smeltingPriority : 'crystal',
     smeltFirst: base.smeltFirst === true,
     smeltPurple: base.smeltPurple === true,
+    smeltOrange: base.smeltOrange === true,
+    smeltRed: base.smeltRed === true,
+    smeltPrefixes: Array.isArray(base.smeltPrefixes) ? base.smeltPrefixes.slice(0, 40) : [],
     forge: {
       prefix: typeof base.forge?.prefix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.prefix.trim()) ? base.forge.prefix.trim() : '0',
       base: typeof base.forge?.base === 'string' && /^[a-z0-9_-]{1,60}$/i.test(base.forge.base.trim()) ? base.forge.base.trim() : '1-1',
@@ -70,12 +92,12 @@ function toInputConfig(cfg, catalog) {
     marketProfile: base.marketProfile === 'huggin' ? 'huggin' : '',
     foodSaleLimit: base.foodSaleLimit ?? 10,
     auction: {
-      antoniusLucius: base.auction?.antoniusLucius !== false,
-      gaiusMarcellus: base.auction?.gaiusMarcellus === true,
-      usableFood: base.auction?.usableFood !== false,
-      usableLimit: Number.isInteger(Number(base.auction?.usableLimit)) ? Number(base.auction.usableLimit) : 10,
-      packageFoodLimit: Number.isInteger(Number(base.auction?.packageFoodLimit)) ? Number(base.auction.packageFoodLimit) : 20,
-      goldReserve: Number.isSafeInteger(Number(base.auction?.goldReserve)) ? Number(base.auction.goldReserve) : 50000,
+      antoniusLucius: auctionSrc.antoniusLucius !== false,
+      gaiusMarcellus: auctionSrc.gaiusMarcellus === true,
+      usableFood: auctionSrc.usableFood !== false,
+      usableLimit: Number.isInteger(Number(auctionSrc.usableLimit)) ? Number(auctionSrc.usableLimit) : 10,
+      packageFoodLimit: Number.isInteger(Number(auctionSrc.packageFoodLimit)) ? Number(auctionSrc.packageFoodLimit) : 20,
+      goldReserve: Number.isSafeInteger(Number(auctionSrc.goldReserve)) ? Number(auctionSrc.goldReserve) : 50000,
     },
     remoteControl: base.remoteControl === true,
     tabernaSync: false,
@@ -97,9 +119,9 @@ function loadExtConfig(storage, key, fallbackConfig, catalog) {
   const baseInput = toInputConfig(fallbackConfig, catalog);
   try {
     const raw = storage?.getItem?.(key);
-    if (!raw) return normalizeExtConfig(baseInput, catalog);
+    if (!raw) return attachPreservedInput(normalizeExtConfig(baseInput, catalog), baseInput);
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return normalizeExtConfig(baseInput, catalog);
+    if (!parsed || typeof parsed !== 'object') return attachPreservedInput(normalizeExtConfig(baseInput, catalog), baseInput);
     const merged = {
       ...baseInput,
       ...parsed,
@@ -113,9 +135,9 @@ function loadExtConfig(storage, key, fallbackConfig, catalog) {
       tabernaSync: false,
       allianceChat: false,
     };
-    return normalizeExtConfig(merged, catalog);
+    return attachPreservedInput(normalizeExtConfig(merged, catalog), toInputConfig(merged, catalog));
   } catch {
-    return normalizeExtConfig(baseInput, catalog);
+    return attachPreservedInput(normalizeExtConfig(baseInput, catalog), baseInput);
   }
 }
 
@@ -139,7 +161,17 @@ function mergeConfigPatch(currentConfig, patch, catalog) {
 }
 
 function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, logFn) {
+  const prevInput = toInputConfig(targetConfig, catalog);
   const next = normalizeExtConfig(nextInput, catalog);
+  const savedInput = toInputConfig({
+    ...next,
+    expeditionAreaId: next.expedition?.area?.id || nextInput?.expeditionAreaId || prevInput.expeditionAreaId,
+    expeditionEnemyId: next.expedition?.enemy?.id || nextInput?.expeditionEnemyId || prevInput.expeditionEnemyId,
+    dungeonId: next.dungeon?.id || nextInput?.dungeonId || prevInput.dungeonId,
+    dungeonLossLimit: next.dungeon?.lossLimit ?? nextInput?.dungeonLossLimit ?? prevInput.dungeonLossLimit,
+    auction: next.auction || nextInput?.auction || prevInput.auction,
+  }, catalog);
+  attachPreservedInput(next, savedInput);
   const prevDungeonId = targetConfig.dungeon?.id || '';
   const nextDungeonId = next.dungeon?.id || '';
   const prevEnemyId = targetConfig.expedition?.enemy?.id || '';
@@ -174,6 +206,9 @@ function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, l
     } else if (JSON.stringify(targetConfig.guildStorage || null) !== JSON.stringify(next.guildStorage || null)) {
       state.guildStorageNextAt = 0;
     }
+    if (targetConfig.smeltingPriority !== next.smeltingPriority || targetConfig.smeltPurple !== next.smeltPurple || targetConfig.smeltOrange !== next.smeltOrange || targetConfig.smeltRed !== next.smeltRed || JSON.stringify(targetConfig.smeltPrefixes || []) !== JSON.stringify(next.smeltPrefixes || [])) {
+      state.smeltNextAt = 0;
+    }
     if (!next.modules.training) {
       state.trainingNextAt = 0;
       state.trainingRetryAt = 0;
@@ -188,9 +223,10 @@ function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, l
     if (!Object.hasOwn(next, prop)) delete targetConfig[prop];
   }
   Object.assign(targetConfig, next);
+  attachPreservedInput(targetConfig, savedInput);
 
   if (storage && key) {
-    storage.setItem(key, JSON.stringify(toInputConfig(next, catalog)));
+    storage.setItem(key, JSON.stringify(savedInput));
   }
   if (typeof logFn === 'function') {
     logFn('Configuración actualizada desde el Dashboard.');

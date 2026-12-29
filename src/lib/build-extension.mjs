@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.306';
+export const EXTENSION_VERSION = '0.12.318';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 
@@ -170,6 +170,7 @@ export function buildExtensionContentScript({
     const __extLoaded = loadExtConfig(localStorage, extConfigStorageKey(host, accountName), BUILD_CONFIG, EXT_CATALOG);
     for (const __k of Object.keys(BUILD_CONFIG)) delete BUILD_CONFIG[__k];
     Object.assign(BUILD_CONFIG, __extLoaded);
+    if (__extLoaded?.__preservedInput) attachPreservedInput(BUILD_CONFIG, __extLoaded.__preservedInput);
   }`,
     'hidratación de configuración en 10-core-and-missions.js'
   );

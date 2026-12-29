@@ -186,7 +186,13 @@
       || ((!state.smeltTx || state.smeltTx.blocked || !['place', 'confirm', 'transfer', 'rent', 'save'].includes(state.smeltTx.stage))
         && (!state.auctionTx || state.auctionTx.stage !== 'awaitBid'))
     ));
-    if (remoteOpsActive && !state.repairTx && !state.goldTx && !state.foodBuyTx && !state.npcFoodTx && (bidCanRun || ((!state.smeltTx || state.smeltTx.blocked) && !state.auctionTx))) { if (typeof safeRemoteActionTick === 'function') safeRemoteActionTick(); return; }
+    const remoteActionTx = state.remoteEquipTx || state.remoteMercCycleTx || state.remotePackageTx || state.remoteMercRoleTx;
+    const equipCanRun = Boolean(remoteActionTx && (
+      Date.now() - (remoteActionTx.at || 0) > 45000
+      || ((!state.smeltTx || state.smeltTx.blocked || !['place', 'confirm', 'transfer', 'rent', 'save'].includes(state.smeltTx.stage))
+        && (!state.auctionTx || state.auctionTx.stage !== 'awaitBid'))
+    ));
+    if (remoteOpsActive && !state.repairTx && !state.goldTx && !state.foodBuyTx && !state.npcFoodTx && (bidCanRun || equipCanRun || ((!state.smeltTx || state.smeltTx.blocked) && !state.auctionTx))) { if (typeof safeRemoteActionTick === 'function') safeRemoteActionTick(); return; }
     if (!state.running) return;
     if (typeof tabernaBusyUntil === 'number' && Date.now() < tabernaBusyUntil) return;
     if (Array.isArray(state.remoteScanQueue) && state.remoteScanQueue.length) return;
@@ -336,6 +342,7 @@
       const selected=[...document.querySelectorAll('#inventory_nav a')].findIndex(a=>a.classList.contains('current'));
       const item=p && inventoryItemByHash(p.hash);
       const confirmed=p && validItemHash(p.hash) && mod==='overview' && !!document.querySelector('#inv') && Number.isInteger(p.bagIndex) && selected===p.bagIndex && !item && current>p.before;
+      if (p && !confirmed && mod==='overview' && !!item && Date.now()-(p.at||0)<3500) return;
       if (confirmed) log('Curación confirmada: '+p.name+'.','success');
       else if (p) log('Vida recuperada; resultado de la curación anterior desconocido.','warn');
       if (state.pendingPackageFood) log('Búsqueda de alimento interrumpida: vida suficiente; traslado anterior sin confirmar.','warn');
@@ -372,6 +379,7 @@
     if (auctionSnipeNow && auctionTick(false)) return;
     if ((!combatReadyNow || mod === 'forge') && BUILD_CONFIG.modules.repair && safeRepairTick()) return;
     if ((!combatReadyNow || state.forgeLoopTx || state.experimentalForgeTx?.stage === 'collect' || (mod === 'forge' && sub === 'forge')) && BUILD_CONFIG.modules.forge && (state.forgeLoopTx || state.experimentalForgeTx?.stage === 'collect' || Date.now() >= (state.forgeNextAt || 0)) && typeof safeForgeModuleTick === 'function' && safeForgeModuleTick()) return;
+    if ((state.storeMaterialsTx && !state.storeMaterialsTx.blocked) && typeof safeStoreMaterialsTick === 'function' && safeStoreMaterialsTick()) return;
     if ((state.guildTransferTx || state.mainStoreInvPending || ((!combatReadyNow || mod === 'guildStorage') && BUILD_CONFIG.modules.guildStorage && Date.now() >= (state.guildStorageNextAt || 0))) && typeof safeGuildStorageTick === 'function' && safeGuildStorageTick()) return;
     if ((!combatReadyNow || mod === 'guildMarket') && BUILD_CONFIG.modules.guildGold && BUILD_CONFIG.modules.foodMarket && !state.goldTx && !state.goldPreviousReview) {
       const balance=goldBalance();

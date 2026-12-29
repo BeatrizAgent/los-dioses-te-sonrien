@@ -164,5 +164,130 @@ test('extensión v0.12.217 incluye remoteEquipTick con basisPrefix, auction_bid,
   assert.match(market, /#linkdestackConfirm/);
   assert.match(market, /rtx\.mode === 'relay' \? null :/);
   assert.match(market, /rtx\.mode === 'withdraw' && \/\^18-\\d\+\$\/\.test/);
+  assert.match(market, /function storeMaterialsTick\(\)/);
+  assert.match(market, /state\.storeMaterialsTx = \{ fromInventory: true/);
+  assert.match(panel, /cmd\.action === 'store_materials'/);
+  assert.match(panel, /resourceOptions:/);
   assert.match(panel, /basis: '18-' \+ id/);
+});
+
+test('storeMaterialsTick marca #from-inventory antes de comprobar storeBtn.disabled y confirma tras recarga', () => {
+  const market = fragments[3];
+  const fnCode = market.slice(market.indexOf('  function storeMaterialsTick('), market.indexOf('  function goldItem('));
+  const acked = [];
+  let reloaded = 0, clickedStore = 0;
+  const fromInv = { checked: false, click() { this.checked = true; storeBtn.disabled = false; } };
+  const fromPkg = { checked: true, click() { this.checked = false; } };
+  const storeBtn = { disabled: true, click() { clickedStore++; fromInv.checked = false; storeBtn.disabled = true; } };
+  const state = { running: true, storeMaterialsTx: { cmdId: 'cmd-st-1', fromInventory: true, fromPackages: false, stage: 'navigate', at: 1000 } };
+  const ctx = {
+    state, ownerActive: true, captcha: () => false, verified: () => true, mod: 'forge', sub: 'storage',
+    save: () => {}, ackCommand: (id, res) => acked.push({ id, res }),
+    document: { querySelector: s => s === '#from-inventory' ? fromInv : s === '#from-packages' ? fromPkg : s === '#store' ? storeBtn : null },
+    location: { reload: () => { reloaded++; } },
+    Date: { now: () => 5000 }, Number, String,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fnCode, ctx);
+  assert.equal(ctx.storeMaterialsTick(), true);
+  assert.equal(fromInv.checked, true);
+  assert.equal(ctx.storeMaterialsTick(), true);
+  assert.equal(fromPkg.checked, false);
+  assert.equal(ctx.storeMaterialsTick(), true);
+  assert.equal(clickedStore, 1);
+  assert.equal(state.storeMaterialsTx.stage, 'awaitStore');
+  ctx.Date = { now: () => 8000 };
+  assert.equal(ctx.storeMaterialsTick(), true);
+  assert.equal(reloaded, 1);
+  assert.equal(ctx.storeMaterialsTick(), false);
+  assert.equal(acked[0]?.id, 'cmd-st-1');
+  assert.equal(acked[0]?.res?.ok, true);
+});
+
+test('normalizeBuildConfig admite smeltPrefixes personalizados y excluye prefijos protegidos', () => {
+  const cfg = normalizeBuildConfig({
+    playerLevel: 95,
+    modules: { smelting: true },
+    smeltingPriority: 'stamina',
+    smeltPurple: true,
+    smeltPrefixes: ['Sentarions', 'Lucius', 'Antonius', 'Tantus', 'Sentarions'],
+  }, catalog);
+  assert.equal(cfg.smeltPurple, true);
+  assert.deepEqual(cfg.smeltPrefixes, ['Sentarions', 'Tantus']);
+});
+
+test('storeMaterialsTick repara desincronización de GCA (#from-inventory checked con #store disabled) y expira si se atasca navegando', () => {
+  const market = fragments[3];
+  const fnCode = market.slice(market.indexOf('  function storeMaterialsTick('), market.indexOf('  function goldItem('));
+  const acked = [];
+  let clickedStore = 0;
+  const fromInv = {
+    checked: true,
+    disabled: false,
+    dispatchEvent(ev) {
+      if (ev?.type === 'change') storeBtn.disabled = !(fromInv.checked || fromPkg.checked);
+    },
+    click() { this.checked = !this.checked; this.dispatchEvent(new Event('change', { bubbles: true })); },
+  };
+  const fromPkg = { checked: false, disabled: false, dispatchEvent() {}, click() {} };
+  const storeBtn = { disabled: true, click() { clickedStore++; } };
+  const state = { running: true, storeMaterialsTx: { cmdId: 'cmd-st-gca', fromInventory: true, fromPackages: false, stage: 'navigate', at: 1000 } };
+  const ctx = {
+    state, ownerActive: true, captcha: () => false, verified: () => true, mod: 'forge', sub: 'storage',
+    save: () => {}, ackCommand: (id, res) => acked.push({ id, res }),
+    document: { querySelector: s => s === '#from-inventory' ? fromInv : s === '#from-packages' ? fromPkg : s === '#store' ? storeBtn : null },
+    location: { reload: () => {} },
+    Date: { now: () => 5000 }, Number, String, Event,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fnCode, ctx);
+  assert.equal(ctx.storeMaterialsTick(), true);
+  assert.equal(storeBtn.disabled, false);
+  assert.equal(clickedStore, 1);
+  assert.equal(state.storeMaterialsTx.stage, 'awaitStore');
+
+  // Expiración tras 90s en navigate
+  state.storeMaterialsTx = { cmdId: 'cmd-st-timeout', fromInventory: true, fromPackages: false, stage: 'navigate', at: 1000 };
+  ctx.Date = { now: () => 95000 };
+  assert.equal(ctx.storeMaterialsTick(), false);
+  assert.equal(acked[0]?.id, 'cmd-st-timeout');
+  assert.equal(acked[0]?.res?.ok, false);
+  assert.equal(state.storeMaterialsTx, undefined);
+});
+
+test('smeltingTick reconcilia rent barato/bot24h y save tras espera sin bloquear toda la fundición', () => {
+  const market = fragments[3];
+  const start = market.indexOf('  function smeltItem(');
+  const end = market.indexOf('  function safeSmeltingTick()', start);
+  const code = `${market.slice(start, end)}\nthis.smeltingTick = smeltingTick;`;
+
+  // Caso 1: save bloqueado recupera tras 30s sin coste
+  const now1 = 1000000;
+  const closedSlots = Array.from({ length: 6 }, (_, i) => ({ classList: { contains: s => (i === 0 ? s === 'tabActive' : false) || s === 'forge_closed' }, click() {} }));
+  const state1 = { smeltTx: { stage: 'save', slot: 2, blocked: true, problem: 'Recogida de recursos sin confirmar.', at: now1 - 40000, blockedAt: now1 - 35000 } };
+  const ctx1 = {
+    state: state1, BUILD_CONFIG: { modules: { smelting: true }, bot24h: false },
+    mod: 'forge', sub: 'smeltery', Date: { now: () => now1 }, Number, String,
+    document: { querySelectorAll: s => s === '#forge_nav > div' ? closedSlots : [], querySelector: () => null },
+    save: () => {}, log: () => {}, visible: () => true,
+  };
+  vm.createContext(ctx1);
+  vm.runInContext(code, ctx1);
+  assert.equal(ctx1.smeltingTick(), true);
+  assert.equal(state1.smeltTx.blocked, false);
+  assert.equal(state1.smeltTx.stage, 'packages');
+
+  // Caso 2: rent <= 10.000 oro (o bot24h) reconcilia tras 45s y si slot sigue cerrado lo pone en cooldown y libera el resto
+  const state2 = { smeltTx: { stage: 'rent', slot: 2, cost: 500, name: 'Espada', blocked: true, problem: 'Inicio de fundición sin confirmar; no repetiré el pago.', at: now1 - 60000, blockedAt: now1 - 50000 } };
+  const ctx2 = {
+    state: state2, BUILD_CONFIG: { modules: { smelting: true }, bot24h: true },
+    mod: 'forge', sub: 'smeltery', Date: { now: () => now1 }, Number, String,
+    document: { querySelectorAll: s => s === '#forge_nav > div' ? closedSlots : [], querySelector: () => null },
+    save: () => {}, log: () => {}, visible: () => true,
+  };
+  vm.createContext(ctx2);
+  vm.runInContext(code, ctx2);
+  assert.equal(ctx2.smeltingTick(), true);
+  assert.equal(state2.smeltTx, null);
+  assert.ok(state2.smeltSlotCooldowns['2'] > now1);
 });

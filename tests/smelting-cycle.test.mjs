@@ -251,3 +251,30 @@ test('bot24h sellScrolls usa baúl II si el baúl I está lleno',()=>{
   assert.equal(x.state.bot24hScrollTx.bagNumber,'513');
   assert.equal(x.state.bot24hScrollTx.stage,'transfer');
 });
+
+test('smeltItem protege piezas reservadas para equipar en remoteEquip y latido',()=>{
+  const protectedEl=item('1',['item-i-blue'],'5','Brazaletes de hierro de la Invisibilidad');
+  const safeEl={...item('1',['item-i-blue'],'5','Guantes Servius'), getAttribute:k=>({'data-basis':'5-7','data-quality':'1','data-hash':'other-hash','data-measurement-x':'2','data-measurement-y':'2','data-tooltip':JSON.stringify([[['Guantes Servius','blue']]])}[k]??null)};
+  const x=setup(null);
+  x.state.protectedEquipItems=[{basis:'5-7',name:'Brazaletes de hierro de la Invisibilidad',at:Date.now()}];
+  assert.equal(x.c.smeltItem(protectedEl,false),null);
+  assert.ok(x.c.smeltItem(safeEl,false));
+  x.state.protectedEquipItems=[{name:'Brazaletes de hierro de la Invisibilidad',at:Date.now()}];
+  assert.equal(x.c.smeltItem(protectedEl,false),null);
+  x.state.protectedEquipItems=[];
+  x.state.remoteEquipTx={hash:'opaque'};
+  assert.equal(x.c.smeltItem(protectedEl,false),null);
+});
+
+test('smeltingTick reintenta envío de #pf cuando la URL vuelve sin filtros f/fq',()=>{
+  let now=1000000;
+  const bag={classList:{contains:()=>true},getAttribute:()=>'true'};
+  const inv={querySelectorAll:()=>[]};
+  const doc={querySelectorAll:()=>[],querySelector:s=>({'#inventory_nav a[data-bag-number="513"]':bag,'#inv':inv,'#packages':{}}[s]||null)};
+  const tx={stage:'search',slot:0,query:'',typeFilter:'8',qualityFilter:'-1',at:now-7000};
+  const {c,state}=setup(tx,{mod:'packages',sub:null,document:doc,Date:class extends Date{static now(){return now;}},params:new URLSearchParams('mod=packages')});
+  assert.equal(c.smeltingTick(),true);
+  assert.equal(state.smeltTx.stage,'packages');
+  assert.equal(state.smeltTx.searchRetries,1);
+  assert.notEqual(state.smeltTx.blocked,true);
+});

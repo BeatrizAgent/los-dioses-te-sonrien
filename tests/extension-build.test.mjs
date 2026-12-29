@@ -59,7 +59,7 @@ test('genera content-bot.js sintácticamente válido con configuración mutable,
   assert.match(script, /gladibot\.extConfig\.v1\./);
   assert.match(script, /localApiFetch/);
   assert.match(script, /api\/bot\/learning\/events/);
-  assert.ok(script.includes('^bot-(?:[2-9]|1[0-6])$'));
+  assert.ok(script.includes('^bot-(?:[2-9]|1[0-7])$'));
   assert.match(script, /'bot-' \+ \(i \+ 2\)/);
   assert.match(script, /data-tab="bot24h"/);
   assert.match(script, /bot24hTick/);
@@ -212,6 +212,41 @@ test('runtime-config hidrata por personaje/servidor, valida reglas y aplica camb
   assert.equal(patched.bot24h, true);
   assert.equal(patched.bot24hConfig.maxBid, 2500);
   assert.deepEqual(patched.bot24hConfig.categories, [8, 4, 5]);
+
+  const withCustomTargets = ctx.mergeConfigPatch(
+    liveConfig,
+    {
+      bot24h: false,
+      modules: { expedition: true, dungeon: true, auction: true },
+      expeditionAreaId: 'af-mesoai-oasis',
+      expeditionEnemyId: 'af-mesoai-oasis-demon-elephant',
+      dungeonId: 'dungeon-heart-of-decay',
+      dungeonLossLimit: 5,
+      auction: { antoniusLucius: true, gaiusMarcellus: true, usableFood: false, usableLimit: 6, packageFoodLimit: 12, goldReserve: 12345 },
+    },
+    extCatalog
+  );
+  ctx.applyHotConfig(liveConfig, state, withCustomTargets, extCatalog, storage, keyA, () => {});
+  const offPatch = ctx.mergeConfigPatch(liveConfig, { modules: { expedition: false, dungeon: false, auction: false } }, extCatalog);
+  ctx.applyHotConfig(liveConfig, state, offPatch, extCatalog, storage, keyA, () => {});
+  assert.equal(liveConfig.expedition, null);
+  assert.equal(liveConfig.dungeon, null);
+  assert.equal(liveConfig.auction, null);
+
+  const hydratedWhileOff = JSON.parse(JSON.stringify(defaultCfg));
+  const reloadedOff = ctx.loadExtConfig(storage, keyA, defaultCfg, extCatalog);
+  for (const k of Object.keys(hydratedWhileOff)) delete hydratedWhileOff[k];
+  Object.assign(hydratedWhileOff, reloadedOff);
+  if (reloadedOff.__preservedInput) ctx.attachPreservedInput(hydratedWhileOff, reloadedOff.__preservedInput);
+
+  const onPatch = ctx.mergeConfigPatch(hydratedWhileOff, { modules: { expedition: true, dungeon: true, auction: true } }, extCatalog);
+  ctx.applyHotConfig(hydratedWhileOff, state, onPatch, extCatalog, storage, keyA, () => {});
+  assert.equal(hydratedWhileOff.expedition.area.id, 'af-mesoai-oasis');
+  assert.equal(hydratedWhileOff.expedition.enemy.id, 'af-mesoai-oasis-demon-elephant');
+  assert.equal(hydratedWhileOff.dungeon.id, 'dungeon-heart-of-decay');
+  assert.equal(hydratedWhileOff.dungeon.lossLimit, 5);
+  assert.equal(hydratedWhileOff.auction.goldReserve, 12345);
+  assert.equal(hydratedWhileOff.auction.usableLimit, 6);
 });
 
 test('manifiestos Chrome/Firefox, updates.json y ZIP se generan correctamente', () => {

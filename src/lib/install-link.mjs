@@ -58,7 +58,7 @@ export function searchToConfig(params) {
   if (params.has('trainFirst') && !['0', '1'].includes(params.get('trainFirst'))) throw new TypeError('Selección de prioridad de entrenamiento no válida.');
   const bot24h = params.get('bot24h') === '1';
   const auctionKeys = params.has('auction') ? params.get('auction').split(',').filter(Boolean) : ['antonius','food'];
-  if (params.has('auction') && (!auctionKeys.length || !keys.includes('auction') || auctionKeys.some(k => !['antonius','gaius','food'].includes(k)))) throw new TypeError('Selección de subasta no válida.');
+  if (params.has('auction') && ((!auctionKeys.length && params.get('remoteControl') !== '1') || !keys.includes('auction') || auctionKeys.some(k => !['antonius','gaius','food'].includes(k)))) throw new TypeError('Selección de subasta no válida.');
   const auction = keys.includes('auction') ? { antoniusLucius: auctionKeys.includes('antonius'), gaiusMarcellus: auctionKeys.includes('gaius'), usableFood: auctionKeys.includes('food'), goldReserve: params.has('auctionReserve') ? Number(params.get('auctionReserve')) : 50000, packageFoodLimit: params.has('auctionFoodCap') ? Number(params.get('auctionFoodCap')) : 20 } : undefined;
   const training = keys.includes('training') ? { priority: params.get('training') || 'cheapest', sellScrolls: params.get('trainSell') !== '0', ...(params.has('trainRes') ? { goldReserve: Number(params.get('trainRes')) } : {}), ...(params.has('trainTarget') ? { targetBase: Number(params.get('trainTarget')) } : {}), ...(params.has('trainFirst') ? { trainFirst: params.get('trainFirst') === '1' } : {}) } : undefined;
   const bot24hConfig = bot24h ? {

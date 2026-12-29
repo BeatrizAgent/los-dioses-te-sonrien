@@ -567,7 +567,9 @@
   function forgeRecoveryJobs() {
     if (!state.forgeRecoveryJobs || typeof state.forgeRecoveryJobs!=='object' || Array.isArray(state.forgeRecoveryJobs)) state.forgeRecoveryJobs={};
     const tx=state.forgeRecoveryTx;
-    if (tx && Number.isInteger(tx.slot) && tx.slot>=0 && tx.slot<6 && !state.forgeRecoveryJobs[tx.slot]) state.forgeRecoveryJobs[tx.slot]=tx;
+    if (tx && Number.isInteger(tx.slot) && tx.slot>=0 && tx.slot<6) {
+      if (!state.forgeRecoveryJobs[tx.slot] || (tx.reconciled && tx.finished && !state.forgeRecoveryJobs[tx.slot].finished)) state.forgeRecoveryJobs[tx.slot]=tx;
+    }
     for (const job of Object.values(state.forgeRecoveryJobs)) {
       if (job?.adopted && job.blocked && job.stage==='scanWatchBefore' && job.problem==='Captura de paquetes incompleta o duplicada.' && !job.snapshotRecoveryAttempted) {
         job.snapshotRecoveryAttempted=true;job.stage='watchValidate';delete job.blocked;delete job.problem;delete job.scan;delete job.scanNav;delete job.scanLoadedPage;delete job.scanLoadedAt;save();
@@ -667,7 +669,7 @@
   }
   function forgeModuleTick() {
     if (BUILD_CONFIG.modules?.forge !== true || !ownerActive || !state.running || captcha() || !verified()) return false;
-    const forgeRecoveryActive = typeof forgeRecoveryJobs==='function' ? Object.values(forgeRecoveryJobs()).some(tx=>tx && !tx.finished) : !!state.forgeRecoveryTx && !state.forgeRecoveryTx.finished;
+    const forgeRecoveryActive = typeof hasActiveForgeRecovery==='function' ? hasActiveForgeRecovery() : !!state.forgeRecoveryTx && !state.forgeRecoveryTx.blocked && !state.forgeRecoveryTx.finished;
     const smeltActive = !!state.smeltTx && !state.smeltTx.blocked;
     if (state.repairTx || state.goldTx || state.foodBuyTx || state.npcFoodTx || state.auctionTx || smeltActive || forgeRecoveryActive) return false;
     const now = Date.now();
@@ -682,7 +684,8 @@
         return blockForge('Herrería: acción pendiente fuera de la vista; no repetir.');
       }
       if (now < (state.forgeNextAt || 0)) return false;
-      return smeltNav('#mainnav a[href*="mod=forge"][href*="submod=forge"],#mainmenu a[href*="mod=forge"][href*="submod=forge"]', 'forge', 'forge', 'Abriendo herrería para forjar.');
+      return smeltNav('#mainnav a[href*="mod=forge"][href*="submod=forge"],#mainmenu a[href*="mod=forge"][href*="submod=forge"]', 'forge', 'forge', 'Abriendo herrería para forjar.')
+        || smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]', 'map', 'city', 'Abriendo ciudad para herrería.');
     }
     captureForgeCatalog();
     const slots = [...document.querySelectorAll('#forge_nav > div')];
@@ -954,12 +957,16 @@
         const storeBtn = document.querySelector('#store');
         if (fromInv && visible(storeBtn)) {
           fromInv.checked = true;
-          if (fromPkg) fromPkg.checked = false;
+          if (typeof Event === 'function' && typeof fromInv.dispatchEvent === 'function') fromInv.dispatchEvent(new Event('change', { bubbles: true }));
+          if (fromPkg) {
+            fromPkg.checked = false;
+            if (typeof Event === 'function' && typeof fromPkg.dispatchEvent === 'function') fromPkg.dispatchEvent(new Event('change', { bubbles: true }));
+          }
           delete state.mainStoreInvPending;
           state.guildStorageNextAt = now + 60000;
           state.message = 'Baúl alianza: materiales guardados en Depósito de recursos.';
           save();
-          storeBtn.click();
+          if (!storeBtn.disabled) storeBtn.click();
           return true;
         }
         delete state.mainStoreInvPending;
@@ -1144,6 +1151,7 @@
       const shopDone = m.from === 'shop' && (Number.isInteger(m.prevCount) ? shopMatches.length < m.prevCount : !atOrigShop && shopMatches.length === 0);
       const destinationConfirmed = m.from === 'inv' ? shopMatches.length === 1 : invMatches.length === 1;
       if ((invDone || shopDone) && destinationConfirmed) {
+        if (now - m.at < 1500) return true;
         if (rtx.mode === 'relay' && rtx.stage !== 'deposit') {
           rtx.stage = 'deposit';
           rtx.spec = { ...m.match };
@@ -1171,7 +1179,7 @@
             };
           }
         } else if (rtx.mode === 'withdraw' && /^18-\d+$/.test(String(m.match.basis || '')) && gsCfg.storeInForge !== false) {
-          state.mainStoreInvPending = true;
+          state.storeMaterialsTx = { fromInventory: true, fromPackages: false, stage: 'navigate', at: now };
         }
         state.message = 'Baúl alianza: transferencia completada.';
         finishRtx(true, state.message, ackData);
@@ -1331,6 +1339,113 @@
       delete state.guildTransferTx;
       state.guildStorageNextAt = Date.now() + 180000;
       state.message = 'Baúl alianza: ciclo aplazado por error de lectura.';
+      save();
+      return false;
+    }
+  }
+  function storeMaterialsTick() {
+    const tx = state.storeMaterialsTx;
+    if (!tx || !ownerActive || !state.running || captcha() || !verified() || tx.blocked) return false;
+    const now = Date.now();
+    const fireChange = el => {
+      if (el && typeof Event === 'function' && typeof el.dispatchEvent === 'function') el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const finishStore = (ok, message, data = {}) => {
+      if (ok && tx.fromPackages) delete state.forgeStorePackagesPending;
+      if (tx.cmdId && typeof ackCommand === 'function') ackCommand(tx.cmdId, { ok, detail: message, data });
+      delete state.storeMaterialsTx;
+      save();
+      return false;
+    };
+    if (tx.stage !== 'awaitStore' && Number.isSafeInteger(tx.at) && now - tx.at >= 90000) {
+      return finishStore(false, 'Horreum: tiempo de espera agotado antes de guardar.');
+    }
+    const onStorage = mod === 'forge' && sub === 'storage';
+    if (!onStorage) {
+      if (tx.stage === 'awaitStore') {
+        tx.blocked = true;
+        state.message = 'Horreum: guardado sin confirmar fuera del depósito.';
+        save();
+        return false;
+      }
+      if (now - (state.lastNavigationAt || 0) < 1200) return true;
+      if (smeltNav('#mainnav a[href*="mod=forge"][href*="submod=storage"],#mainmenu a[href*="mod=forge"][href*="submod=storage"]', 'forge', 'storage', 'Abriendo depósito de recursos para guardar materiales.')) return true;
+      const shKey = params.get('sh') || (() => { try { return new URL(document.querySelector('#mainmenu a[href*="sh="]')?.href || '', location.href).searchParams.get('sh') || ''; } catch { return ''; } })();
+      if (shKey) { state.lastNavigationAt = now; state.message = 'Abriendo depósito de recursos para guardar materiales.'; save(); location.assign('/game/index.php?mod=forge&submod=storage&sh=' + encodeURIComponent(shKey)); return true; }
+      return finishStore(false, 'Horreum: no se pudo navegar al depósito de recursos.');
+    }
+    const fromInv = document.querySelector('#from-inventory');
+    const fromPkg = document.querySelector('#from-packages');
+    const storeBtn = document.querySelector('#store');
+    if (tx.stage === 'awaitStore') {
+      if (!tx.reloaded && Number.isSafeInteger(tx.actionAt) && now - tx.actionAt >= 1800) {
+        tx.reloaded = true;
+        save();
+        location.reload();
+        return true;
+      }
+      if (tx.reloaded && !storeBtn?.disabled) {
+        return finishStore(true, 'Horreum: materiales guardados.', { fromInventory: tx.fromInventory !== false, fromPackages: tx.fromPackages === true });
+      }
+      if (tx.reloaded && storeBtn?.disabled) {
+        return finishStore(true, 'Horreum: materiales guardados y depósito actualizado.', { fromInventory: tx.fromInventory !== false, fromPackages: tx.fromPackages === true });
+      }
+      if (Number.isSafeInteger(tx.actionAt) && now - tx.actionAt >= 20000) {
+        tx.blocked = true;
+        state.message = 'Horreum: guardado sin confirmar; no se repetirá.';
+        save();
+        return false;
+      }
+      return true;
+    }
+    if (!fromInv || !storeBtn) return finishStore(false, 'Horreum: controles de almacenamiento no disponibles.');
+    const wantInv = tx.fromInventory !== false;
+    const wantPkg = tx.fromPackages === true;
+    if (fromInv.checked !== wantInv) {
+      state.message = 'Horreum: seleccionando inventario.';
+      save();
+      if (fromInv.disabled) return finishStore(false, 'Horreum: casilla de inventario deshabilitada.');
+      fromInv.click();
+      fireChange(fromInv);
+      return true;
+    }
+    if (fromPkg && fromPkg.checked !== wantPkg) {
+      state.message = 'Horreum: ajustando paquetes.';
+      save();
+      if (fromPkg.disabled) return finishStore(false, 'Horreum: casilla de paquetes deshabilitada.');
+      fromPkg.click();
+      fireChange(fromPkg);
+      return true;
+    }
+    if (storeBtn.disabled && (wantInv || wantPkg)) {
+      tx.syncTries = (tx.syncTries || 0) + 1;
+      fireChange(fromInv);
+      if (fromPkg) fireChange(fromPkg);
+      if (storeBtn.disabled && tx.syncTries < 3) {
+        save();
+        return true;
+      }
+      if (storeBtn.disabled) return finishStore(true, 'Horreum: sin materiales pendientes para guardar.');
+    }
+    if (storeBtn.disabled) return finishStore(true, 'Horreum: sin materiales pendientes para guardar.');
+    tx.stage = 'awaitStore';
+    tx.actionAt = now;
+    tx.reloaded = false;
+    state.message = 'Horreum: almacenando materiales.';
+    save();
+    storeBtn.click();
+    return true;
+  }
+  function safeStoreMaterialsTick() {
+    try { return storeMaterialsTick(); }
+    catch {
+      if (state.storeMaterialsTx?.stage === 'awaitStore') {
+        state.storeMaterialsTx.blocked = true;
+        state.message = 'Horreum: error tras pulsar guardar; requiere revisión.';
+        save();
+        return false;
+      }
+      delete state.storeMaterialsTx;
       save();
       return false;
     }
@@ -2076,18 +2191,38 @@
     if (!match || ![1,2,3,4,5,6,8,9].includes(type)) return null;
     const q=el.getAttribute('data-quality');
     const allowPurple=typeof BUILD_CONFIG!=='undefined' && BUILD_CONFIG?.smeltPurple===true;
-    if (['3','4','-1'].includes(q) || (!allowPurple && q==='2') || ['item-i-orange','item-i-red','item-i-white'].some(c=>el.classList.contains(c)) || (!allowPurple && el.classList.contains('item-i-purple'))) return null;
+    const allowOrange=typeof BUILD_CONFIG!=='undefined' && BUILD_CONFIG?.smeltOrange===true;
+    const allowRed=typeof BUILD_CONFIG!=='undefined' && BUILD_CONFIG?.smeltRed===true;
+    if (q==='-1' || (!allowPurple && q==='2') || (!allowOrange && q==='3') || (!allowRed && q==='4') || el.classList.contains('item-i-white') || (!allowPurple && el.classList.contains('item-i-purple')) || (!allowOrange && el.classList.contains('item-i-orange')) || (!allowRed && el.classList.contains('item-i-red'))) return null;
     let tip, name, color='';
     try { tip=JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]; name=tip?.[0]; color=String(tip?.[1]||''); } catch { return null; }
     const green=(el.classList.contains('item-i-green') || /lime|#00ff00/i.test(color)) && (q===null||q==='0');
     const blue=(el.classList.contains('item-i-blue') || q==='1') && (q===null||q==='1');
     const purple=allowPurple && (el.classList.contains('item-i-purple') || q==='2' || /#e303e0|#e39eff|purple/i.test(color)) && (q===null||q==='2');
-    if ([green, blue, purple].filter(Boolean).length !== 1 || (green && (el.classList.contains('item-i-blue') || el.classList.contains('item-i-purple'))) || (blue && (el.classList.contains('item-i-green') || el.classList.contains('item-i-purple')))) return null;
+    const orange=allowOrange && (el.classList.contains('item-i-orange') || q==='3' || /#ff6a00|#ff8000|orange/i.test(color)) && (q===null||q==='3');
+    const red=allowRed && (el.classList.contains('item-i-red') || q==='4' || /#ff0000|\bred\b/i.test(color)) && (q===null||q==='4');
+    if ([green, blue, purple, orange, red].filter(Boolean).length !== 1 || (green && ['item-i-blue','item-i-purple','item-i-orange','item-i-red'].some(c=>el.classList.contains(c))) || (blue && ['item-i-green','item-i-purple','item-i-orange','item-i-red'].some(c=>el.classList.contains(c)))) return null;
     const hash=el.getAttribute('data-hash'),width=Number(el.getAttribute('data-measurement-x')),height=Number(el.getAttribute('data-measurement-y'));
-    if (typeof name!=='string' || !name.trim() || /\b(?:antonius|lucius|gaius|cayo|marcellus|marcelo)\b/i.test(name) || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
+    if (typeof name!=='string' || !name.trim() || /\b(?:antonius|lucius|gaius|cayo|marcellus|marcelo|sebastianus)\b/i.test(name) || !validItemHash(hash) || !Number.isInteger(width) || !Number.isInteger(height) || width<1 || height<1) return null;
+    const curState=typeof state!=='undefined' && state ? state : null;
+    if (curState) {
+      const normEq=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLocaleLowerCase('es');
+      const matchSpec=spec=>{
+        if (!spec || typeof spec!=='object') return false;
+        if (spec.hash && hash && String(spec.hash)===String(hash)) return true;
+        if (spec.basis && basis && String(spec.basis)!==String(basis)) return false;
+        if (spec.name && normEq(name)!==normEq(spec.name)) return false;
+        return Boolean(spec.hash || spec.basis || spec.name);
+      };
+      const nowTs=typeof Date!=='undefined' ? Date.now() : 0;
+      const prot=Array.isArray(curState.protectedEquipItems) ? curState.protectedEquipItems : [];
+      if ((curState.remoteEquipTx && matchSpec(curState.remoteEquipTx))
+          || (Array.isArray(curState.remoteEquipQueue) && curState.remoteEquipQueue.some(matchSpec))
+          || prot.some(item=>(!item?.at || !nowTs || nowTs-Number(item.at)<=60*60*1000) && matchSpec(item))) return null;
+    }
     const source=(el.closest?.('.packageItem')?.textContent || el.parentElement?.parentElement?.textContent || '').trim();
     if (requireSource && !/^(?:Expedición|Mazmorra|Jefe de la Mazmorra|Subasta|Misión|Recompensa de la misión|Arena|Evento)\b/i.test(source)) return null;
-    return {el,hash,name:name.trim(),basis,width,height,quality:purple?'purple':green?'green':'blue'};
+    return {el,hash,name:name.trim(),basis,width,height,quality:red?'red':orange?'orange':purple?'purple':green?'green':'blue'};
   }
   function smeltNav(selector, expected, submod, message) {
     const links=[...document.querySelectorAll(selector)].filter(visible);
@@ -2095,7 +2230,7 @@
     return false;
   }
   function smeltBlock(message) { if (state.smeltTx) {state.smeltTx.blocked=true;state.smeltTx.blockedAt=Date.now();state.smeltTx.problem=message;} state.message='Fundición: '+message;log(state.message,'warn');save(); }
-  function smeltDone(message, delayMs=120000) { state.smeltTx=null;state.smeltNextAt=Date.now()+delayMs;state.message=message;log(message);save(); }
+  function smeltDone(message, delayMs=120000, type='info') { state.smeltTx=null;state.smeltNextAt=Date.now()+delayMs;state.message=message;log(message,type);save(); }
   function smeltingTick() {
     const now=Date.now();
     if (state.repairTx) return false;
@@ -2126,6 +2261,14 @@
         if (now-(tx.blockedAt || tx.at)<60000) return false;
         state.smeltTx=null;state.smeltNextAt=0;tx=null;
         state.message='Reanudando fundición tras bloqueo previo.';log(state.message);save();
+      } else if (tx.stage==='save' && tx.problem==='Recogida de recursos sin confirmar.') {
+        if (now-(tx.blockedAt || tx.at)<30000) return false;
+        tx.blocked=false;tx.stage='forge';delete tx.problem;delete tx.actionAt;tx.at=now;
+        state.message='Reanudando comprobación de recogida en fundición.';log(state.message);save();
+      } else if (tx.stage==='rent' && tx.problem==='Inicio de fundición sin confirmar; no repetiré el pago.' && (BUILD_CONFIG.bot24h === true || (Number.isSafeInteger(tx.cost) && tx.cost > 0 && tx.cost <= 10000))) {
+        if (now-(tx.blockedAt || tx.at)<45000) return false;
+        tx.blocked=false;tx.stage='reconcileRent';delete tx.problem;tx.at=now;
+        state.message='Reconciliando hueco de fundición pendiente.';log(state.message);save();
       } else {
         if (tx.problem!=='Operación sin confirmar; revisión necesaria.' || !readOnlyStage()) return false;
         tx.blocked=false;delete tx.problem;delete tx.pages;
@@ -2141,7 +2284,7 @@
       tx.at=now;state.message='Reanudando lectura de fundición pendiente.';save();
     }
     if (now-tx.at>90000) {smeltBlock('Operación sin confirmar; revisión necesaria.');return false;}
-    if (tx.stage==='forge' || tx.stage==='save' || tx.stage==='place' || tx.stage==='rent') {
+    if (tx.stage==='forge' || tx.stage==='save' || tx.stage==='place' || tx.stage==='rent' || tx.stage==='reconcileRent') {
       if (mod!=='forge' || sub!=='smeltery') {
         if (smeltNav('#mainmenu a[href*="submod=smeltery"],#mainnav a[href*="submod=smeltery"]','forge','smeltery','Abriendo fundición.')) return true;
         if (smeltNav('#mainmenu a.submenuswitch[href*="submod=city"]','map','city','Abriendo ciudad para fundición.')) return true;
@@ -2149,6 +2292,16 @@
       }
       const slots=[...document.querySelectorAll('#forge_nav > div')], active=slots.findIndex(e=>e.classList.contains('tabActive'));
       if (slots.length!==6 || active<0) {smeltBlock('Huecos no reconocidos.');return false;}
+      if (tx.stage==='reconcileRent') {
+        const s=slots[tx.slot];
+        if (s?.classList.contains('forge_crafting')) {
+          smeltDone('Fundición confirmada en hueco '+(tx.slot+1)+': '+(tx.name||'pieza')+'.',3000,'success');
+          return true;
+        }
+        state.smeltSlotCooldowns={...(state.smeltSlotCooldowns||{}),[tx.slot]:now+300000};
+        smeltDone('Hueco '+(tx.slot+1)+' sin fundición activa tras espera; continúo con el resto.',5000);
+        return true;
+      }
       if (tx.stage==='rent') {
         if (now-tx.actionAt>20000) {smeltBlock('Inicio de fundición sin confirmar; no repetiré el pago.');return false;}
         if (active!==tx.slot) { slots[tx.slot]?.click?.(); return true; }
@@ -2160,7 +2313,7 @@
         }
         const invItems=[...(inv?.querySelectorAll?.('.ui-draggable') || [])];
         if (invItems.some(e=>e.getAttribute('data-container-number') && e.getAttribute('data-container-number')!=='513')) return true;
-        if (slots[active].classList.contains('forge_crafting') && inv && !inventoryItemByHash(tx.hash)) {smeltDone('Fundición iniciada: '+tx.name+'.',3000);return true;}
+        if (slots[active].classList.contains('forge_crafting') && inv && !inventoryItemByHash(tx.hash)) {smeltDone('Fundición iniciada: '+tx.name+'.',3000,'success');return true;}
         return true;
       }
       if (tx.stage==='save') {
@@ -2181,7 +2334,8 @@
           if (!visible(button) || button.textContent.trim()!=='Guardar recursos') {smeltBlock('Control de recogida no reconocido.');return false;}
           tx.stage='save';tx.slot=active;tx.actionAt=now;tx.at=now;save();button.click();return true;
         }
-        const free=slots.findIndex(e=>e.classList.contains('forge_closed'));
+        const freePreferred=slots.findIndex((e,i)=>e.classList.contains('forge_closed') && !((state.smeltSlotCooldowns||{})[i]>now));
+        const free=freePreferred>=0 ? freePreferred : slots.findIndex(e=>e.classList.contains('forge_closed'));
         if (free<0) {smeltDone('Sin huecos libres; continúo la rutina.', BUILD_CONFIG.bot24h === true ? 45000 : 120000);return true;}
         tx.slot=free;tx.stage='packages';tx.at=now;save();return true;
       }
@@ -2228,13 +2382,17 @@
         if (!visible(rent)||!goldIcon||rent.querySelector('.icon_rubies')||!Number.isSafeInteger(cost)||cost<=0||!Number.isSafeInteger(balance)||balance-cost<smeltReserve||!itemName.includes(tx.name)) {
           if(now-tx.dragAt>15000) {
             const reason=!visible(rent)?'botón de oro no visible':!goldIcon?'icono de oro no reconocido':rent.querySelector('.icon_rubies')?'precio premium':!Number.isSafeInteger(cost)||cost<=0?'coste ilegible':!Number.isSafeInteger(balance)?'saldo ilegible':balance-cost<smeltReserve?'reserva de oro insuficiente':'nombre de vista previa distinto';
-            if (BUILD_CONFIG.bot24h === true && Number.isSafeInteger(balance) && Number.isSafeInteger(cost) && balance - cost < smeltReserve) {
-              state.bot24hNeedGold = true;
-              state.bot24hFinanceRetryAt = 0;
-              state.bot24hScrollRetryAt = 0;
-              state.bot24hGoldRetryAt = 0;
-              log('Fundición aplazada: ' + reason + '; buscando financiación 24h.', 'warn');
-              smeltDone('Fundición aplazada: reserva de oro insuficiente.', 60000);
+            if (Number.isSafeInteger(balance) && Number.isSafeInteger(cost) && cost > 0 && balance - cost < smeltReserve) {
+              if (BUILD_CONFIG.bot24h === true) {
+                state.bot24hNeedGold = true;
+                state.bot24hFinanceRetryAt = 0;
+                state.bot24hScrollRetryAt = 0;
+                state.bot24hGoldRetryAt = 0;
+                log('Fundición aplazada: ' + reason + '; buscando financiación 24h.', 'warn');
+                smeltDone('Fundición aplazada: reserva de oro insuficiente.', 60000);
+                return false;
+              }
+              smeltDone('Fundición aplazada: reserva de oro insuficiente.', 120000);
               return false;
             }
             tx.retryAt=now+120000; log('Fundición aplazada: '+reason+'.','warn');
@@ -2260,7 +2418,8 @@
         if (bagOk && pkgOk) {tx.stage='place';tx.at=now;save();return true;}
         if (now-tx.actionAt>35000) {smeltBlock('Traslado a baúl II sin confirmar; no repetiré.');return false;} return true;
       }
-      const priority=BUILD_CONFIG.smeltingPriority || 'crystal', names=smeltNames[priority] || [];
+      const customPrefixes = Array.isArray(BUILD_CONFIG.smeltPrefixes) ? BUILD_CONFIG.smeltPrefixes.filter(Boolean) : [];
+    const priority=customPrefixes.length ? 'custom' : (BUILD_CONFIG.smeltingPriority || 'crystal'), names=customPrefixes.length ? customPrefixes : (smeltNames[priority] || []);
       // Antes de buscar paquetes, aprovechar equipo ya presente en baúl II.
       // Aplicar exactamente los mismos filtros de tipo, calidad y prioridad.
       const allBagItems=items.map(e=>smeltItem(e,false)).filter(Boolean);
@@ -2270,7 +2429,13 @@
       if (bagCandidate) {
         Object.assign(tx,{stage:'place',hash:bagCandidate.hash,name:bagCandidate.name,basis:bagCandidate.basis,quality:bagCandidate.quality,at:now});save();return true;
       }
-      const greenBlueSteps=[{f:'0',fq:'0'},{f:'0',fq:'1'}];
+      const greenBlueSteps=[
+        ...(BUILD_CONFIG.smeltRed === true ? [{f:'0',fq:'4'}] : []),
+        ...(BUILD_CONFIG.smeltOrange === true ? [{f:'0',fq:'3'}] : []),
+        ...(BUILD_CONFIG.smeltPurple === true ? [{f:'0',fq:'2'}] : []),
+        {f:'0',fq:'0'},
+        {f:'0',fq:'1'}
+      ];
       const fast24h = BUILD_CONFIG.bot24h === true && priority !== 'green-blue';
       const fast24hSteps = [{f:'8',fq:'-1'},{f:'9',fq:'-1'},{f:'4',fq:'-1'},{f:'5',fq:'-1'},{f:'2',fq:'-1'},{f:'3',fq:'-1'},{f:'1',fq:'-1'},{f:'6',fq:'-1'}];
       const activeSteps = fast24h ? fast24hSteps : greenBlueSteps;
@@ -2288,7 +2453,13 @@
       }
       if (now-tx.at<1200) return true;
       const expectedF=tx.typeFilter || '0', expectedFq=tx.qualityFilter || '-1';
-      if (params.get('f')!==expectedF || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');return true;}
+      if (params.get('f')!==expectedF || params.get('fq')!==expectedFq || (params.get('qry')||'')!==tx.query) {
+        if (now-tx.at>6000 && !params.has('f') && !params.has('fq') && (tx.searchRetries||0)<2) {
+          tx.stage='packages'; tx.searchRetries=(tx.searchRetries||0)+1; tx.at=now; save(); return true;
+        }
+        if(now-tx.at>20000) smeltBlock('Búsqueda de paquetes sin confirmar.');
+        return true;
+      }
       if (params.getAll('page').length>1 || (params.has('page') && !/^[1-9]\d*$/.test(params.get('page')))) {smeltBlock('Paginación de paquetes ambigua.');return false;}
       if (Number(params.get('page')||'1')!==1) {tx.stage='packages';tx.at=now;save();return true;}
       const listedPackages=[...packages.querySelectorAll('.ui-draggable[data-tooltip][data-hash]')];
@@ -3101,7 +3272,15 @@
     try { name = JSON.parse(el.getAttribute('data-tooltip') || 'null')?.[0]?.[0]?.[0] || ''; } catch {}
     if (!validItemHash(hash) || w !== 1 || h !== 1 || !Number.isSafeInteger(val) || val <= 0 || !/^pergaminos?\b/i.test(String(name).trim())) return null;
     if (el.getAttribute('data-reserved') === 'true') return null;
-    if (Array.isArray(state.bot24hBlockedScrolls) && state.bot24hBlockedScrolls.includes(hash)) return null;
+    if (Array.isArray(state.bot24hBlockedScrolls) && state.bot24hBlockedScrolls.includes(hash)) {
+      const blockedAt = Number(state.bot24hBlockedScrollsAt?.[hash] || 0);
+      if (blockedAt && Date.now() - blockedAt >= 1800000) {
+        state.bot24hBlockedScrolls = state.bot24hBlockedScrolls.filter(h => h !== hash);
+        if (state.bot24hBlockedScrollsAt) delete state.bot24hBlockedScrollsAt[hash];
+      } else {
+        return null;
+      }
+    }
     return { el, hash, basis, name: String(name).trim(), value: val };
   }
   const SCROLL_SELL_TARGETS = [
@@ -3153,6 +3332,7 @@
       if (inInv && !inPkg) { tx.stage = 'npc'; tx.at = now; save(); return true; }
       if (now - tx.at > 25000) {
         state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
+        state.bot24hBlockedScrollsAt = { ...(state.bot24hBlockedScrollsAt || {}), [tx.hash]: now };
         state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
       }
       return true;
@@ -3212,6 +3392,7 @@
       }
       if (now - tx.at > 25000) {
         state.bot24hBlockedScrolls = [...(state.bot24hBlockedScrolls || []).slice(-30), tx.hash];
+        state.bot24hBlockedScrollsAt = { ...(state.bot24hBlockedScrollsAt || {}), [tx.hash]: now };
         state.bot24hScrollTx = null; state.bot24hScrollRetryAt = now + 120000; state.bot24hNeedGold = false; save(); return false;
       }
       return true;
@@ -3604,14 +3785,21 @@
   }
 
   function finishRemoteTx(txKey, cmdId, ok, detail, data = null) {
-    if (txKey === 'remoteEquipTx' && state[txKey]?.diagnostic) {
-      data = { ...(data || {}), diagnostic: state[txKey].diagnostic };
+    const prevTx = state[txKey];
+    if (txKey === 'remoteEquipTx' && prevTx?.diagnostic) {
+      data = { ...(data || {}), diagnostic: prevTx.diagnostic };
     }
     delete state[txKey];
     if (txKey === 'remoteEquipTx' && Array.isArray(state.remoteEquipQueue) && state.remoteEquipQueue.length) {
       if (ok) {
         const next = state.remoteEquipQueue.shift();
-        if (next && typeof next === 'object') state.remoteEquipTx = { ...next, at: Date.now() };
+        if (next && typeof next === 'object') {
+          state.remoteEquipTx = {
+            ...next,
+            at: Date.now(),
+            ...(prevTx?.unequipSlotDone || prevTx?.originalHash ? { needsOverviewReload: true } : {}),
+          };
+        }
       } else {
         if (!Array.isArray(state.pendingGuildAcks)) state.pendingGuildAcks = [];
         for (const queued of state.remoteEquipQueue) if (queued?.cmdId) state.pendingGuildAcks.push({ id: queued.cmdId, ok: false, detail: 'Cola de equipo interrumpida tras una operación no confirmada.' });
@@ -3623,6 +3811,7 @@
       state.pendingGuildAcks.push({ id: cmdId, ok, detail, data });
     }
     state.message = detail;
+    if (txKey === 'remoteEquipTx' && !state.remoteEquipTx && ok) state.remoteSnapshotRequested = true;
     log(detail, ok ? 'success' : 'warn');
     save();
     // Tras un resultado confirmado, regresar al personaje principal permite
@@ -4280,13 +4469,20 @@
         location.assign('/game/index.php?' + q.toString());
         return true;
       }
-      const bagLinks = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible);
-      const wantBag = tx.bag ? String(511 + Number(tx.bag)) : '512';
+      const bagLinks = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(a => visible(a) && a.getAttribute('data-available') !== 'false' && /^51[2-5]$/.test(a.getAttribute('data-bag-number') || ''));
+      const preferredBag = tx.claimTargetBag || (tx.bag ? String(511 + Number(tx.bag)) : (bagLinks.some(a => a.getAttribute('data-bag-number') === '513') ? '513' : '512'));
+      const wantBag = bagLinks.some(a => a.getAttribute('data-bag-number') === preferredBag) ? preferredBag : (bagLinks[0]?.getAttribute('data-bag-number') || '512');
       const activeBag = bagLinks.find(a => a.classList.contains('current'))?.getAttribute('data-bag-number') || '512';
       if (activeBag !== wantBag) {
         const t = bagLinks.find(a => a.getAttribute('data-bag-number') === wantBag);
-        if (t) { t.click(); return true; }
+        if (t) { tx.bagSwitchAt = now; save(); t.click(); return true; }
       }
+      const pkgInv = document.querySelector('#inv');
+      const pkgBagMismatch = pkgInv ? [...pkgInv.querySelectorAll('.ui-draggable[data-container-number]')].some(e => {
+        const cn = e.getAttribute('data-container-number') || '';
+        return /^51[2-9]$/.test(cn) && cn !== activeBag;
+      }) : false;
+      if (tx.bagSwitchAt && (now - tx.bagSwitchAt < 1000 || (pkgBagMismatch && now - tx.bagSwitchAt < 4000))) return true;
       const box = document.querySelector('#packages');
       const pkgEls = box ? [...box.querySelectorAll('.packageItem .ui-draggable[data-hash]')].filter(visible) : [];
       const pkgMatches = pkgEls.filter(el => {
@@ -4311,6 +4507,29 @@
         }
         return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Objeto no encontrado en baúl ni en paquetes.');
       }
+      if (!matchPkg.hasAttribute('data-gca-flag_double-click-event')) {
+        if (!tx.claimGcaWaitAt) { tx.claimGcaWaitAt = now; save(); return true; }
+        if (now - tx.claimGcaWaitAt < 2500) return true;
+      }
+      const itemW = Math.max(1, Math.min(6, Number(matchPkg.getAttribute('data-measurement-x')) || 1));
+      const itemH = Math.max(1, Math.min(6, Number(matchPkg.getAttribute('data-measurement-y')) || 1));
+      if (pkgInv && typeof repairFreeRect === 'function' && !repairFreeRect(pkgInv, { width: itemW, height: itemH }, activeBag)) {
+        const tried = Array.isArray(tx.claimTriedBags) ? tx.claimTriedBags : [];
+        if (!tried.includes(activeBag)) tried.push(activeBag);
+        tx.claimTriedBags = tried;
+        const order = ['513', '514', '515', '512'];
+        const nextBagId = order.find(id => !tried.includes(id) && bagLinks.some(a => a.getAttribute('data-bag-number') === id));
+        const nextTab = nextBagId ? bagLinks.find(a => a.getAttribute('data-bag-number') === nextBagId) : null;
+        if (nextTab) {
+          tx.claimTargetBag = nextBagId;
+          tx.bagSwitchAt = now;
+          save();
+          nextTab.click();
+          return true;
+        }
+        return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Baúles I–IV sin espacio suficiente para recoger el paquete.');
+      }
+      if (/^51[2-5]$/.test(activeBag)) tx.bag = Number(activeBag) - 511;
       tx.stage = 'awaitClaimPackage'; tx.actionAt = now;
       tx.claimedHash = matchPkg.getAttribute('data-hash');
       save();
@@ -4320,8 +4539,11 @@
 
     if (tx.stage === 'awaitClaimPackage') {
       const inv = document.querySelector('#inv');
-      const inInv = inv && tx.claimedHash && [...inv.querySelectorAll('.ui-draggable[data-hash]')].some(e => e.getAttribute('data-hash') === tx.claimedHash);
-      if (inInv) {
+      const claimedEl = inv && tx.claimedHash ? [...inv.querySelectorAll('.ui-draggable[data-hash]')].find(e => e.getAttribute('data-hash') === tx.claimedHash) : null;
+      if (claimedEl) {
+        const cn = claimedEl.getAttribute('data-container-number') || '';
+        if (/^51[2-5]$/.test(cn)) tx.bag = Number(cn) - 511;
+        delete tx.bagSwitchAt;
         tx.stage = 'equip'; tx.hash = tx.claimedHash; delete tx.triedBags; save();
       } else if (now - (tx.actionAt || 0) < 10000) {
         return true;
@@ -4331,18 +4553,19 @@
     }
 
     const currentDoll = document.querySelector('#doll')?.value || document.querySelector('#plDoll')?.value || params.get('doll') || '1';
-    if (mod !== 'overview' || currentDoll !== wantDoll) {
+    if (mod !== 'overview' || currentDoll !== wantDoll || tx.needsOverviewReload) {
       if (now - (state.lastNavigationAt || 0) < 1200) return true;
       if (!shKey) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Sesión sh no disponible.');
+      delete tx.needsOverviewReload;
       state.lastNavigationAt = now; save();
       location.assign('/game/index.php?mod=overview&doll=' + wantDoll + '&sh=' + encodeURIComponent(shKey));
       return true;
     }
     const inv = document.querySelector('#inv');
     if (!inv) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Inventario #inv no visible.');
-    const bagLinks = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(visible);
+    const bagLinks = [...document.querySelectorAll('#inventory_nav a[data-bag-number]')].filter(a => visible(a) && a.getAttribute('data-available') !== 'false' && /^51[2-5]$/.test(a.getAttribute('data-bag-number') || ''));
     const activeBag = bagLinks.find(a => a.classList.contains('current'))?.getAttribute('data-bag-number') || '512';
-    if (['awaitDrop', 'restoreOriginal', 'awaitRestore'].includes(tx.stage) && tx.originalBag && activeBag !== tx.originalBag) {
+    if (['restoreOriginal', 'awaitRestore'].includes(tx.stage) && tx.originalBag && activeBag !== tx.originalBag) {
       const tab = bagLinks.find(a => a.getAttribute('data-bag-number') === tx.originalBag);
       if (!tab) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'No se puede comprobar el baúl de la operación; resultado desconocido.', { uncertain: true });
       tab.click(); return true;
@@ -4398,62 +4621,85 @@
       return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'El objeto no salió del baúl tras arrastrar.');
     }
     const wantBag = tx.bag ? String(511 + Number(tx.bag)) : null;
-    if (wantBag && activeBag !== wantBag) {
+    if (tx.unequipTargetBag && !tx.unequipSlotDone && !tx.unequipPendingHash) {
+      if (activeBag !== tx.unequipTargetBag) {
+        const altTab = bagLinks.find(a => a.getAttribute('data-bag-number') === tx.unequipTargetBag);
+        if (!altTab) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Baúl alternativo no disponible para desequipar.');
+        tx.bagSwitchAt = now; save();
+        altTab.click();
+        return true;
+      }
+      if (now - (tx.bagSwitchAt || 0) < 1200) return true;
+    } else if (wantBag && !tx.unequipPendingHash && activeBag !== wantBag) {
       const targetTab = bagLinks.find(a => a.getAttribute('data-bag-number') === wantBag);
       if (!targetTab) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Baúl ' + tx.bag + ' no disponible.');
+      tx.bagSwitchAt = now; save();
       targetTab.click();
       return true;
     }
-    const items = [...inv.querySelectorAll('.ui-draggable[data-hash]')].filter(visible);
-    const matches = items.filter(el => {
-      if (tx.hash) return el.getAttribute('data-hash') === tx.hash;
-      const b = el.getAttribute('data-basis') || '';
-      if (tx.basis && b !== tx.basis) return false;
-      if (tx.basisPrefix && !b.startsWith(tx.basisPrefix)) return false;
-      if (tx.name) {
-        let n = '';
-        try { n = JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]?.[0] || ''; } catch {}
-        if (!norm(n).includes(norm(tx.name))) return false;
-      }
-      return Boolean(tx.basis || tx.basisPrefix || tx.name);
+    const bagMismatch = [...inv.querySelectorAll('.ui-draggable[data-container-number]')].some(e => {
+      const cn = e.getAttribute('data-container-number') || '';
+      return /^51[2-9]$/.test(cn) && cn !== activeBag;
     });
-    if (matches.length > 1) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Varios objetos coinciden en el baúl; no se moverá ninguno.');
-    const match = matches[0];
-    if (!match) {
-      if (!wantBag) {
-        tx.triedBags = tx.triedBags || [activeBag];
-        const nextBag = bagLinks.find(a => !tx.triedBags.includes(a.getAttribute('data-bag-number')));
-        if (nextBag) {
-          tx.triedBags.push(nextBag.getAttribute('data-bag-number'));
+    if (tx.bagSwitchAt && (now - tx.bagSwitchAt < 1000 || (bagMismatch && now - tx.bagSwitchAt < 4000))) return true;
+    let match = null;
+    if (!tx.unequipTargetBag && !tx.unequipPendingHash) {
+      const items = [...inv.querySelectorAll('.ui-draggable[data-hash]')].filter(visible);
+      const matches = items.filter(el => {
+        if (tx.hash) return el.getAttribute('data-hash') === tx.hash;
+        const b = el.getAttribute('data-basis') || '';
+        if (tx.basis && b !== tx.basis) return false;
+        if (tx.basisPrefix && !b.startsWith(tx.basisPrefix)) return false;
+        if (tx.name) {
+          let n = '';
+          try { n = JSON.parse(el.getAttribute('data-tooltip'))?.[0]?.[0]?.[0] || ''; } catch {}
+          if (!norm(n).includes(norm(tx.name))) return false;
+        }
+        return Boolean(tx.basis || tx.basisPrefix || tx.name);
+      });
+      if (matches.length > 1) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Varios objetos coinciden en el baúl; no se moverá ninguno.');
+      match = matches[0];
+      if (!match) {
+        if (!wantBag) {
+          tx.triedBags = tx.triedBags || [activeBag];
+          const nextBag = bagLinks.find(a => !tx.triedBags.includes(a.getAttribute('data-bag-number')));
+          if (nextBag) {
+            tx.triedBags.push(nextBag.getAttribute('data-bag-number'));
+            tx.bagSwitchAt = now;
+            save();
+            nextBag.click();
+            return true;
+          }
+        }
+        if (tx.allowPackages && !tx.checkedPackages) {
+          tx.checkedPackages = true;
+          tx.stage = 'claimPackage';
           save();
-          nextBag.click();
           return true;
         }
+        return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Objeto no encontrado en el baúl.');
       }
-      if (tx.allowPackages && !tx.checkedPackages) {
-        tx.checkedPackages = true;
-        tx.stage = 'claimPackage';
-        save();
-        return true;
-      }
-      return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Objeto no encontrado en el baúl.');
     }
-    const basis = match.getAttribute('data-basis') || '';
-    const cat = (/^(\d+)-/.exec(basis) || [])[1];
+    const basis = match ? (match.getAttribute('data-basis') || '') : String(tx.basis || '');
+    const cat = tx.equipCat || (/^(\d+)-/.exec(basis) || [])[1];
     if (tx.unequipPendingHash) {
       const inBag = [...inv.querySelectorAll('.ui-draggable[data-hash]')].some(e => e.getAttribute('data-hash') === tx.unequipPendingHash);
       const stillEquipped = [...document.querySelectorAll('#char .ui-draggable[data-hash], #avatar .ui-draggable[data-hash]')].some(e => e.getAttribute('data-hash') === tx.unequipPendingHash);
       if (inBag && !stillEquipped) {
         evidence('unequip_confirmed', { inBag: true, inSlot: false });
         if (tx.unequipPendingSlot) tx.unequipSlotDone = true;
-        delete tx.unequipPendingHash; delete tx.unequipPendingSlot; delete tx.unequipWaitAt; save();
+        delete tx.unequipPendingHash; delete tx.unequipPendingSlot; delete tx.unequipWaitAt;
+        delete tx.unequipTargetBag; delete tx.unequipTriedBags; delete tx.unequipSpaceWaitAt;
+        save();
+        return true;
       } else {
         if (now - (tx.unequipWaitAt || 0) < 15000) return true;
         return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Desequipado sin confirmar; resultado desconocido y no se repetirá.', { uncertain: true, doll: wantDoll });
       }
     }
-    const BASIS_TO_SLOT = { '1': '3', '2': '4', '3': '5', '4': '2', '5': '9', '6': String(tx.slot || '6'), '8': '10', '9': '11' };
-    let targetSlot = tx.slot ? String(tx.slot) : BASIS_TO_SLOT[cat];
+    const BASIS_TO_SLOT = { '1': '3', '2': '4', '3': '5', '4': '2', '5': '9', '6': '6', '8': '10', '9': '11' };
+    const isValidDollSlot = s => cat === '15' ? /^1[2-5]$/.test(String(s || '')) : /^([2-9]|1[01])$/.test(String(s || ''));
+    let targetSlot = isValidDollSlot(tx.targetSlot) ? String(tx.targetSlot) : (isValidDollSlot(tx.slot) ? String(tx.slot) : BASIS_TO_SLOT[cat]);
     if (cat === '15') {
       // Las ranuras 12–15 de doll=2 alojan los contratos de mercenario; solo equipar directo si hay hueco libre.
       const mercSlots = (tx.slot && /^1[2-5]$/.test(String(tx.slot)))
@@ -4473,23 +4719,25 @@
     if (!targetSlot) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Ranura destino desconocida para ' + basis + '.');
     const dropZone = document.querySelector('#char .ui-droppable[data-container-number="' + targetSlot + '"], #avatar .ui-droppable[data-container-number="' + targetSlot + '"]');
     if (!dropZone || !visible(dropZone)) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Ranura #' + targetSlot + ' no visible en doll ' + wantDoll + '.');
-    const itemType = match.getAttribute('data-content-type'), acceptedType = dropZone.getAttribute('data-content-type-accept');
-    let requirementRows = [];
-    try {
-      const tip = JSON.parse(match.getAttribute('data-tooltip') || 'null');
-      requirementRows = (Array.isArray(tip) ? tip.flat(Infinity) : [])
-        .filter(s => typeof s === 'string')
-        .map(s => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())
-        .filter(s => /^(?:nivel|requiere|requisito|requerido|vinculado|ligado|solo|s[oó]lo|no puede|advertencia|clase|atributo)/i.test(s) && !/(?:https?:|\bsh\s*=|token|cookie)/i.test(s))
-        .map(s => s.slice(0, 160)).slice(0, 20);
-    } catch {}
-    tx.diagnostic ||= { stages: [] };
-    if (!tx.diagnostic.item) {
-      tx.diagnostic.item = { basis: basis.slice(0, 30), level: String(match.getAttribute('data-level') || '').slice(0, 10), itemType: String(itemType || '').slice(0, 12), acceptedType: String(acceptedType || '').slice(0, 12), bag: activeBag, doll: wantDoll, slot: targetSlot, requirements: requirementRows };
-      log('Equipo [' + String(tx.cmdId || '').slice(0, 40) + ']: diagnóstico previo doll ' + wantDoll + ', ranura ' + targetSlot + ', tipo ' + (itemType || '?') + ', acepta ' + (acceptedType || '?') + ', requisitos ' + (requirementRows.length ? requirementRows.join(' | ') : 'no visibles') + '.');
-      save();
+    if (match) {
+      const itemType = match.getAttribute('data-content-type'), acceptedType = dropZone.getAttribute('data-content-type-accept');
+      let requirementRows = [];
+      try {
+        const tip = JSON.parse(match.getAttribute('data-tooltip') || 'null');
+        requirementRows = (Array.isArray(tip) ? tip.flat(Infinity) : [])
+          .filter(s => typeof s === 'string')
+          .map(s => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())
+          .filter(s => /^(?:nivel|requiere|requisito|requerido|vinculado|ligado|solo|s[oó]lo|no puede|advertencia|clase|atributo)/i.test(s) && !/(?:https?:|\bsh\s*=|token|cookie)/i.test(s))
+          .map(s => s.slice(0, 160)).slice(0, 20);
+      } catch {}
+      tx.diagnostic ||= { stages: [] };
+      if (!tx.diagnostic.item) {
+        tx.diagnostic.item = { basis: basis.slice(0, 30), level: String(match.getAttribute('data-level') || '').slice(0, 10), itemType: String(itemType || '').slice(0, 12), acceptedType: String(acceptedType || '').slice(0, 12), bag: activeBag, doll: wantDoll, slot: targetSlot, requirements: requirementRows };
+        log('Equipo [' + String(tx.cmdId || '').slice(0, 40) + ']: diagnóstico previo doll ' + wantDoll + ', ranura ' + targetSlot + ', tipo ' + (itemType || '?') + ', acepta ' + (acceptedType || '?') + ', requisitos ' + (requirementRows.length ? requirementRows.join(' | ') : 'no visibles') + '.');
+        save();
+      }
+      if (/^\d+$/.test(itemType || '') && /^\d+$/.test(acceptedType || '') && (Number(itemType) & Number(acceptedType)) === 0) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'El juego indica que la pieza no es compatible con la ranura; no se movió.');
     }
-    if (/^\d+$/.test(itemType || '') && /^\d+$/.test(acceptedType || '') && (Number(itemType) & Number(acceptedType)) === 0) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'El juego indica que la pieza no es compatible con la ranura; no se movió.');
     if (cat !== '15' && !tx.unequipSlotDone) {
       const eqInSlot = dropZone.querySelector('.ui-draggable[data-basis]') || document.querySelector('#char .ui-draggable[data-container-number="' + targetSlot + '"], #avatar .ui-draggable[data-container-number="' + targetSlot + '"]');
       if (eqInSlot && visible(eqInSlot)) {
@@ -4503,9 +4751,26 @@
             const eqHash = eqInSlot.getAttribute('data-hash');
             if (!eqHash) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Objeto equipado sin identificador verificable.');
             tx.originalHash = eqHash; tx.originalBag = activeBag; tx.originalSlot = targetSlot;
-            tx.unequipPendingHash = eqHash; tx.unequipPendingSlot = true; tx.unequipWaitAt = now; tx.at = now; save();
+            tx.unequipPendingHash = eqHash; tx.unequipPendingSlot = true; tx.unequipWaitAt = now; tx.at = now;
+            delete tx.unequipSpaceWaitAt;
+            save();
             evidence('unequip_started', { slot: targetSlot, bag: activeBag });
             dragFood(eqInSlot, { getBoundingClientRect: () => free });
+            return true;
+          }
+          if (!tx.unequipSpaceWaitAt) { tx.unequipSpaceWaitAt = now; save(); return true; }
+          if (now - tx.unequipSpaceWaitAt < 2500) return true;
+          tx.unequipTriedBags = Array.isArray(tx.unequipTriedBags) ? tx.unequipTriedBags : [];
+          if (!tx.unequipTriedBags.includes(activeBag)) tx.unequipTriedBags.push(activeBag);
+          delete tx.unequipSpaceWaitAt;
+          const altBag = bagLinks.find(a => /^51[2-5]$/.test(a.getAttribute('data-bag-number') || '') && !tx.unequipTriedBags.includes(a.getAttribute('data-bag-number')));
+          if (altBag) {
+            tx.equipCat = cat;
+            tx.targetSlot = targetSlot;
+            tx.unequipTargetBag = altBag.getAttribute('data-bag-number');
+            tx.bagSwitchAt = now;
+            save();
+            altBag.click();
             return true;
           }
           return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Sin espacio verificable para desequipar objeto.');
@@ -4513,6 +4778,7 @@
         return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'No se pudo verificar espacio para desequipar objeto.');
       }
     }
+    if (!match) return finishRemoteTx('remoteEquipTx', tx.cmdId, false, 'Objeto no encontrado en el baúl tras desequipar.');
     let itemName = basis;
     try { itemName = JSON.parse(match.getAttribute('data-tooltip'))?.[0]?.[0]?.[0] || basis; } catch {}
     tx.stage = 'awaitDrop'; tx.actionAt = now;

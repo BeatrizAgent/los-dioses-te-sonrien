@@ -259,8 +259,39 @@ test('captura contratos de subasta por separado y marca vista parcial',()=>{
   const ctx={document,state,mod:'auction',sub:'',params:new URLSearchParams('itemType=15'),Date,Number,Set,Map,JSON,visible:()=>true,save(){}};
   vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);
   assert.equal(state.auctionCatalog.contracts[0].basis,'15-6');assert.equal(state.auctionCatalog.contracts[0].hash,'opaque-1');assert.equal(state.auctionCatalog.contractsComplete,true);assert.equal(state.auctionCatalog.gladiator.length,0);
-  type='7'; vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contracts[0].basis,'15-6');
+  type='7'; vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contracts[0].basis,'15-6');assert.equal(state.auctionCatalog.gladiator.length,0);
   type='15';query='Antonius';vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contracts[0].basis,'15-6');query='';
   total=2;vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contractsComplete,false);
   total=1;item.getAttribute=k=>({'data-tooltip':JSON.stringify([[['Lancero','white'],['Fuerza: 274','#BA9700']]]),'data-basis':'15-6','data-level':'107','data-hash':'opaque-1'}[k]||null);vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);assert.equal(state.auctionCatalog.contractsComplete,false);
+});
+
+test('captura catálogo sin filtro cuando itemLevel tiene value="0" y descarta filtros con nivel',()=>{
+  const state={},tip=JSON.stringify([[['Espada corta','white'],['Nivel 15','#808080']]]);
+  const item={className:'item-i-1-2',getAttribute:k=>({'data-tooltip':tip,'data-basis':'1-2','data-level':'15','data-hash':'h-1'}[k]||null)};
+  const form={querySelector(q){if(q.includes('auctionid'))return {value:'99'};if(q.includes('data-tooltip'))return item;if(q.includes('bid_amount'))return {value:'500'};return null;},closest:()=>({textContent:'No hay pujas.'})};
+  let lvl='0';
+  const document={querySelector:s=>s==='#content form select[name="itemType"]'?{value:'0'}:s==='#content form select[name="itemQuality"]'?{value:'-1'}:s==='#content form input[name="itemLevel"]'?{value:lvl}:s==='#content form input[name="qry"]'?{value:''}:null,querySelectorAll:s=>s==='form[action*="mod=auction"]'?[form]:[]};
+  const ctx={document,state,mod:'auction',sub:'',params:new URLSearchParams('itemType=0&itemQuality=-1'),Date,Number,Set,Map,JSON,visible:()=>true,save(){}};
+  vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.auctionCatalog.gladiator.length,1);
+  assert.equal(state.auctionCatalog.gladiator[0].auctionId,'99');
+  lvl='70';
+  form.querySelector=q=>q.includes('auctionid')?{value:'100'}:q.includes('data-tooltip')?item:q.includes('bid_amount')?{value:'900'}:null;
+  vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.auctionCatalog.gladiator.length,1);
+  assert.equal(state.auctionCatalog.gladiator[0].auctionId,'99');
+});
+
+test('captura equipo en paquetes por categoría y descarta búsquedas filtradas',()=>{
+  const state={},tip=JSON.stringify([[['Espada larga Solitanis','#5159f7'],['Daño 18 - 26','#BA9700'],['Nivel 26','#808080']]]);
+  const item={getAttribute:k=>({'data-tooltip':tip,'data-basis':'1-2','data-level':'26','data-hash':'pkg-h1'}[k]||null),hasAttribute:k=>k==='data-tooltip'};
+  const document={querySelector:()=>null,querySelectorAll:s=>s.includes('#packages .ui-draggable')?[item]:[]};
+  const ctx={document,state,mod:'packages',sub:'',params:new URLSearchParams('f=1&fq=-1'),Date,Number,Set,Map,JSON,visible:()=>true,save(){}};
+  vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.packageEquipment.categories['1'].items.length,1);
+  assert.equal(state.packageEquipment.categories['1'].items[0].hash,'pkg-h1');
+  assert.equal(state.packageEquipment.categories['1'].items[0].quality,'1');
+  ctx.params=new URLSearchParams('f=3&qry=Espada');
+  vm.runInNewContext(extractPanelHelpers()+'\ncaptureLocalPassiveTelemetry()',ctx);
+  assert.equal(state.packageEquipment.categories['3'],undefined);
 });

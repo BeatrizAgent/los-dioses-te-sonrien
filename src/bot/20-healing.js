@@ -68,17 +68,20 @@
     state.pendingPackageFood=null;
   }
   function selectHealingBag(bag) {
-    const now=Date.now();
+    const now=Date.now(), curMod=typeof mod==='string'?mod:'';
+    if (state.healBagSwitchAt && ((curMod && state.healBagSwitchMod && state.healBagSwitchMod!==curMod) || now-state.healBagSwitchAt>=30000)) {
+      delete state.healBagSwitchAt; delete state.healBagSwitchMod;
+    }
     if (!visible(bag) || (state.healBagSwitchAt && now-state.healBagSwitchAt>=15000)) {
       if (state.pendingHeal && validItemHash(state.pendingHeal.hash)) {
         state.unknownHealFood=Array.isArray(state.unknownHealFood)?state.unknownHealFood:[];
         if (!state.unknownHealFood.includes(state.pendingHeal.hash)) state.unknownHealFood.push(state.pendingHeal.hash);
       }
-      rememberUnknownPackageFood();delete state.healBagSwitchAt;
+      rememberUnknownPackageFood();delete state.healBagSwitchAt;delete state.healBagSwitchMod;
       skipHealing('Baúl I no se pudo confirmar; curación aplazada y cola reanudada.');return;
     }
     if (state.healBagSwitchAt) return;
-    state.healBagSwitchAt=now;state.message='Seleccionando baúl I.';save();bag.click();
+    state.healBagSwitchAt=now;if(curMod)state.healBagSwitchMod=curMod;state.message='Seleccionando baúl I.';save();bag.click();
   }
   function packageFoodTick() {
     const collecting=state.packageCollectTrip===true;
@@ -106,7 +109,7 @@
     if (!bag || !visible(bag)) { rememberUnknownPackageFood(); skipHealing('Baúl I no disponible; sigo con la cola.'); return true; }
     if (!bag.classList.contains('current')) { delete state.packageScan; selectHealingBag(bag); return true; }
     if (state.healBagSwitchAt && Date.now()-state.healBagSwitchAt<900) return true;
-    if (state.healBagSwitchAt) {delete state.healBagSwitchAt;save();}
+    if (state.healBagSwitchAt) {delete state.healBagSwitchAt;delete state.healBagSwitchMod;save();}
     if (bag.getAttribute?.('data-bag-number') && bag.getAttribute('data-bag-number')!=='512') { rememberUnknownPackageFood(); skipHealing('Baúl I no verificable.'); return true; }
     const inventory=[...inv.querySelectorAll('.ui-draggable')];
     if (inventory.some(x=>!validItemHash(x.getAttribute('data-hash')))) { rememberUnknownPackageFood(); skipHealing('Objetos del baúl sin identificar; revisaré después.'); return true; }
@@ -179,8 +182,8 @@
     food.item.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window})); return true;
   }
   function skipHealing(message, collectDelayMs=0) {
-    delete state.healBagSwitchAt; delete state.packageFilterRequestedAt;
-    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+(collectDelayMs>0?collectDelayMs:120000);if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now()+(collectDelayMs>0?collectDelayMs:120000);}delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,'warn');save();return;}
+    delete state.healBagSwitchAt; delete state.healBagSwitchMod; delete state.packageFilterRequestedAt;
+    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+(collectDelayMs>0?collectDelayMs:300000);if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now()+(collectDelayMs>0?collectDelayMs:300000);}delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,'warn');save();return;}
     state.pendingHeal=null; state.packageFoodTrip=false; delete state.packageScan; delete state.packageWaitAt; state.healSkipUntil=Date.now()+(collectDelayMs>0?collectDelayMs:60000);
     state.message=message; log(message,'warn'); save();
   }
@@ -227,7 +230,7 @@
       selectHealingBag(bag); return true;
     }
     if (state.healBagSwitchAt && Date.now()-state.healBagSwitchAt<900) return true;
-    if (state.healBagSwitchAt) {delete state.healBagSwitchAt;save();}
+    if (state.healBagSwitchAt) {delete state.healBagSwitchAt;delete state.healBagSwitchMod;save();}
     if (state.pendingHeal) {
       const p=state.pendingHeal;
       if (!validItemHash(p.hash)) { skipHealing('Curación anterior no identificable; sigo con la cola.'); return true; }
@@ -468,7 +471,7 @@
     if (!bag || !visible(bag) || !inv || !shop) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }
     if (!bag.classList.contains('current')) { selectHealingBag(bag); return true; }
     if (state.healBagSwitchAt && now-state.healBagSwitchAt<900) return true;
-    if (state.healBagSwitchAt) { delete state.healBagSwitchAt; save(); }
+    if (state.healBagSwitchAt) { delete state.healBagSwitchAt; delete state.healBagSwitchMod; save(); }
     const invItems=[...inv.querySelectorAll('.ui-draggable')];
     const gold=goldBalance();
     if (!Number.isSafeInteger(gold) || gold<=0) { state.npcFoodNeeded=false; state.npcFoodRetryAt=now+60000; save(); return false; }

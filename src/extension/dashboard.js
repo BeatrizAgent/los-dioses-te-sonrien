@@ -869,6 +869,12 @@
           forgeCard.append(makeSwitchRow('Fundir también equipo lila', 'Permite fundir equipo púrpura (lila) de paquetes/baúl II; sigue protegiendo Antonius, Lucius, Gaius, Marcellus y reservados.', draft.smeltPurple === true, val => {
             draft.smeltPurple = val;
           }));
+          forgeCard.append(makeSwitchRow('Fundir también equipo naranja', 'Permite fundir equipo naranja de paquetes/baúl II; sigue protegiendo Antonius, Lucius, Gaius, Marcellus, Sebastianus y reservados.', draft.smeltOrange === true, val => {
+            draft.smeltOrange = val;
+          }));
+          forgeCard.append(makeSwitchRow('Fundir también equipo rojo', 'Permite fundir equipo rojo de paquetes/baúl II; sigue protegiendo Antonius, Lucius, Gaius, Marcellus, Sebastianus y reservados.', draft.smeltRed === true, val => {
+            draft.smeltRed = val;
+          }));
         }
         forgeCard.append(makeSwitchRow('Refinar equipo del personaje', 'Repara piezas al 50 % o menos desde baúl III.', draft.modules.repair, val => {
           draft.modules.repair = val;

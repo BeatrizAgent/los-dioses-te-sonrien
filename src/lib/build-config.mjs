@@ -26,6 +26,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   smeltingPriority: 'crystal',
   smeltFirst: false,
   smeltPurple: false,
+  smeltOrange: false,
+  smeltRed: false,
+  smeltPrefixes: Object.freeze([]),
   forge: Object.freeze({
     prefix: '0',
     base: '1-1',
@@ -152,6 +155,11 @@ export function normalizeBuildConfig(input, catalog) {
   if (!['crystal','stamina','green-blue','scrolls'].includes(smeltingPriority)) throw new TypeError('Prioridad de fundición no válida.');
   const smeltFirst = input.smeltFirst === true || bot24h;
   const smeltPurple = input.smeltPurple === true;
+  const smeltOrange = input.smeltOrange === true;
+  const smeltRed = input.smeltRed === true;
+  const smeltPrefixes = Array.isArray(input.smeltPrefixes)
+    ? [...new Set(input.smeltPrefixes.map(s => String(s || '').trim()).filter(s => s && s.length <= 40 && !/^(?:antonius|lucius|gaius|cayo|marcellus|marcelo)$/i.test(s)))].slice(0, 40)
+    : [];
   const marketProfile = input.marketProfile || '';
   const foodSaleLimit = input.foodSaleLimit == null ? 10 : Number(input.foodSaleLimit);
   if (!Number.isSafeInteger(foodSaleLimit) || foodSaleLimit<1 || foodSaleLimit>100) throw new RangeError('El límite de anuncios debe estar entre 1 y 100.');
@@ -159,7 +167,7 @@ export function normalizeBuildConfig(input, catalog) {
   const blockedMarketSellers = marketProfile === 'huggin' ? ['FanCarrazera','PrefectAcilius','CarrazeraFan','CurioUmbrius','CassianVesper'] : [];
   const auction = modules.auction ? { antoniusLucius: input.auction?.antoniusLucius !== false, gaiusMarcellus: input.auction?.gaiusMarcellus === true, usableFood: input.auction?.usableFood !== false, usableLimit: Number.isInteger(Number(input.auction?.usableLimit)) && Number(input.auction?.usableLimit) > 0 ? Math.max(1, Math.min(20, Number(input.auction.usableLimit))) : 10, packageFoodLimit: input.auction?.packageFoodLimit != null && Number.isInteger(Number(input.auction.packageFoodLimit)) && Number(input.auction.packageFoodLimit) >= 0 ? Math.min(100, Number(input.auction.packageFoodLimit)) : 20, goldReserve: Number.isSafeInteger(Number(input.auction?.goldReserve)) && Number(input.auction?.goldReserve) >= 0 ? Number(input.auction.goldReserve) : 50000 } : null;
   if (modules.auction && auction.gaiusMarcellus && input.remoteControl !== true) throw new TypeError('Gaius y Marcellus requieren control remoto local para coordinar las pujas.');
-  if (modules.auction && !bot24h && !auction.antoniusLucius && !auction.gaiusMarcellus && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
+  if (modules.auction && !bot24h && input.remoteControl !== true && !auction.antoniusLucius && !auction.gaiusMarcellus && !auction.usableFood) throw new TypeError('Selecciona al menos una opción de subasta (Antonius/Lucius o comida).');
   const rawForge = input.forge && typeof input.forge === 'object' ? input.forge : {};
   const forgePrefix = typeof rawForge.prefix === 'string' && /^[a-z0-9_-]{1,60}$/i.test(rawForge.prefix.trim()) ? rawForge.prefix.trim() : '0';
   const forgeBase = typeof rawForge.base === 'string' && /^[a-z0-9_-]{1,60}$/i.test(rawForge.base.trim()) ? rawForge.base.trim() : '1-1';
@@ -194,7 +202,7 @@ export function normalizeBuildConfig(input, catalog) {
     targetBase: Number.isInteger(rawTargetBase) && rawTargetBase >= 0 && rawTargetBase <= 999 ? rawTargetBase : 0,
     trainFirst: rawTr.trainFirst === true,
   };
-  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, smeltPurple, forge, guildStorage, training, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
+  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, smeltPurple, smeltOrange, smeltRed, smeltPrefixes, forge, guildStorage, training, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
 }
 
 export function buildUserscript(config, fragments) {
