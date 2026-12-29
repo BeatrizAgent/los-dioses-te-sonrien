@@ -80,6 +80,12 @@ function toInputConfig(cfg, catalog) {
       targetBase: Number.isInteger(Number(base.training?.targetBase)) && Number(base.training.targetBase) >= 0 && Number(base.training.targetBase) <= 999 ? Number(base.training.targetBase) : 0,
       trainFirst: base.training?.trainFirst === true,
     },
+    autoSell: {
+      categories: Array.isArray(base.autoSell?.categories) && base.autoSell.categories.length ? base.autoSell.categories : [20, 6, 9],
+      maxQuality: ['-1', '0', '1', '2'].includes(String(base.autoSell?.maxQuality)) ? String(base.autoSell.maxQuality) : '1',
+      goldCap: Number.isSafeInteger(Number(base.autoSell?.goldCap)) && Number(base.autoSell.goldCap) >= 0 ? Number(base.autoSell.goldCap) : 0,
+      protectCore: base.autoSell?.protectCore !== false,
+    },
     bot24h: base.bot24h === true,
     bot24hConfig: {
       minBid: Number.isSafeInteger(Number(base.bot24hConfig?.minBid)) && Number(base.bot24hConfig.minBid) >= 1 ? Number(base.bot24hConfig.minBid) : 1,
@@ -131,6 +137,7 @@ function loadExtConfig(storage, key, fallbackConfig, catalog) {
       forge: { ...baseInput.forge, ...(parsed.forge || {}) },
       guildStorage: { ...baseInput.guildStorage, ...(parsed.guildStorage || {}) },
       training: { ...baseInput.training, ...(parsed.training || {}) },
+      autoSell: { ...baseInput.autoSell, ...(parsed.autoSell || {}) },
       bot24hConfig: { ...baseInput.bot24hConfig, ...(parsed.bot24hConfig || {}) },
       tabernaSync: false,
       allianceChat: false,
@@ -153,6 +160,7 @@ function mergeConfigPatch(currentConfig, patch, catalog) {
     forge: { ...base.forge, ...(src.forge && typeof src.forge === 'object' ? src.forge : {}) },
     guildStorage: { ...base.guildStorage, ...(src.guildStorage && typeof src.guildStorage === 'object' ? src.guildStorage : {}) },
     training: { ...base.training, ...(src.training && typeof src.training === 'object' ? src.training : {}) },
+    autoSell: { ...base.autoSell, ...(src.autoSell && typeof src.autoSell === 'object' ? src.autoSell : {}) },
     bot24hConfig: { ...base.bot24hConfig, ...(src.bot24hConfig && typeof src.bot24hConfig === 'object' ? src.bot24hConfig : {}) },
     tabernaSync: false,
     allianceChat: false,
@@ -216,6 +224,10 @@ function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, l
     } else if (JSON.stringify(targetConfig.training || null) !== JSON.stringify(next.training || null)) {
       state.trainingNextAt = 0;
       state.trainingRetryAt = 0;
+    }
+    if (!next.modules.autoSell || JSON.stringify(targetConfig.autoSell || null) !== JSON.stringify(next.autoSell || null)) {
+      state.autoSellNextAt = 0;
+      state.autoSellRetryAt = 0;
     }
   }
 

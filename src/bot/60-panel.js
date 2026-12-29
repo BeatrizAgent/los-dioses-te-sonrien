@@ -1514,6 +1514,62 @@
               combatTick();
               await ackRemoteCommand(cmd.id, true, 'Ciclo modular de subasta lanzado.');
             }
+          } else if (cmd.action === 'guild_market_sell') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              const p = cmd.params && typeof cmd.params === 'object' ? cmd.params : {};
+              const hasId = (typeof p.basis === 'string' && /^18-\d+$/.test(p.basis)) || (typeof p.name === 'string' && p.name.trim().length > 0);
+              const q = Number.isInteger(p.quality) ? p.quality : Number.isInteger(Number(p.quality)) ? Number(p.quality) : 0;
+              const amt = Number(p.amount);
+              const price = Number(p.price);
+              if (state.guildMarketTx || (p.server !== undefined && p.server !== host.split('.')[0]) || (p.character !== undefined && p.character !== accountName) || !hasId || q < -1 || q > 4 || !Number.isInteger(amt) || amt < 1 || amt > 1000 || !Number.isSafeInteger(price) || price < 1) {
+                await ackRemoteCommand(cmd.id, false, 'Mercado alianza (venta): parámetros inválidos u operación previa activa.');
+                continue;
+              }
+              state.guildMarketTx = {
+                cmdId: cmd.id,
+                kind: 'sell',
+                stage: 'pullStorage',
+                basis: typeof p.basis === 'string' ? p.basis : null,
+                name: typeof p.name === 'string' ? p.name.trim() : null,
+                quality: q,
+                amount: amt,
+                price,
+                duration: ['1', '2', '3'].includes(String(p.duration || '')) ? String(p.duration) : '3',
+                at: Date.now(),
+              };
+              state.message = 'Mercado alianza: orden remota de venta recibida.';
+              save(); renderStatus(); combatTick();
+            }
+          } else if (cmd.action === 'guild_market_buy') {
+            if (captcha()) {
+              await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
+            } else {
+              const p = cmd.params && typeof cmd.params === 'object' ? cmd.params : {};
+              const maxPrice = Number(p.maxPrice ?? p.price);
+              const exactPrice = p.exactPrice != null ? Number(p.exactPrice) : (p.price != null ? Number(p.price) : null);
+              if (state.guildMarketTx || (p.server !== undefined && p.server !== host.split('.')[0]) || (p.character !== undefined && p.character !== accountName) || typeof p.seller !== 'string' || !p.seller.trim() || !Number.isSafeInteger(maxPrice) || maxPrice < 1) {
+                await ackRemoteCommand(cmd.id, false, 'Mercado alianza (compra): vendedor o precio máximo inválido u operación activa.');
+                continue;
+              }
+              state.guildMarketTx = {
+                cmdId: cmd.id,
+                kind: 'buy',
+                stage: 'scan',
+                seller: p.seller.trim(),
+                basis: typeof p.basis === 'string' && /^\d+-\d+$/.test(p.basis) ? p.basis : null,
+                name: typeof p.name === 'string' && p.name.trim() ? p.name.trim() : null,
+                quality: p.quality != null && Number.isInteger(Number(p.quality)) ? Number(p.quality) : null,
+                minAmount: p.minAmount != null && Number.isInteger(Number(p.minAmount)) && Number(p.minAmount) >= 1 ? Number(p.minAmount) : 1,
+                maxPrice,
+                exactPrice: exactPrice != null && Number.isSafeInteger(exactPrice) && exactPrice >= 1 ? exactPrice : null,
+                storeAfter: p.storeAfter !== false,
+                at: Date.now(),
+              };
+              state.message = 'Mercado alianza: orden remota de compra recibida.';
+              save(); renderStatus(); combatTick();
+            }
           } else if (cmd.action === 'prepare_sleep') {
             const hasCritical = () => Boolean(state.repairTx || state.goldTx || state.foodBuyTx || state.npcFoodTx || (state.smeltTx && !state.smeltTx.blocked) || state.auctionTx);
             state.running = false;
@@ -2026,7 +2082,7 @@
   function runtimeErrorLocation(error) {
     // Solo nombres conocidos: nunca guardar mensaje, URL, cuenta ni pila completa.
     const stack=typeof error?.stack==='string' ? error.stack : '';
-    const known=['safeRepairTick','repairTick','safeSmeltingTick','smeltingTick','safeForgeModuleTick','forgeModuleTick','safeGuildStorageTick','guildStorageModuleTick','safeTrainingTick','trainingTick','bot24hFinanceTick','foodMarketTick','npcFoodTick','goldTick','packageFoodTick','healTick','auctionTick','questTick','pveTick','pveStallTick','checkTurmaParticipation','templePrayTick','templeEndPrayerTick','combatTick'];
+    const known=['safeRepairTick','repairTick','safeSmeltingTick','smeltingTick','safeForgeModuleTick','forgeModuleTick','safeGuildStorageTick','guildStorageModuleTick','safeTrainingTick','trainingTick','safeAutoSellTick','autoSellTick','safeGuildMarketCmdTick','guildMarketCmdTick','bot24hFinanceTick','foodMarketTick','npcFoodTick','goldTick','packageFoodTick','healTick','auctionTick','questTick','pveTick','pveStallTick','checkTurmaParticipation','templePrayTick','templeEndPrayerTick','combatTick'];
     const lines=stack.split('\n');
     for (const line of lines) {
       const match=line.match(/(?:^\s*at\s+|^)([A-Za-z][A-Za-z0-9_]*)\s*(?:@|\s*\()/);

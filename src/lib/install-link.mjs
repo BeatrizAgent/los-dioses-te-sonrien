@@ -29,6 +29,12 @@ export function configToSearch(input) {
     if (input.training.targetBase) params.set('trainTarget', String(input.training.targetBase));
     if (input.training.trainFirst === true) params.set('trainFirst', '1');
   }
+  if (input.modules.autoSell && input.autoSell) {
+    if (Array.isArray(input.autoSell.categories) && input.autoSell.categories.length) params.set('asCats', input.autoSell.categories.join(','));
+    if (input.autoSell.maxQuality != null) params.set('asQ', String(input.autoSell.maxQuality));
+    if (input.autoSell.goldCap) params.set('asCap', String(input.autoSell.goldCap));
+    if (input.autoSell.protectCore === false) params.set('asCore', '0');
+  }
   if (input.bot24h === true) {
     params.set('bot24h', '1');
     if (input.bot24hConfig) {
@@ -61,6 +67,13 @@ export function searchToConfig(params) {
   if (params.has('auction') && ((!auctionKeys.length && params.get('remoteControl') !== '1') || !keys.includes('auction') || auctionKeys.some(k => !['antonius','gaius','food'].includes(k)))) throw new TypeError('Selección de subasta no válida.');
   const auction = keys.includes('auction') ? { antoniusLucius: auctionKeys.includes('antonius'), gaiusMarcellus: auctionKeys.includes('gaius'), usableFood: auctionKeys.includes('food'), goldReserve: params.has('auctionReserve') ? Number(params.get('auctionReserve')) : 50000, packageFoodLimit: params.has('auctionFoodCap') ? Number(params.get('auctionFoodCap')) : 20 } : undefined;
   const training = keys.includes('training') ? { priority: params.get('training') || 'cheapest', sellScrolls: params.get('trainSell') !== '0', ...(params.has('trainRes') ? { goldReserve: Number(params.get('trainRes')) } : {}), ...(params.has('trainTarget') ? { targetBase: Number(params.get('trainTarget')) } : {}), ...(params.has('trainFirst') ? { trainFirst: params.get('trainFirst') === '1' } : {}) } : undefined;
+  if (params.has('asCore') && !['0', '1'].includes(params.get('asCore'))) throw new TypeError('Selección de protección Core no válida.');
+  const autoSell = keys.includes('autoSell') ? {
+    ...(params.has('asCats') ? { categories: params.get('asCats').split(',').filter(Boolean).map(Number) } : {}),
+    ...(params.has('asQ') ? { maxQuality: params.get('asQ') } : {}),
+    ...(params.has('asCap') ? { goldCap: Number(params.get('asCap')) } : {}),
+    ...(params.has('asCore') ? { protectCore: params.get('asCore') !== '0' } : {}),
+  } : undefined;
   const bot24hConfig = bot24h ? {
     ...(params.has('b24Min') ? { minBid: Number(params.get('b24Min')) } : {}),
     ...(params.has('b24Max') ? { maxBid: Number(params.get('b24Max')) } : {}),
@@ -68,5 +81,5 @@ export function searchToConfig(params) {
     ...(params.has('b24Sell') ? { sellScrolls: params.get('b24Sell') !== '0' } : {}),
     ...(params.has('b24Claim') ? { claimGold: params.get('b24Claim') !== '0' } : {}),
   } : undefined;
-  return { allianceMember: params.get('member') || '', tabernaSync: params.get('taberna') === '1', allianceChat: params.get('allianceChat') === '1', remoteControl: params.get('remoteControl') === '1', marketProfile: params.get('marketProfile') || '', playerLevel: params.get('level'), campaignRegion: params.get('region'), modules: Object.fromEntries(MODULE_KEYS.map(key => [key, keys.includes(key)])), pvp:{arena:pvpKeys.includes('arena'),turma:pvpKeys.includes('turma'),...(params.has('blacklist')?{blacklistOnly:params.get('blacklist')==='1'}:{})}, expeditionAreaId: params.get('area'), expeditionEnemyId: params.get('enemy'), dungeonId: params.get('dungeon'), dungeonLossLimit: params.has('losses') ? params.get('losses') : undefined, smeltingPriority: params.get('smelting') || 'crystal', ...(params.has('smeltFirst')?{smeltFirst:params.get('smeltFirst')==='1'}:{}), ...(bot24h ? { bot24h: true, bot24hConfig } : {}), ...(training ? { training } : {}), auction };
+  return { allianceMember: params.get('member') || '', tabernaSync: params.get('taberna') === '1', allianceChat: params.get('allianceChat') === '1', remoteControl: params.get('remoteControl') === '1', marketProfile: params.get('marketProfile') || '', playerLevel: params.get('level'), campaignRegion: params.get('region'), modules: Object.fromEntries(MODULE_KEYS.map(key => [key, keys.includes(key)])), pvp:{arena:pvpKeys.includes('arena'),turma:pvpKeys.includes('turma'),...(params.has('blacklist')?{blacklistOnly:params.get('blacklist')==='1'}:{})}, expeditionAreaId: params.get('area'), expeditionEnemyId: params.get('enemy'), dungeonId: params.get('dungeon'), dungeonLossLimit: params.has('losses') ? params.get('losses') : undefined, smeltingPriority: params.get('smelting') || 'crystal', ...(params.has('smeltFirst')?{smeltFirst:params.get('smeltFirst')==='1'}:{}), ...(bot24h ? { bot24h: true, bot24hConfig } : {}), ...(training ? { training } : {}), ...(autoSell ? { autoSell } : {}), auction };
 }

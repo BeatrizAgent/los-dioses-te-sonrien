@@ -174,7 +174,7 @@
       if(visible(document.querySelector('.paging_right_step'))){if(page>=100 || !go(page+1))skipHealing('No se pudo abrir la siguiente página de paquetes.');return true;}
       if (!collecting && BUILD_CONFIG.modules.foodMarket && !scan.sawUnavailable && !state.foodBuyTx && Date.now()>=(state.foodBuyRetryAt||0)) state.foodBuyNeeded=true;
       else if (!collecting && BUILD_CONFIG.modules.healing && !scan.sawUnavailable && !state.npcFoodTx && Date.now()>=(state.npcFoodRetryAt||0)) state.npcFoodNeeded=true;
-      skipHealing(scan.sawUnavailable ? 'Sin alimentos trasladables o espacio no verificable; revisaré después.' : collecting ? 'Sin utilizables en paquetes; continúo.' : 'Sin alimento utilizable en paquetes; continúo.', collecting && !scan.sawUnavailable ? 600000 : 0); return true;
+      skipHealing(scan.sawUnavailable ? 'Sin alimentos trasladables o espacio no verificable; revisaré después.' : collecting ? 'Sin utilizables en paquetes; continúo.' : 'Sin alimento utilizable en paquetes; continúo.', collecting ? 600000 : 0); return true;
     }
     const hash=food.item.getAttribute('data-hash');
     state.pendingPackageFood={hash,name:food.name,before:inventory.filter(x=>x.getAttribute('data-hash')===hash).length,at:Date.now()};

@@ -95,6 +95,30 @@ test('stallRecoveryTick limpia state.pending huérfano fuera de mod=quests', () 
   assert.equal(state.pending, null);
 });
 
+test('questTick fija enfriamiento ocioso cuando misiones están llenas y sin reinicio disponible', () => {
+  const start = missionsSource.indexOf('  function act(el, fingerprint) {');
+  const end = missionsSource.indexOf('  // La selección interna puede cambiar', start);
+  const now = 1_700_000_000_000;
+  const doc = {
+    querySelector: s => (s === '#qcategory_grouparena' || s === '#quest_footer_reroll' ? {} : s === '#content' ? { textContent: 'Misiones aceptadas: 5 / 5' } : null),
+    querySelectorAll: () => [],
+  };
+  const state = { running: true, pending: null, statsEvents: [], questRetryAt: 0 };
+  const ctx = {
+    Date: { now: () => now },
+    URL, Number,
+    ownerActive: true, mod: 'quests', state,
+    location: { origin: 'https://s64-es.gladiatus.gameforge.com', href: 'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=quests' },
+    document: doc,
+    captcha: () => false, verified: () => true, visible: () => false,
+    category: () => '', relevant: () => false, safeLink: () => false,
+    parseGold: () => 0, renderStatus() {}, save() {}, log() {}, stop() {},
+  };
+  vm.runInNewContext(`${missionsSource.slice(start, end)}\nthis.questTick = questTick;`, ctx);
+  ctx.questTick();
+  assert.equal(state.questIdleRetryAt, now + 300000);
+});
+
 test('forgeCraftTick usa fallback a ciudad si submod=forge no está en el menú actual', () => {
   const start = marketSource.indexOf('  function forgeCraftTick(tx) {');
   const end = marketSource.indexOf('  // Recogida de una pieza identificada', start);

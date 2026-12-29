@@ -48,3 +48,11 @@ test('el enlace conserva el límite y los enlaces antiguos mantienen tres derrot
   assert.match(await (await handler(new Request(`https://example.com/los-dioses-te-sonrien.user.js?${params}`))).text(), /"lossLimit":3/);
   for (const invalid of ['0', '11', '1.5', '']) { params.set('losses', invalid); assert.equal(handler(new Request(`https://example.com/los-dioses-te-sonrien.user.js?${params}`)).status, 400); }
 });
+
+test('autoSell se serializa y reconstruye correctamente en enlaces', () => {
+  const input = { ...WITH_MEMBER, modules: { ...DEFAULT_CONFIG.modules, autoSell: true }, autoSell: { categories: [20, 6, 9, 2], maxQuality: '2', goldCap: 10000000, protectCore: false } };
+  const params = configToSearch(input);
+  const parsed = searchToConfig(params);
+  assert.equal(parsed.modules.autoSell, true);
+  assert.deepEqual(parsed.autoSell, input.autoSell);
+});

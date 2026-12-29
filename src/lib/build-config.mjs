@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'forge', 'guildStorage', 'training'];
+export const MODULE_KEYS = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'forge', 'guildStorage', 'training', 'autoSell'];
 
 export const DEFAULT_CONFIG = Object.freeze({
   playerLevel: 20,
@@ -18,6 +18,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     forge: false,
     guildStorage: false,
     training: false,
+    autoSell: false,
   }),
   expeditionAreaId: 'af-voodoo-temple',
   expeditionEnemyId: 'af-voodoo-temple-cobra',
@@ -52,6 +53,12 @@ export const DEFAULT_CONFIG = Object.freeze({
     goldReserve: 2000,
     targetBase: 0,
     trainFirst: false,
+  }),
+  autoSell: Object.freeze({
+    categories: Object.freeze([20, 6, 9]),
+    maxQuality: '1',
+    goldCap: 0,
+    protectCore: true,
   }),
   bot24h: false,
   bot24hConfig: Object.freeze({
@@ -202,7 +209,17 @@ export function normalizeBuildConfig(input, catalog) {
     targetBase: Number.isInteger(rawTargetBase) && rawTargetBase >= 0 && rawTargetBase <= 999 ? rawTargetBase : 0,
     trainFirst: rawTr.trainFirst === true,
   };
-  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, smeltPurple, smeltOrange, smeltRed, smeltPrefixes, forge, guildStorage, training, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
+  const validAutoSellCats = [20, 6, 9, 1, 2, 3, 4, 5, 8];
+  const rawAs = input.autoSell && typeof input.autoSell === 'object' ? input.autoSell : {};
+  const rawAsCats = Array.isArray(rawAs.categories) ? rawAs.categories.map(Number).filter(c => validAutoSellCats.includes(c)) : [];
+  const rawAsGoldCap = rawAs.goldCap == null ? 0 : Number(rawAs.goldCap);
+  const autoSell = {
+    categories: rawAsCats.length ? [...new Set(rawAsCats)] : [20, 6, 9],
+    maxQuality: ['-1', '0', '1', '2'].includes(String(rawAs.maxQuality)) ? String(rawAs.maxQuality) : '1',
+    goldCap: Number.isSafeInteger(rawAsGoldCap) && rawAsGoldCap >= 0 ? rawAsGoldCap : 0,
+    protectCore: rawAs.protectCore !== false,
+  };
+  return { playerLevel, campaignRegion: requestedRegion || targetRegion, modules, pvp, expedition, dungeon, smeltingPriority, smeltFirst, smeltPurple, smeltOrange, smeltRed, smeltPrefixes, forge, guildStorage, training, autoSell, bot24h, bot24hConfig, marketProfile, blockedMarketSellers, foodSaleLimit, auction, tabernaSync: input.tabernaSync === true, allianceChat: input.allianceChat === true, remoteControl: input.remoteControl === true };
 }
 
 export function buildUserscript(config, fragments) {

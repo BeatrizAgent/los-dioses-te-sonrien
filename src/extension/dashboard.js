@@ -774,7 +774,57 @@
           render();
         }, 'mercado'));
 
-        scroll.append(healCard, trainCard, sellerCard);
+        draft.autoSell = draft.autoSell || { categories: [20, 6, 9], maxQuality: '1', goldCap: 0, protectCore: true };
+        const asCard = makeEl('div', 'card');
+        asCard.append(makeEl('div', 'card-title', 'Autoventa a mercaderes'));
+        asCard.append(makeSwitchRow('Autoventa automática en NPCs', 'Saca de baúles/paquetes pergaminos, anillos, amuletos o equipo sobrante y los vende al mercader (protege Core, materiales, naranja y rojo).', draft.modules.autoSell === true, val => {
+          draft.modules.autoSell = val;
+          render();
+        }, 'mercado'));
+        const asGrid = makeEl('div', 'field-grid');
+        const asf1 = makeEl('div', 'field');
+        asf1.append(makeEl('label', '', 'Categorías'));
+        const asCatSel = makeEl('select', 'select');
+        const curAsCats = Array.isArray(draft.autoSell.categories) && draft.autoSell.categories.length ? draft.autoSell.categories.join(',') : '20,6,9';
+        for (const [val, label] of [
+          ['20,6,9', 'Pergaminos, anillos y amuletos'],
+          ['20', 'Solo pergaminos'],
+          ['6,9', 'Solo anillos y amuletos'],
+          ['20,6,9,1,2,3,4,5,8', 'Todo equipo y pergaminos vendibles'],
+        ]) {
+          const opt = document.createElement('option');
+          opt.value = val; opt.textContent = label;
+          if (curAsCats === val) opt.selected = true;
+          asCatSel.append(opt);
+        }
+        asCatSel.onchange = () => { draft.autoSell.categories = asCatSel.value.split(',').map(Number).filter(Boolean); };
+        asf1.append(asCatSel);
+        const asf2 = makeEl('div', 'field');
+        asf2.append(makeEl('label', '', 'Calidad máxima'));
+        const asQSel = makeEl('select', 'select');
+        for (const [val, label] of [['-1', 'Solo blanco'], ['0', 'Hasta verde'], ['1', 'Hasta azul'], ['2', 'Hasta lila']]) {
+          const opt = document.createElement('option');
+          opt.value = val; opt.textContent = label;
+          if (String(draft.autoSell.maxQuality ?? '1') === val) opt.selected = true;
+          asQSel.append(opt);
+        }
+        asQSel.onchange = () => { draft.autoSell.maxQuality = asQSel.value; };
+        asf2.append(asQSel);
+        const asf3 = makeEl('div', 'field');
+        asf3.append(makeEl('label', '', 'Tope de oro en mano (0 = sin límite)'));
+        const asCapInp = makeEl('input', 'input');
+        asCapInp.type = 'number'; asCapInp.min = '0'; asCapInp.step = '50000';
+        asCapInp.value = String(draft.autoSell.goldCap ?? 0);
+        asCapInp.onchange = () => { draft.autoSell.goldCap = Number(asCapInp.value); };
+        asf3.append(asCapInp);
+        asGrid.append(asf1, asf2, asf3);
+        asCard.append(asGrid);
+        asCard.append(makeSwitchRow('Proteger Core y objetos vinculados', 'Evita vender Lucius, Antonius, Gaius, Marcellus, Ichorus, Sebastianus y piezas vinculadas al alma.', draft.autoSell.protectCore !== false, val => {
+          draft.autoSell.protectCore = val;
+          render();
+        }, 'mercado'));
+
+        scroll.append(healCard, trainCard, asCard, sellerCard);
       } else if (activeTab === 'forja') {
         const aucCard = makeEl('div', 'card');
         aucCard.append(makeSwitchRow('Vender alimentos en alianza', 'Prioriza el ciclo de venta y vuelve después a las demás tareas.', draft.modules.foodSale, val => {

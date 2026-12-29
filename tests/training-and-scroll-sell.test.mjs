@@ -446,3 +446,261 @@ test('acquireScrollForSale revisa baúles II-IV aunque baúl I tenga hueco y esp
   assert.equal(x.state.bot24hScrollTx.bagNumber, '513');
   assert.equal(x.state.bot24hScrollTx.hash, 'scr-bag2');
 });
+
+test('autoSell valida configuración, protege materiales/core/naranja/rojo/vinculados y vende anillos y pergaminos en NPC', () => {
+  const cfg = normalizeBuildConfig({
+    ...DEFAULT_CONFIG,
+    modules: { ...DEFAULT_CONFIG.modules, autoSell: true },
+    autoSell: { categories: [20, 6, 9, 18, 7], maxQuality: '3', goldCap: 5000000, protectCore: true },
+  }, catalog);
+  assert.deepEqual(cfg.autoSell, { categories: [20, 6, 9], maxQuality: '1', goldCap: 5000000, protectCore: true });
+  const qs = configToSearch(cfg);
+  assert.equal(qs.get('asCats'), '20,6,9');
+  assert.equal(qs.get('asCap'), '5000000');
+  const back = searchToConfig(qs);
+  assert.deepEqual(back.autoSell, { categories: [20, 6, 9], maxQuality: '1', goldCap: 5000000 });
+
+  const makeEl = ({ basis, q = '1', cls = [], name = 'Anillo de Oro', val = '42000', hash = 'h-ok', reserved = 'false', soul = false }) => ({
+    classList: { contains: c => cls.includes(c) },
+    getAttribute: k => ({
+      'data-basis': basis,
+      'data-quality': q,
+      'data-hash': hash,
+      'data-measurement-x': '1',
+      'data-measurement-y': '1',
+      'data-price-gold': val,
+      'data-reserved': reserved,
+      'data-tooltip': JSON.stringify([[[name], ...(soul ? [['Vinculado al alma de: Zeus']] : [])]]),
+    }[k] ?? null),
+  });
+
+  let gold = 100000;
+  let soldInShop = false;
+  let dragged = 0;
+  const ringEl = makeEl({ basis: '6-3', q: '1', cls: ['item-i-blue'], name: 'Anillo de Zafiro', val: '45000', hash: 'ring-1' });
+  const shopRing = { getAttribute: k => k === 'data-hash' ? 'ring-1' : null };
+  const bag2 = { classList: { contains: c => c === 'current' }, getAttribute: k => k === 'data-bag-number' ? '513' : k === 'data-available' ? 'true' : null };
+  const shop = { offsetWidth: 64, offsetHeight: 64, getBoundingClientRect: () => ({ left: 0, top: 0, width: 64, height: 64 }), querySelectorAll: () => (soldInShop ? [shopRing] : []) };
+  const inv = { querySelectorAll: () => (soldInShop ? [] : [ringEl]) };
+  const vendorLink = { href: 'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=inventory&sub=4&sh=x', textContent: 'Alquimista' };
+
+  const x = makeSetup({
+    mod: 'overview',
+    params: new URLSearchParams('mod=overview'),
+    BUILD_CONFIG: { modules: { autoSell: true }, autoSell: { categories: [20, 6, 9], maxQuality: '1', goldCap: 145000, protectCore: true } },
+    goldBalance: () => gold,
+    document: {
+      querySelector: s => {
+        if (s.includes('data-bag-number="513"') || s.includes('a.current[data-bag-number]')) return bag2;
+        if (s === '#inv') return inv;
+        if (s === '#shop') return shop;
+        return null;
+      },
+      querySelectorAll: s => (s.includes('#mainmenu a[href]') ? [vendorLink] : []),
+    },
+    inventoryItemByHash: h => (!soldInShop && h === 'ring-1' ? ringEl : null),
+    dragFood: () => { dragged++; soldInShop = true; gold += 45000; return true; },
+  });
+
+  // Rechaza materiales (18-x), comida (7-x), naranja/rojo, reservados, vinculados y nombres Core
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '18-37', name: 'Tintura de la resistencia' })), null);
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '7-1', name: 'Manzana' })), null);
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '6-3', q: '3', cls: ['item-i-orange'], name: 'Anillo Naranja' })), null);
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '6-3', q: '2', cls: ['item-i-purple'], name: 'Anillo Lila' })), null);
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '6-3', name: 'Anillo Lucius de la Delicadeza' })), null);
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '6-3', name: 'Anillo normal', reserved: 'true' })), null);
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '6-3', name: 'Anillo normal', soul: true })), null);
+  assert.equal(x.ctx.autoSellItemDetails(makeEl({ basis: '20-5', name: 'Pergaminos Lucius' })), null);
+  assert.ok(x.ctx.autoSellItemDetails(ringEl));
+  assert.ok(x.ctx.autoSellItemDetails(makeEl({ basis: '20-9', name: 'Pergaminos de la Prisa' })));
+
+  // Vende anillo del baúl II y respeta tope de oro 145.000 tras cobrar
+  assert.equal(x.ctx.autoSellTick(), true);
+  assert.equal(x.state.autoSellTx.stage, 'npc');
+  x.ctx.mod = 'inventory';
+  x.ctx.params = new URLSearchParams('mod=inventory&sub=4&subsub=2');
+  assert.equal(x.ctx.autoSellTick(), true);
+  assert.equal(dragged, 1);
+  assert.equal(x.state.autoSellTx.stage, 'npcSold');
+  assert.equal(x.ctx.autoSellTick(), true);
+  assert.equal(x.state.autoSellTx, null);
+  assert.equal(x.state.autoSellSoldCount, 1);
+  assert.equal(gold, 145000);
+  assert.equal(x.ctx.autoSellTick(), false);
+
+  // Confirma venta en npcSold aunque haya entrado oro adicional simultáneo
+  x.ctx.mod = 'inventory';
+  x.ctx.params = new URLSearchParams('mod=inventory&sub=4&subsub=2');
+  x.state.autoSellTx = { hash: 'ring-1', basis: '6-3', category: 6, name: 'Anillo de Zafiro', value: 45000, width: 1, height: 1, bagNumber: '513', stage: 'npcSold', targetKey: '4:2', balanceBefore: 50000, at: 1000000 };
+  gold = 101336;
+  assert.equal(x.ctx.autoSellTick(), true);
+  assert.equal(x.state.autoSellTx, null);
+  assert.equal(x.state.autoSellSoldCount, 2);
+});
+
+test('guildMarketCmdTick anuncia material del Horreum y compra oferta del vendedor indicado', () => {
+  // 1) Venta: pullStorage -> collectPackage -> marketNav -> marketDrop -> marketVerify
+  let delivered = 0, marketSubmitted = 0, gold = 500000, inInv = false, inDrop = false;
+  const matEl = {
+    classList: { contains: c => c === 'item-i-purple' },
+    getBoundingClientRect: () => ({ left: 2, top: 2, width: 32, height: 32 }),
+    getAttribute: k => ({
+      'data-hash': 'mat-22-purple',
+      'data-basis': '18-22',
+      'data-amount': '10',
+      'data-quality': '2',
+      'data-measurement-x': '1',
+      'data-measurement-y': '1',
+      'data-tooltip': JSON.stringify([[['Amatista']]]),
+    }[k] ?? null),
+  };
+  const typeSel = { value: '', options: [{ value: '22', textContent: 'Amatista' }], dispatchEvent() {} };
+  const qualSel = { value: '', dispatchEvent() {} };
+  const amtIn = { value: '', getAttribute: k => k === 'data-max' ? JSON.stringify({ '22': { '2': 25 } }) : null, dispatchEvent() {} };
+  const deliverBtn = { click: () => { delivered++; } };
+  const bag1 = { classList: { contains: c => c === 'current' }, getAttribute: k => k === 'data-bag-number' ? '512' : k === 'data-available' ? 'true' : null, click() {} };
+  const inv = { offsetWidth: 256, offsetHeight: 160, getBoundingClientRect: () => ({ left: 0, top: 0, width: 256, height: 160 }), querySelectorAll: () => (inInv ? [matEl] : []) };
+  const pkgBox = { querySelectorAll: () => [] };
+  const dropZone = { querySelector: () => (inDrop ? matEl : null), getBoundingClientRect: () => ({ left: 100, top: 0, width: 32, height: 32 }) };
+  const priceEl = { value: '', dispatchEvent() {} };
+  const durEl = { value: '', dispatchEvent() {} };
+  const feeEl = { textContent: '40000' };
+  const submitBtn = { disabled: false, outerHTML: '<input name="anbieten">', click: () => { marketSubmitted++; inInv = false; inDrop = false; } };
+  const sellForm = {
+    querySelector: s => (s.includes('sellid') ? { value: inDrop ? '999' : '' } : s.includes('anbieten') ? submitBtn : null),
+  };
+  const navMarket = { href: 'https://s65-es.gladiatus.gameforge.com/game/index.php?mod=guildMarket&sh=x' };
+
+  const x = makeSetup({
+    mod: 'forge',
+    sub: 'storage',
+    params: new URLSearchParams('mod=forge&submod=storage&sh=x'),
+    goldBalance: () => gold,
+    goldPageOpenedAt: 0,
+    accountName: 'Carrazera',
+    goldNav: () => true,
+    gridFreeRect: () => ({ left: 0, top: 0, width: 32, height: 32 }),
+    guildItemQuality: el => (el?.classList?.contains('item-i-purple') ? 2 : 0),
+    guildItemMatches: (el, spec) => el?.getAttribute('data-basis') === spec?.basis && Number(el?.getAttribute('data-amount')) === spec?.amount,
+    state: {
+      running: false,
+      guildMarketTx: { cmdId: 'cmd-sell-1', kind: 'sell', stage: 'pullStorage', basis: '18-22', name: 'Amatista', quality: 2, amount: 10, price: 1000000, duration: '3', at: 2000000 },
+    },
+    document: {
+      createEvent: () => ({ initEvent() {} }),
+      querySelector: s => ({
+        '#remove-resource-type': typeSel,
+        '#remove-resource-quality': qualSel,
+        '#remove-resource-amount': amtIn,
+        '#remove-deliver': deliverBtn,
+        '#inv': inv,
+        '#packages': pkgBox,
+        '#inventory_nav a[data-bag-number="512"]': bag1,
+        '#market_sell .ui-droppable': dropZone,
+        '#sellForm': sellForm,
+        '#preis': priceEl,
+        '#dauer': durEl,
+        '#marktgebuehren': feeEl,
+      }[s] || (s.includes('mod=guildMarket') ? navMarket : null)),
+      querySelectorAll: () => [],
+    },
+    inventoryItemByHash: h => (inInv && h === 'mat-22-purple' ? matEl : null),
+    dragFood: () => { inDrop = true; return true; },
+  });
+
+  assert.equal(x.ctx.guildMarketCmdTick(), true);
+  assert.equal(delivered, 1);
+  assert.equal(x.state.guildMarketTx.stage, 'collectPackage');
+
+  x.ctx.mod = 'packages';
+  x.ctx.sub = '';
+  x.advance(2000);
+  inInv = true;
+  assert.equal(x.ctx.guildMarketCmdTick(), true);
+  assert.equal(x.state.guildMarketTx.stage, 'marketNav');
+
+  x.ctx.mod = 'guildMarket';
+  assert.equal(x.ctx.guildMarketCmdTick(), true);
+  assert.equal(x.state.guildMarketTx.stage, 'marketDrop');
+  assert.equal(inDrop, true);
+
+  assert.equal(x.ctx.guildMarketCmdTick(), true);
+  assert.equal(marketSubmitted, 1);
+  assert.equal(x.state.guildMarketTx.stage, 'marketVerify');
+
+  x.advance(3000);
+  assert.equal(x.ctx.guildMarketCmdTick(), false);
+  assert.equal(x.state.guildMarketTx, undefined);
+  assert.equal(x.state.pendingGuildAcks?.[0]?.ok, true);
+  assert.equal(x.state.pendingGuildAcks?.[0]?.id, 'cmd-sell-1');
+
+  // 2) Compra: scan -> confirmBuy -> activa storeMaterialsTx para materiales 18-x (incluida calidad solo por color de tooltip)
+  let boughtClicked = 0;
+  gold = 5000000;
+  const matMarketEl = {
+    classList: { contains: () => false },
+    getAttribute: k => ({
+      'data-hash': 'mat-25-lime',
+      'data-basis': '18-25',
+      'data-amount': '10',
+      'data-tooltip': JSON.stringify([[['Zafiro', 'lime; text-shadow: 0 0 2px #000']]]),
+    }[k] ?? null),
+  };
+  const buyBtn = { disabled: false, outerHTML: '<input name="buy">', form: { getAttribute: () => null }, click: () => { boughtClicked++; gold -= 1000000; } };
+  const offerRow = {
+    cells: [
+      { querySelector: () => matMarketEl },
+      { textContent: 'PrimusFlavius' },
+      { textContent: '1.000.000' },
+    ],
+    textContent: 'PrimusFlavius 1.000.000',
+    querySelector: s => (s === 'input[name="buy"]' ? buyBtn : null),
+  };
+  const xb = makeSetup({
+    mod: 'guildMarket',
+    params: new URLSearchParams('mod=guildMarket&sh=x'),
+    accountName: 'Zeus',
+    goldBalance: () => gold,
+    goldPageOpenedAt: 0,
+    goldNav: () => true,
+    guildItemQuality: () => null,
+    state: {
+      guildMarketTx: { cmdId: 'cmd-buy-1', kind: 'buy', stage: 'scan', seller: 'PrimusFlavius', basis: '18-25', quality: 0, minAmount: 10, maxPrice: 1200000, storeAfter: true, at: 2000000 },
+    },
+    document: {
+      querySelector: s => (s === '#market_item_table' ? { querySelectorAll: () => [{}, offerRow] } : null),
+      querySelectorAll: () => [],
+      body: { textContent: 'Página 1 / 1' },
+    },
+  });
+  assert.equal(xb.ctx.guildMarketCmdTick(), true);
+  assert.equal(boughtClicked, 1);
+  assert.equal(xb.state.guildMarketTx.stage, 'confirmBuy');
+
+  xb.advance(3000);
+  assert.equal(xb.ctx.guildMarketCmdTick(), false);
+  assert.equal(xb.state.pendingGuildAcks?.[0]?.ok, true);
+  assert.equal(xb.state.pendingGuildAcks?.[0]?.data?.price, 1000000);
+  assert.equal(xb.state.storeMaterialsTx?.fromPackages, true);
+});
+
+test('trainingTick aplaza 5 min cuando falta oro y no hay pergaminos disponibles para vender', () => {
+  const bag1 = { classList: { contains: c => c === 'current' }, getAttribute: () => 'true' };
+  const pf = { querySelector: s => s === 'input[name="qry"]' ? { value: '' } : s === 'select[name="f"]' ? { value: '20' } : s === 'select[name="fq"]' ? { value: '-1' } : null };
+  const x = makeSetup({
+    now: 2_000_000,
+    mod: 'packages',
+    params: new URLSearchParams('mod=packages&f=20&fq=-1&qry='),
+    state: { running: true, trainingNeedGold: 42000, bot24hFreeScrollBag: '512' },
+    BUILD_CONFIG: { modules: { training: true }, training: { priority: 'strength', sellScrolls: true, goldReserve: 2000 } },
+    goldBalance: () => 10000,
+    document: {
+      querySelector: s => s.includes('512') ? bag1 : s === '#inv' ? { querySelectorAll: () => [] } : s === '#pf' ? pf : s === '#packages' ? { querySelectorAll: () => [] } : null,
+      querySelectorAll: () => [],
+    },
+  });
+  assert.equal(x.ctx.trainingTick(), false);
+  assert.equal(x.state.bot24hScrollRetryAt, 2_300_000);
+  assert.equal(x.state.trainingNeedGold, undefined);
+  assert.equal(x.state.trainingNextAt, 2_300_000);
+});

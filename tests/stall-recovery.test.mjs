@@ -19,3 +19,17 @@ test('error interno activa vigilancia aun sin tareas listas',()=>{const x=setup(
 
 test('desajustes repetidos de expedición permiten recuperar aunque haya navegaciones',()=>{const x=setup();x.state.expeditionMismatchSince=910000;assert.equal(x.c.stallRecoveryTick(),true);assert.equal(x.visits,1);});
 test('desajuste de expedición no interrumpe una transacción pendiente',()=>{const x=setup();x.state.expeditionMismatchSince=910000;x.state.goldTx={stage:'buy',at:999999};assert.equal(x.c.stallRecoveryTick(),false);assert.equal(x.visits,0);});
+test('no recarga en reposo cuando las transacciones están bloqueadas o PvE/PvP aplazados',()=>{
+ for (const mutate of [
+  x=>{x.c.BUILD_CONFIG.modules.expedition=false;x.state.goldTx={stage:'sell',blocked:true,at:1};},
+  x=>{x.state.expeditionRouteRetryAt=1500000;},
+  x=>{x.c.BUILD_CONFIG.modules={expedition:false,arenaCircus:true};x.c.BUILD_CONFIG.pvp={arena:true,blacklistOnly:true};},
+  x=>{x.c.BUILD_CONFIG.modules={expedition:false,arenaCircus:true};x.c.BUILD_CONFIG.pvp={arena:true};x.state.emptyListReloadAt=1050000;}
+ ]) {
+  const x=setup();mutate(x);
+  assert.equal(x.c.stallRecoveryTick(),false);
+  x.advance(95000);
+  assert.equal(x.c.stallRecoveryTick(),false);
+  assert.equal(x.visits,0);
+ }
+});

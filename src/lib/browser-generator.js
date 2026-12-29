@@ -3,7 +3,7 @@ import catalog from '../data/catalog.json';
 import { fragments } from './userscript-fragments.js';
 import { buildUserscript, DEFAULT_CONFIG, eligibleDungeons, eligibleExpeditions, normalizeBuildConfig } from './build-config.mjs';
 
-const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'training'];
+const moduleKeys = ['arenaCircus', 'missions', 'healing', 'foodMarket', 'foodSale', 'expedition', 'dungeon', 'guildGold', 'smelting', 'repair', 'auction', 'training', 'autoSell'];
 let currentObjectUrl = '';
 
 function option(select, value, label) {
@@ -190,6 +190,8 @@ export function initializeGenerator() {
     if (auctionFields) auctionFields.hidden = bot24hOn || !form.querySelector('input[name=auction]').checked;
     const trainingFields = document.querySelector('#training-fields');
     if (trainingFields) trainingFields.hidden = bot24hOn || !form.querySelector('input[name=training]')?.checked;
+    const autoSellFields = document.querySelector('#auto-sell-fields');
+    if (autoSellFields) autoSellFields.hidden = bot24hOn || !form.querySelector('input[name=autoSell]')?.checked;
     const bot24hFields = document.querySelector('#bot24h-fields');
     if (bot24hFields) {
       bot24hFields.hidden = !bot24hOn;
@@ -225,8 +227,9 @@ export function initializeGenerator() {
   form.querySelector('input[name=smelting]')?.addEventListener('change', updateModuleControls);
   form.querySelector('input[name=auction]')?.addEventListener('change', updateModuleControls);
   form.querySelector('input[name=training]')?.addEventListener('change', updateModuleControls);
+  form.querySelector('input[name=autoSell]')?.addEventListener('change', updateModuleControls);
   document.querySelector('#bot24h-mode')?.addEventListener('change', () => { error.hidden = true; result.hidden = true; updateModuleControls(); });
-  for (const id of ['#auction-antonius','#auction-food','#auction-reserve','#training-priority','#training-gold-reserve','#training-target-base','#training-first','#training-sell-scrolls','#bot24h-min-bid','#bot24h-max-bid','#bot24h-gold-reserve','#bot24h-sell-scrolls','#bot24h-claim-gold']) {
+  for (const id of ['#auction-antonius','#auction-food','#auction-reserve','#training-priority','#training-gold-reserve','#training-target-base','#training-first','#training-sell-scrolls','#auto-sell-categories','#auto-sell-quality','#auto-sell-gold-cap','#auto-sell-protect-core','#bot24h-min-bid','#bot24h-max-bid','#bot24h-gold-reserve','#bot24h-sell-scrolls','#bot24h-claim-gold']) {
     document.querySelector(id)?.addEventListener('change', () => { result.hidden = true; error.hidden = true; });
   }
   for (const key of moduleKeys) {
@@ -289,6 +292,12 @@ export function initializeGenerator() {
           targetBase: Number(document.querySelector('#training-target-base')?.value ?? 0),
           trainFirst: document.querySelector('#training-first')?.checked === true,
           sellScrolls: document.querySelector('#training-sell-scrolls')?.checked !== false,
+        } : undefined,
+        autoSell: !bot24h && modules.autoSell ? {
+          categories: String(document.querySelector('#auto-sell-categories')?.value || '20,6,9').split(',').map(Number).filter(Boolean),
+          maxQuality: document.querySelector('#auto-sell-quality')?.value || '1',
+          goldCap: Number(document.querySelector('#auto-sell-gold-cap')?.value ?? 0),
+          protectCore: document.querySelector('#auto-sell-protect-core')?.checked !== false,
         } : undefined,
       };
       const config = normalizeBuildConfig(input, catalog);

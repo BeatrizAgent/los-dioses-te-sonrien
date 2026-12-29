@@ -168,6 +168,7 @@
   }
   const rivalIndex=makeRivalIndex();
   function act(el, fingerprint) {
+    delete state.questIdleRetryAt;
     state.pending = { ...fingerprint, at: Date.now() }; state.message = 'Esperando confirmación del juego…'; log(({accept:'Aceptando misión',restart:'Reiniciando misión',claim:'Cobrando misión',reroll:'Solicitando misiones nuevas'})[fingerprint.kind] + (fingerprint.title ? ': ' + fingerprint.title : ''), 'action'); save(); el.click();
   }
   function questTick() {
@@ -213,12 +214,13 @@
       if (safeLink(button, 'startQuest')) return act(button, {kind:'accept', title:slot.querySelector('.quest_slot_title')?.textContent?.trim() || ''});
     }
     const count = document.querySelector('#content')?.textContent.match(/Misiones aceptadas:\s*(\d+)\s*\/\s*(\d+)/i);
-    if (!count || Number(count[1]) >= Number(count[2])) { state.message = 'Esperando: misiones completas o plazas ocupadas.'; save(); return renderStatus(); }
+    if (!count || Number(count[1]) >= Number(count[2])) { state.questIdleRetryAt = Math.max(state.questIdleRetryAt || 0, Date.now() + 300000); state.message = 'Esperando: misiones completas o plazas ocupadas.'; save(); return renderStatus(); }
     const reroll = document.querySelector('#quest_footer_reroll input[type="button"]');
     const onclick = reroll?.getAttribute('onclick') || '';
     if (visible(reroll) && !reroll.disabled && reroll.value === 'Misiones nuevas' && /submod=resetQuests(?:&|&amp;)/.test(onclick) && !/(rub[ií]|diamant|premium|reducir)/i.test(reroll.outerHTML)) {
       return act(reroll, {kind:'reroll', signature:slots.map(s => s.querySelector('.quest_slot_title')?.textContent.trim()).join('|')});
     }
+    state.questIdleRetryAt = Math.max(state.questIdleRetryAt || 0, Date.now() + 180000);
     state.message = 'Esperando misiones nuevas o fin de tiempo de espera.'; save(); renderStatus();
   }
   // La selección interna puede cambiar por AJAX sin modificar la URL.
