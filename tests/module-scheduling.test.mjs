@@ -95,6 +95,32 @@ test('temporizadores de Arena ausentes permiten visitar misiones', () => {
   assert.deepEqual(calls,['Revisando misiones del Panteón.']);
 });
 
+test('con más de 6 módulos activos, entrenamiento y autoventa ceden paso a mazmorra lista', () => {
+  const calls = [];
+  const bars = {
+    '#cooldown_bar_dungeon': { textContent: '0:00' },
+    '#dungeonpoints_value': { textContent: '12 / 12' },
+  };
+  const state = { running: true, lastQuestVisit: Date.now() - 90000, packageCollectAt: Date.now() + 60000 };
+  const context = {
+    state, ownerActive: true, mod: 'packages', sub: '', params: new URLSearchParams(), Date, Number,
+    BUILD_CONFIG: { modules: { arenaCircus: true, missions: true, healing: true, expedition: true, dungeon: true, smelting: true, auction: true, training: true, autoSell: true }, training: { trainFirst: false } },
+    document: { querySelector: s => bars[s] || (s.includes('mod=quests') ? {} : null), querySelectorAll: () => [] },
+    visible: () => false, captcha: () => false, verified: () => true, lootTick: () => false, pveStallTick: () => false,
+    healthReading: () => ({ current: 1000, maximum: 1000 }), cooldownSeconds: s => (s === '0:00' ? 0 : 10),
+    goldTick: () => false, packageFoodTick: () => false, safeSmeltingTick: () => { calls.push('smelt'); return true; },
+    auctionTick: () => { calls.push('auction'); return true; },
+    safeTrainingTick: () => { calls.push('training'); return true; },
+    safeAutoSellTick: () => { calls.push('autoSell'); return true; },
+    checkTurmaParticipation: () => false,
+    pveTick: () => { calls.push('pve'); return true; },
+    navigation: (_link, purpose) => { calls.push(purpose); return true; },
+    save() {}, log() {},
+  };
+  vm.runInNewContext(combat.slice(combat.indexOf('  function combatTick()')) + '\ncombatTick()', context);
+  assert.deepEqual(calls, ['pve']);
+});
+
 test('búsqueda de alimento aplazada no bloquea oro', () => {
   const calls=[],state={running:true,foodSupportNeeded:true,foodBuyRetryAt:Date.now()+60000};
   const context={state,ownerActive:true,mod:'overview',sub:'',params:new URLSearchParams(),Date,Number,

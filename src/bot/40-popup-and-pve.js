@@ -148,7 +148,12 @@
     if (BUILD_CONFIG.modules.expedition && BUILD_CONFIG.expedition && Date.now()>=(state.expeditionRouteRetryAt||0)) choices.push('expedition');
     if (BUILD_CONFIG.modules.dungeon && BUILD_CONFIG.dungeon && !state.dungeonCombatUnknown && Date.now()>=(state.dungeonRouteRetryAt||0)) choices.push('dungeon');
     if (!choices.length) { if (state.pveTarget==='dungeon') { state.pveTarget=null; save(); } return false; }
-    const ready=key=>{const d=definitions[key],bar=document.querySelector(d.bar),text=document.querySelector(d.points)?.textContent.trim() || '',match=text.match(/^(\d+)(?:\s*\/\s*\d+)?$/),points=match ? Number(match[1]) : NaN;return Number.isSafeInteger(points)&&points>0&&cooldownSeconds(bar?.textContent)===0&&visible(bar?.querySelector('a'));};
+    const readPointsValue = sel => {
+      const text = (document.querySelector(sel)?.textContent || document.querySelector(sel + '_point')?.textContent || '').trim();
+      const m = text.match(/^(\d+)(?:\s*\/\s*\d+)?$/);
+      return m ? Number(m[1]) : NaN;
+    };
+    const ready=key=>{const d=definitions[key],bar=document.querySelector(d.bar),points=readPointsValue(d.points);return Number.isSafeInteger(points)&&points>0&&cooldownSeconds(bar?.textContent)===0&&visible(bar?.querySelector('a'));};
     let selected=choices.includes(state.pveTarget) ? state.pveTarget : null;
     if (state.dungeonReset && choices.includes('dungeon')) selected='dungeon';
     if (!selected || (!ready(selected) && !(selected==='dungeon' && state.dungeonReset))) {
@@ -204,24 +209,35 @@
       }
       // Tras visitar la ciudad, sus enlaces sustituyen el menú de zonas.
       // Volver al territorio solo mediante el enlace GET visible y conocido.
-      if ((!areaLink || areaLoc===null) && visible(document.querySelector('#submenuhead1'))) {
-        const country=[...document.querySelectorAll('#submenuhead1 a.submenuswitch')].find(a=>{
+      if (!areaLink || areaLoc===null) {
+        const countryLinks = visible(document.querySelector('#submenuhead1'))
+          ? [...document.querySelectorAll('#submenuhead1 a.submenuswitch')]
+          : [...document.querySelectorAll('#mainmenu a[href*="mod=map"], #mainnav a[href*="mod=map"]')];
+        const country = countryLinks.find(a=>{
           if (!visible(a)) return false;
           try { const u=new URL(a.getAttribute('href'),location.href); return u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='map' && u.searchParams.get('submod')==='country' && ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).every(k=>['mod','submod','sh'].includes(k)); } catch { return false; }
         });
         if (country) { navigation(country,'Volviendo al territorio para encontrar la zona PvE.'); return true; }
       }
       // Si el menú de ciudad oculta las zonas, el enlace visible de expedición
-      // puede devolvernos al territorio. Nunca iniciar un combate con este enlace.
+      // o mazmorra puede devolvernos al territorio. Nunca iniciar combate aquí.
       if ((!areaLink || areaLoc===null) && Date.now()>=(state.pveTerritoryRetryAt||0)) {
-        const territory=document.querySelector('#cooldown_bar_expedition a');
-        try {
-          const u=new URL(territory?.getAttribute('href'),location.href);
-          const safe=visible(territory) && u.origin===location.origin && u.pathname==='/game/index.php' && u.searchParams.get('mod')==='location' && /^\d+$/.test(u.searchParams.get('loc')||'') && ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).every(k=>['mod','loc','sh'].includes(k));
-          if (safe && (mod!=='location' || params.get('loc')!==u.searchParams.get('loc')) && navigation(territory,'Volviendo al territorio para comprobar la zona PvE.')) {
-            state.pveTerritoryRetryAt=Date.now()+120000;save();return true;
-          }
-        } catch {}
+        const barLinks = selected==='dungeon'
+          ? [document.querySelector('#cooldown_bar_dungeon a'), document.querySelector('#cooldown_bar_expedition a')]
+          : [document.querySelector('#cooldown_bar_expedition a'), document.querySelector('#cooldown_bar_dungeon a')];
+        for (const territory of barLinks) {
+          try {
+            const u=new URL(territory?.getAttribute('href'),location.href);
+            const targetMod = u.searchParams.get('mod');
+            const safe=visible(territory) && u.origin===location.origin && u.pathname==='/game/index.php' && (targetMod==='location' || (selected==='dungeon' && targetMod==='dungeon')) && /^\d+$/.test(u.searchParams.get('loc')||'') && ((p)=>{const keys=[];p.forEach((_,k)=>keys.push(k));return keys;})(u.searchParams).every(k=>['mod','loc','sh'].includes(k));
+            if (safe && (mod!==targetMod || params.get('loc')!==u.searchParams.get('loc')) && navigation(territory,'Volviendo al territorio para comprobar la zona PvE.')) {
+              state.pveTerritoryRetryAt=Date.now()+15000;save();return true;
+            }
+          } catch {}
+        }
+      }
+      if ((!areaLink || areaLoc===null) && Date.now()<(state.pveTerritoryRetryAt||0) && ['quests','forge','auction','training','packages','inventory','guildMarket','reports','map','market'].includes(mod)) {
+        state.pveTarget=null; state.lastPveAt=Date.now(); save(); return false;
       }
       state.pveTarget=null; state.lastPveAt=Date.now();
       if (selected==='dungeon') state.dungeonRouteRetryAt=Date.now()+300000;
@@ -281,7 +297,13 @@
     }
     const dungeon=BUILD_CONFIG.dungeon,difficulty=dungeon.difficulty==='advanced'?'advanced':'normal',inputName=difficulty==='advanced'?'dif2':'dif1',inputLabel=difficulty==='advanced'?'Avanzado':'Normal';
     const enter=document.querySelector('#content input[type="submit"][name="'+inputName+'"]');
-    const reset=state.dungeonReset;
+    let reset=state.dungeonReset;
+    if (reset && (reset.dungeonId!==dungeon.id || reset.phase==='needed')) {
+      const enterReady=inConfiguredArea && mod==='dungeon' && visible(enter) && !enter.disabled;
+      const hasNewDungeonUi=enterReady || (reset.dungeonId!==dungeon.id && inConfiguredArea && mod==='dungeon' && !!document.querySelector('#content img[onclick^="startFight"]'));
+      if (hasNewDungeonUi) { state.dungeonReset=null; state.dungeonLosses=null; reset=null; save(); }
+      else if (reset.dungeonId!==dungeon.id) return deferDungeon('Reinicio pendiente de otra mazmorra.',true);
+    }
     if (reset) {
       if (reset.dungeonId!==dungeon.id) return deferDungeon('Reinicio pendiente de otra mazmorra.',true);
       if (reset.phase==='submitted') {
@@ -293,7 +315,8 @@
         const cancel=[...document.querySelectorAll('#content input[type="submit"]')].find(x=>x.value==='Cancelar Mazmorra' && visible(x) && !x.disabled);
         const instanceName=document.querySelector('#content h3 .dungeon_header_open')?.textContent;
         const instanceTitle=document.querySelector('#content h3')?.textContent || '';
-        const titleMatches=instanceName ? sameName(instanceName)===sameName(dungeon.name) : sameName(instanceTitle).startsWith(sameName(dungeon.name)+' ');
+        const normDungeonName=s=>sameName(s).replace(/^(?:la|el|las|los)\s+/,'').replace(/\bdel\b/g,'de').trim();
+        const titleMatches=instanceName ? normDungeonName(instanceName)===normDungeonName(dungeon.name) : normDungeonName(instanceTitle).startsWith(normDungeonName(dungeon.name)+' ');
         const form=cancel?.form; let u; try { u=new URL(form?.getAttribute('action'),location.href); } catch {}
         const id=form?.querySelector('input[type="hidden"][name="dungeonId"]');
         const csrf=form?.querySelector('input[type="hidden"][name="csrf_token"]');

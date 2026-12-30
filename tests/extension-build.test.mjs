@@ -193,8 +193,8 @@ test('runtime-config hidrata por personaje/servidor, valida reglas y aplica camb
   assert.equal(liveConfig.expedition.enemy.id, 'af-gorge-high-shaman');
   assert.equal(liveConfig.dungeon.id, 'dungeon-sasama-last-journey');
   assert.equal(liveConfig.remoteControl, true);
-  assert.equal(liveConfig.tabernaSync, false);
-  assert.equal(liveConfig.allianceChat, false);
+  assert.equal(liveConfig.tabernaSync, true);
+  assert.equal(liveConfig.allianceChat, true);
   assert.equal(state.pveTarget, null);
   assert.equal(state.dungeonCombatUnknown, false);
   assert.equal(state.pveRouteGuard, undefined);

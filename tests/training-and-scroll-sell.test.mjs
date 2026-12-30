@@ -704,3 +704,25 @@ test('trainingTick aplaza 5 min cuando falta oro y no hay pergaminos disponibles
   assert.equal(x.state.trainingNeedGold, undefined);
   assert.equal(x.state.trainingNextAt, 2_300_000);
 });
+
+test('trainingTick comprueba caché de costes antes de viajar a entrenamiento', () => {
+  let navs = 0;
+  const x = makeSetup({
+    now: 2_000_000,
+    mod: 'overview',
+    state: {
+      running: true,
+      bot24hScrollRetryAt: 2_100_000,
+      trainingLastStats: {
+        at: 1_950_000,
+        stats: [{ skill: 1, key: 'strength', name: 'Fuerza', base: 50, total: 60, cost: 40000, affordable: false }],
+      },
+    },
+    BUILD_CONFIG: { modules: { training: true }, training: { priority: 'strength', sellScrolls: true, goldReserve: 2000 } },
+    goldBalance: () => 12000,
+    navigation: () => { navs++; return true; },
+  });
+  assert.equal(x.ctx.trainingTick(), false);
+  assert.equal(navs, 0);
+  assert.equal(x.state.trainingNextAt, 2_180_000);
+});

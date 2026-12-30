@@ -137,3 +137,21 @@ test('regresa al territorio por enlace visible validado sin lanzar ataques',()=>
 test('distingue zona deshabilitada por el juego de ruta no reconocida',()=>{
  const result=run({linkName:'Otra zona',unavailableArea:true});assert.deepEqual(result.clicks,[]);assert.match(result.state.message,/deshabilitada por el juego/);assert.ok(result.state.expeditionRouteRetryAt>Date.now());
 });
+
+test('volver repetidamente desde ciudad o entrenamiento no castiga mazmorra con 5 minutos de espera',()=>{
+  const state={pveTarget:'dungeon',pveTerritoryRetryAt:Date.now()+5000};
+  const context={
+    document:{querySelector:()=>null,querySelectorAll:()=>[]},
+    location:{origin:'https://s64-es.gladiatus.gameforge.com',href:'https://s64-es.gladiatus.gameforge.com/game/index.php?mod=training'},
+    params:new URLSearchParams('mod=training'),mod:'training',URL,Date,Number,String,
+    BUILD_CONFIG:{playerLevel:99,modules:{expedition:false,dungeon:true},dungeon:{id:'dungeon-test',area:{id:'gorge',name:'El Desfiladero',entryLevel:90},entryLevel:90,name:'Mazmorra',difficulty:'advanced',boss:'Jefe',levelMin:1,levelMax:2}},
+    state,visible:()=>false,cooldownSeconds:()=>0,log:()=>{},save:()=>{},stop:()=>{},navigation:()=>{},
+  };
+  vm.runInNewContext(`${pve}\npveTick()`,context);
+  assert.equal(state.dungeonRouteRetryAt, undefined);
+});
+
+test('cancelación tolera artículo inicial omitido y del/de en La Fortaleza de Dragón',()=>{
+  const x=run({mode:'dungeon',dungeonId:'dungeon-dragon-stronghold',dungeonName:'La Fortaleza de Dragón',instanceName:'Fortaleza del Dragón',reset:{dungeonId:'dungeon-dragon-stronghold',phase:'needed'}});
+  assert.deepEqual(x.clicks,['cancel']);
+});

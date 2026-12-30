@@ -97,3 +97,9 @@ test('error del ciclo no impide ejecutar el vigilante',()=>{
  const c={document:{visibilityState:'hidden',addEventListener(){}},state:{running:true},ownerActive:true,Date,combatTick(){throw new Error('x');},stallRecoveryTick:x=>forced=x,renderStatus(){},captureRivals(){},setTimeout(){},setInterval:fn=>interval=fn,log(){},save(){}};
  vm.runInNewContext(code,c);interval();assert.equal(forced,true);
 });
+
+test('escaneo remoto avanza sin demoras de 5 segundos entre etapas',()=>{
+ const m=source.match(/setInterval\(\(\)\s*=>\s*\{\s*if\s*\(Array\.isArray\(state\.remoteScanQueue\)\s*&&\s*state\.remoteScanQueue\.length\)\s*runRemoteScanStep\(\);\s*\},\s*(\d+)\)/);
+ assert.ok(m);
+ assert.ok(Number(m[1])<=2000);
+});

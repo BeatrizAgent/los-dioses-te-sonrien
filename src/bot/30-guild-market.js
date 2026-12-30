@@ -2328,7 +2328,16 @@
         tx.at=now;state.message='Reanudando lectura de fundición pendiente.';log(state.message);save();
       }
     }
-    if (!tx) { if (now<(state.smeltNextAt||0)) return false; tx=state.smeltTx={stage:'forge',at:now};save(); }
+    if (!tx) {
+      if (now<(state.smeltNextAt||0)) return false;
+      const smeltBal = typeof goldBalance === 'function' ? goldBalance() : null;
+      if (BUILD_CONFIG.bot24h !== true && !(mod === 'forge' && sub === 'smeltery') && Number.isSafeInteger(smeltBal) && smeltBal <= 20000) {
+        state.smeltNextAt = now + 180000;
+        save();
+        return false;
+      }
+      tx=state.smeltTx={stage:'forge',at:now};save();
+    }
     if (!Number.isFinite(tx.at)) {smeltBlock('Fecha de operación no verificable.');return false;}
     if (now-tx.at>90000 && (readOnlyStage() || (tx.stage==='place' && !tx.actionAt && !tx.dragAt))) {
       if (tx.stage==='search') {tx.stage='packages';delete tx.pages;}
@@ -2388,7 +2397,7 @@
         }
         const freePreferred=slots.findIndex((e,i)=>e.classList.contains('forge_closed') && !((state.smeltSlotCooldowns||{})[i]>now));
         const free=freePreferred>=0 ? freePreferred : slots.findIndex(e=>e.classList.contains('forge_closed'));
-        if (free<0) {smeltDone('Sin huecos libres; continúo la rutina.', BUILD_CONFIG.bot24h === true ? 45000 : 120000);return true;}
+        if (free<0) {smeltDone('Sin huecos libres; continúo la rutina.', BUILD_CONFIG.bot24h === true ? 180000 : 300000);return true;}
         tx.slot=free;tx.stage='packages';tx.at=now;save();return true;
       }
       if (tx.stage==='place') {
@@ -2440,7 +2449,7 @@
                 state.bot24hFinanceRetryAt = 0;
                 state.bot24hScrollRetryAt = 0;
                 state.bot24hGoldRetryAt = 0;
-                log('Fundición aplazada: ' + reason + '; buscando financiación 24h.', 'warn');
+                log('Fundición aplazada: ' + reason + '; buscando financiación 24h.', 'info');
                 smeltDone('Fundición aplazada: reserva de oro insuficiente.', 60000);
                 return false;
               }
@@ -2500,6 +2509,7 @@
         const form=document.querySelector('#pf'), input=form?.querySelector('input[name="qry"]'),filter=form?.querySelector('select[name="f"]'),quality=form?.querySelector('select[name="fq"]'),submit=form?.querySelector('input[type="submit"],button[type="submit"]'); let u;
         try {u=new URL(form?.getAttribute('action'),location.href);} catch {}
         if(!u||u.origin!==location.origin||u.pathname!=='/game/index.php'||u.searchParams.get('mod')!=='packages'||u.searchParams.get('submod')!=='search'||String(form.method).toLowerCase()!=='post'||!input||!filter||!quality||!visible(submit)) {smeltBlock('Buscador de paquetes no verificable.');return false;}
+        if (typeof goldSpace === 'function' && !goldSpace({inv,items},{width:1,height:1})) { state.smeltNoCandidateAt = now; smeltDone('Sin equipo apto o sin espacio; continúo la rutina.', fast24h ? 240000 : 600000); return true; }
         const chosenF = (!filter.options?.length || [...filter.options].some(o => o.value === targetF)) ? targetF : '0';
         input.value=query;filter.value=chosenF;quality.value=targetFq;tx.stage='search';tx.query=query;tx.typeFilter=chosenF;tx.qualityFilter=targetFq;tx.at=now;save();submit.click();return true;
       }
@@ -2530,7 +2540,7 @@
           if (priority==='green-blue' && hasSpace && index+1<stepCount) { tx.stage='packages'; tx.at=now; save(); return true; }
         }
         state.smeltNoCandidateAt = now;
-        smeltDone(missingGca ? 'Fundición aplazada: sin Crazy Addon o equipo trasladable en paquetes.' : 'Sin equipo apto o sin espacio; continúo la rutina.', missingGca ? 900000 : fast24h ? 60000 : 600000);return true;
+        smeltDone(missingGca ? 'Fundición aplazada: sin Crazy Addon o equipo trasladable en paquetes.' : 'Sin equipo apto o sin espacio; continúo la rutina.', missingGca ? 900000 : fast24h ? 240000 : 600000);return true;
       }
       const sourcePackageId=candidate.el.parentElement?.getAttribute?.('data-container-number')||null;
       const bagCountBefore=items.filter(e=>e.getAttribute('data-hash')===candidate.hash).length;
@@ -3935,6 +3945,26 @@
     }
     if (now < (state.trainingRetryAt || 0) || now < (state.trainingNextAt || 0)) return false;
     if (mod !== 'training') {
+      if (!state.trainingNeedGold && state.trainingLastStats?.stats?.length && Number.isFinite(state.trainingLastStats.at) && now - state.trainingLastStats.at < 900000 && Number.isSafeInteger(gold)) {
+        const cachedChosen = pickTrainingStat(state.trainingLastStats.stats, priority);
+        if (cachedChosen) {
+          if (targetBase > 0 && cachedChosen.base >= targetBase) {
+            state.trainingNextAt = now + 300000;
+            save();
+            return false;
+          }
+          const neededCached = cachedChosen.cost + goldReserve;
+          if (gold < neededCached) {
+            if (!sellScrolls || now < (state.bot24hScrollRetryAt || 0)) {
+              state.trainingNextAt = now + 180000;
+              save();
+              return false;
+            }
+            state.trainingNeedGold = neededCached;
+            save();
+          }
+        }
+      }
       if (state.trainingNeedGold && Number.isSafeInteger(gold) && gold >= state.trainingNeedGold) {
         delete state.trainingNeedGold;
       }
@@ -4195,7 +4225,7 @@
           }
           const nextPage = document.querySelector('.paging_right_step');
           const curPage = Number(params.get('page') || '1');
-          if (visible(nextPage) && Number.isSafeInteger(curPage) && curPage < 50 && now - (state.lastNavigationAt || 0) >= 1200) {
+          if (visible(nextPage) && Number.isSafeInteger(curPage) && curPage < 6 && now - (state.lastNavigationAt || 0) >= 1200) {
             try {
               const u = new URL(location.href);
               u.searchParams.set('page', String(curPage + 1));
@@ -5555,8 +5585,11 @@
             dragFood(eqInSlot, { getBoundingClientRect: () => free });
             return true;
           }
-          if (!tx.unequipSpaceWaitAt) { tx.unequipSpaceWaitAt = now; save(); return true; }
-          if (now - tx.unequipSpaceWaitAt < 2500) return true;
+          const waitMs = tx.bagSwitchAt && (now - tx.bagSwitchAt) < 1500 ? 1000 : 0;
+          if (waitMs > 0) {
+            if (!tx.unequipSpaceWaitAt) { tx.unequipSpaceWaitAt = now; save(); return true; }
+            if (now - tx.unequipSpaceWaitAt < waitMs) return true;
+          }
           tx.unequipTriedBags = Array.isArray(tx.unequipTriedBags) ? tx.unequipTriedBags : [];
           if (!tx.unequipTriedBags.includes(activeBag)) tx.unequipTriedBags.push(activeBag);
           delete tx.unequipSpaceWaitAt;

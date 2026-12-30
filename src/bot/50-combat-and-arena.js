@@ -162,7 +162,11 @@
     if (state.preparingSleep) {
       const sleepAt = typeof state.preparingSleep === 'number' ? state.preparingSleep : 0;
       if (!sleepAt || Date.now() - sleepAt > 90000) {
-        delete state.preparingSleep; save();
+        delete state.preparingSleep;
+        if (state.message === 'Preparando apagado seguro: cerrando operaciones en curso.') {
+          state.message = 'Apagado seguro completado; bot pausado.';
+        }
+        save();
       } else {
         if (state.repairTx && safeRepairTick()) return;
         if (state.goldTx && goldTick(true)) return;
@@ -351,7 +355,7 @@
       const confirmed=p && validItemHash(p.hash) && mod==='overview' && !!document.querySelector('#inv') && Number.isInteger(p.bagIndex) && selected===p.bagIndex && !item && current>p.before;
       if (p && !confirmed && mod==='overview' && !!item && Date.now()-(p.at||0)<3500) return;
       if (confirmed) log('Curación confirmada: '+p.name+'.','success');
-      else if (p) log('Vida recuperada; resultado de la curación anterior desconocido.','warn');
+      else if (p) log('Vida recuperada; resultado de la curación anterior desconocido.', current > p.before ? 'info' : 'warn');
       if (state.pendingPackageFood) log('Búsqueda de alimento interrumpida: vida suficiente; traslado anterior sin confirmar.','warn');
       state.pendingHeal=null; rememberUnknownPackageFood(); state.packageFoodTrip=false; state.healSkipUntil=0;
       state.message='Vida suficiente; continuando con la cola.'; log(state.message); save();
@@ -414,8 +418,8 @@
       if (smeltTurn && safeSmeltingTick()) {delete state.smeltWaitingSince;save();return;}
     } else if (!BUILD_CONFIG.modules.smelting && state.smeltWaitingSince) {delete state.smeltWaitingSince;save();}
     if ((!combatReadyNow || mod === 'auction') && BUILD_CONFIG.modules.auction && auctionTick(true)) return;
-    if ((state.trainingTx || state.bot24hScrollTx?.purpose === 'training' || ((BUILD_CONFIG.training?.trainFirst === true || !combatReadyNow || mod === 'training') && BUILD_CONFIG.modules.training && Date.now() >= (state.trainingNextAt || 0) && Date.now() >= (state.trainingRetryAt || 0))) && !state.repairTx && !state.goldTx && !state.foodBuyTx && !state.npcFoodTx && (!state.smeltTx || state.smeltTx.blocked) && !state.auctionTx && !state.autoSellTx && typeof safeTrainingTick === 'function' && safeTrainingTick()) return;
-    if ((state.autoSellTx || ((!combatReadyNow || mod === 'packages' || mod === 'inventory') && BUILD_CONFIG.modules?.autoSell === true && Date.now() >= (state.autoSellNextAt || 0) && Date.now() >= (state.autoSellRetryAt || 0))) && !state.repairTx && !state.goldTx && !state.foodBuyTx && !state.npcFoodTx && (!state.smeltTx || state.smeltTx.blocked) && !state.auctionTx && !state.trainingTx && !state.bot24hScrollTx && typeof safeAutoSellTick === 'function' && safeAutoSellTick()) return;
+    if ((state.trainingTx || state.bot24hScrollTx?.purpose === 'training' || ((BUILD_CONFIG.training?.trainFirst === true || !combatReadyNow) && BUILD_CONFIG.modules.training && Date.now() >= (state.trainingNextAt || 0) && Date.now() >= (state.trainingRetryAt || 0))) && !state.repairTx && !state.goldTx && !state.foodBuyTx && !state.npcFoodTx && (!state.smeltTx || state.smeltTx.blocked) && !state.auctionTx && !state.autoSellTx && typeof safeTrainingTick === 'function' && safeTrainingTick()) return;
+    if ((state.autoSellTx || (!combatReadyNow && BUILD_CONFIG.modules?.autoSell === true && Date.now() >= (state.autoSellNextAt || 0) && Date.now() >= (state.autoSellRetryAt || 0))) && !state.repairTx && !state.goldTx && !state.foodBuyTx && !state.npcFoodTx && (!state.smeltTx || state.smeltTx.blocked) && !state.auctionTx && !state.trainingTx && !state.bot24hScrollTx && typeof safeAutoSellTick === 'function' && safeAutoSellTick()) return;
     if (BUILD_CONFIG.modules.healing && healthPercent<=40) {
       if (BUILD_CONFIG.modules.auction && auctionDue() && auctionTick(false)) return;
       if (BUILD_CONFIG.modules.missions && mod!=='quests' && Date.now()>=Math.max(state.questRetryAt||0, state.questIdleRetryAt||0) && Date.now()-(state.lastQuestVisit||0)>=30000 && navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'),'Revisando misiones mientras recupero vida.')) return;
@@ -449,7 +453,7 @@
     } else if (state.templePraying && typeof templeEndPrayerTick==='function' && templeEndPrayerTick()) {
       return;
     }
-    if (BUILD_CONFIG.modules.missions && mod !== 'quests' && !state.pending && !state.pveEntryAt && !state.pendingFight && !state.pendingPve && Date.now() >= Math.max(state.questRetryAt || 0, state.questIdleRetryAt || 0) && Date.now() - (state.lastQuestVisit || 0) >= 60000) {
+    if (BUILD_CONFIG.modules.missions && mod !== 'quests' && !state.pending && !state.pveEntryAt && !state.pendingFight && !state.pendingPve && Date.now() >= Math.max(state.questRetryAt || 0, state.questIdleRetryAt || 0) && Date.now() - (state.lastQuestVisit || 0) >= (combatReadyNow ? 180000 : 60000)) {
       if (navigation(document.querySelector('#mainmenu a[href*="mod=quests"]'), 'Revisando misiones del Panteón.')) return;
     }
     if (BUILD_CONFIG.modules.arenaCircus && BUILD_CONFIG.pvp?.turma!==false && checkTurmaParticipation()) return;

@@ -174,16 +174,16 @@
       if(visible(document.querySelector('.paging_right_step'))){if(page>=100 || !go(page+1))skipHealing('No se pudo abrir la siguiente página de paquetes.');return true;}
       if (!collecting && BUILD_CONFIG.modules.foodMarket && !scan.sawUnavailable && !state.foodBuyTx && Date.now()>=(state.foodBuyRetryAt||0)) state.foodBuyNeeded=true;
       else if (!collecting && BUILD_CONFIG.modules.healing && !scan.sawUnavailable && !state.npcFoodTx && Date.now()>=(state.npcFoodRetryAt||0)) state.npcFoodNeeded=true;
-      skipHealing(scan.sawUnavailable ? 'Sin alimentos trasladables o espacio no verificable; revisaré después.' : collecting ? 'Sin utilizables en paquetes; continúo.' : 'Sin alimento utilizable en paquetes; continúo.', collecting ? 600000 : 0); return true;
+      skipHealing(scan.sawUnavailable ? 'Sin alimentos trasladables o espacio no verificable; revisaré después.' : collecting ? 'Sin utilizables en paquetes; continúo.' : 'Sin alimento utilizable en paquetes; continúo.', collecting ? 600000 : 0, collecting ? 'info' : 'warn'); return true;
     }
     const hash=food.item.getAttribute('data-hash');
     state.pendingPackageFood={hash,name:food.name,before:inventory.filter(x=>x.getAttribute('data-hash')===hash).length,at:Date.now()};
     state.message='Recogiendo '+(collecting?'utilizable: ':'alimento: ')+food.name+'.'; log(state.message,'action'); save();
     food.item.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window})); return true;
   }
-  function skipHealing(message, collectDelayMs=0) {
+  function skipHealing(message, collectDelayMs=0, logType='warn') {
     delete state.healBagSwitchAt; delete state.healBagSwitchMod; delete state.packageFilterRequestedAt;
-    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+(collectDelayMs>0?collectDelayMs:300000);if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now()+(collectDelayMs>0?collectDelayMs:300000);}delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,'warn');save();return;}
+    if (state.packageCollectTrip) {state.packageCollectTrip=false;state.packageCollectAt=Date.now()+(collectDelayMs>0?collectDelayMs:300000);if(state.foodSaleCollect){state.foodSaleCollect=false;state.foodSaleNextAt=Date.now()+(collectDelayMs>0?collectDelayMs:300000);}delete state.packageScan;delete state.packageWaitAt;state.message=message;log(message,logType);save();return;}
     state.pendingHeal=null; state.packageFoodTrip=false; delete state.packageScan; delete state.packageWaitAt; state.healSkipUntil=Date.now()+(collectDelayMs>0?collectDelayMs:60000);
     state.message=message; log(message,'warn'); save();
   }
@@ -239,7 +239,7 @@
         log('Curación confirmada: ' + p.name + '.', 'success'); state.pendingHeal=null; save(); return true;
       }
       if (current > maximum * .40 && Date.now()-p.at > 15000) {
-        log('Vida recuperada; resultado de la curación anterior desconocido.', 'warn');
+        log('Vida recuperada; resultado de la curación anterior desconocido.', current > p.before ? 'info' : 'warn');
         state.pendingHeal=null; save(); return true;
       }
       if (mod === 'overview' && !p.refreshRequestedAt && Date.now()-p.at >= 5000) {

@@ -1399,15 +1399,23 @@
         }));
 
         const rcCard = makeEl('div', 'card');
-        rcCard.append(makeEl('div', 'card-title', 'Control remoto y Telemetría IA'));
+        rcCard.append(makeEl('div', 'card-title', 'Control remoto, Taberna y Chat IA'));
         rcCard.append(makeSwitchRow('Enlazar con gestor-sesiones (127.0.0.1:47631)', 'Envía telemetría local y permite a la IA configurar y controlar el bot desde el chat.', draft.remoteControl, val => {
           draft.remoteControl = val;
+          render();
+        }));
+        rcCard.append(makeSwitchRow('Sincronizar con la Taberna (taberna.yampi.eu)', 'Publica nombre, servidor y nivel del personaje para participar en la taberna compartida.', draft.tabernaSync, val => {
+          draft.tabernaSync = val;
+          render();
+        }));
+        rcCard.append(makeSwitchRow('Chat IA de Alianza, Global y correos (taberna.yampi.eu)', 'Responde en roll cuando mencionan @personaje en el chat o envían correos privados.', draft.allianceChat, val => {
+          draft.allianceChat = val;
           render();
         }));
 
         const ioCard = makeEl('div', 'card');
         ioCard.append(makeEl('div', 'card-title', 'Respaldo e importación de configuración'));
-        ioCard.append(makeEl('p', 'muted', 'La Taberna y el chat IA están deshabilitados en la extensión PC. Puedes exportar, importar o restaurar los ajustes de este personaje.'));
+        ioCard.append(makeEl('p', 'muted', 'Exporta, importa o restaura los ajustes de este personaje en formato JSON.'));
         const btnRow = makeEl('div', 'inline-row');
         const expBtn = makeEl('button', 'btn', 'Descargar JSON');
         expBtn.type = 'button';

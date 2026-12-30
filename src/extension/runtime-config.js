@@ -106,18 +106,18 @@ function toInputConfig(cfg, catalog) {
       goldReserve: Number.isSafeInteger(Number(auctionSrc.goldReserve)) ? Number(auctionSrc.goldReserve) : 50000,
     },
     remoteControl: base.remoteControl === true,
-    tabernaSync: false,
-    allianceChat: false,
+    tabernaSync: base.tabernaSync === true,
+    allianceChat: base.allianceChat === true,
   };
 }
 
 function normalizeExtConfig(input, catalog) {
   const normalized = normalizeBuildConfig(
-    { ...input, tabernaSync: false, allianceChat: false },
+    { ...input, tabernaSync: input?.tabernaSync === true, allianceChat: input?.allianceChat === true },
     catalog
   );
-  normalized.tabernaSync = false;
-  normalized.allianceChat = false;
+  normalized.tabernaSync = input?.tabernaSync === true;
+  normalized.allianceChat = input?.allianceChat === true;
   return normalized;
 }
 
@@ -139,8 +139,8 @@ function loadExtConfig(storage, key, fallbackConfig, catalog) {
       training: { ...baseInput.training, ...(parsed.training || {}) },
       autoSell: { ...baseInput.autoSell, ...(parsed.autoSell || {}) },
       bot24hConfig: { ...baseInput.bot24hConfig, ...(parsed.bot24hConfig || {}) },
-      tabernaSync: false,
-      allianceChat: false,
+      tabernaSync: typeof parsed.tabernaSync === 'boolean' ? parsed.tabernaSync : baseInput.tabernaSync === true,
+      allianceChat: typeof parsed.allianceChat === 'boolean' ? parsed.allianceChat : baseInput.allianceChat === true,
     };
     return attachPreservedInput(normalizeExtConfig(merged, catalog), toInputConfig(merged, catalog));
   } catch {
@@ -162,8 +162,8 @@ function mergeConfigPatch(currentConfig, patch, catalog) {
     training: { ...base.training, ...(src.training && typeof src.training === 'object' ? src.training : {}) },
     autoSell: { ...base.autoSell, ...(src.autoSell && typeof src.autoSell === 'object' ? src.autoSell : {}) },
     bot24hConfig: { ...base.bot24hConfig, ...(src.bot24hConfig && typeof src.bot24hConfig === 'object' ? src.bot24hConfig : {}) },
-    tabernaSync: false,
-    allianceChat: false,
+    tabernaSync: typeof src.tabernaSync === 'boolean' ? src.tabernaSync : base.tabernaSync === true,
+    allianceChat: typeof src.allianceChat === 'boolean' ? src.allianceChat : base.allianceChat === true,
   };
   return merged;
 }
@@ -199,6 +199,8 @@ function applyHotConfig(targetConfig, state, nextInput, catalog, storage, key, l
       state.dungeonRouteRetryAt = 0;
       delete state.pveRouteGuard;
       state.dungeonCombatUnknown = false;
+      state.dungeonReset = null;
+      state.dungeonLosses = null;
       if (state.pveTarget === 'dungeon' && !state.pendingPve) state.pveTarget = null;
     }
     if (!next.modules.forge) {

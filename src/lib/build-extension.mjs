@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.326';
+export const EXTENSION_VERSION = '0.12.328';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 
@@ -395,6 +395,7 @@ export function buildExtensionContentScript({
                 save();
               }
               if (typeof window.__GLADIBOT_SYNC_PANEL__ === 'function') window.__GLADIBOT_SYNC_PANEL__();
+              if (typeof window.__GLADIBOT_SYNC_TABERNA_RUNTIME__ === 'function') window.__GLADIBOT_SYNC_TABERNA_RUNTIME__();
               await ackRemoteCommand(cmd.id, true, 'Configuración aplicada por telemetría.');
             } catch (cfgErr) {
               await ackRemoteCommand(cmd.id, false, String(cfgErr?.message || 'Configuración no válida.'));

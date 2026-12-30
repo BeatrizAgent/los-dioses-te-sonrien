@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 
 const combatSrc = await readFile(new URL('../src/bot/50-combat-and-arena.js', import.meta.url), 'utf8');
 const pveSrc = await readFile(new URL('../src/bot/40-popup-and-pve.js', import.meta.url), 'utf8');
+const panelSrc = await readFile(new URL('../src/bot/60-panel.js', import.meta.url), 'utf8');
 
 test('combatTick prioriza combate listo sobre mantenimiento en otra página, pero respeta snipe de subasta', () => {
   const calls = [];
@@ -173,4 +174,37 @@ test('pveStallTick detecta atasco PvE a los 120s (2 minutos)', () => {
   fakeNow += 2_000;
   assert.equal(ctx.run(), true);
   assert.equal(navCalls.length, 1);
+});
+
+test('prepare_sleep y caducidad de preparingSleep reemplazan el mensaje transitorio por estado final', async () => {
+  const sleepSlice = panelSrc.slice(
+    panelSrc.indexOf("} else if (cmd.action === 'prepare_sleep') {"),
+    panelSrc.indexOf("} else {\n            await ackRemoteCommand(cmd.id, false, 'Acción no soportada")
+  );
+  assert.match(sleepSlice, /Apagado seguro completado; bot pausado\./);
+  assert.match(sleepSlice, /renderStatus\(\);/);
+
+  const now = 1_700_000_000_000;
+  const state = {
+    running: false,
+    preparingSleep: now - 95_000,
+    message: 'Preparando apagado seguro: cerrando operaciones en curso.',
+  };
+  const ctx = {
+    state,
+    ownerActive: true,
+    mod: 'overview',
+    sub: '',
+    params: new URLSearchParams(),
+    Date: { now: () => now },
+    Number,
+    BUILD_CONFIG: { modules: {}, remoteControl: true },
+    document: { querySelector: () => null },
+    captcha: () => false,
+    verified: () => true,
+    save() {},
+  };
+  vm.runInNewContext(combatSrc.slice(combatSrc.indexOf('  function combatTick()')) + '\ncombatTick()', ctx);
+  assert.equal(state.preparingSleep, undefined);
+  assert.equal(state.message, 'Apagado seguro completado; bot pausado.');
 });

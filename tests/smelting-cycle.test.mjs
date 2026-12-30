@@ -278,3 +278,35 @@ test('smeltingTick reintenta envío de #pf cuando la URL vuelve sin filtros f/fq
   assert.equal(state.smeltTx.searchRetries,1);
   assert.notEqual(state.smeltTx.blocked,true);
 });
+
+test('smeltingTick evita buscar paquetes si baúl II está lleno y espacia huecos ocupados',()=>{
+  const now=1000000, clock=class extends Date{static now(){return now;}};
+  const bag={classList:{contains:()=>true},getAttribute:k=>k==='data-bag-number'?'513':'true'};
+  let submitted=0;
+  const form={method:'post',getAttribute:()=>'/game/index.php?mod=packages&submod=search',querySelector:s=>({'input[name="qry"]':{value:''},'select[name="f"]':{value:'0',options:[]},'select[name="fq"]':{value:'-1'},'input[type="submit"],button[type="submit"]':{click:()=>{submitted++;}}}[s]||null)};
+  const docPkg={querySelectorAll:()=>[],querySelector:s=>({'#inventory_nav a[data-bag-number="513"]':bag,'#inventory_nav a.current':bag,'#inv':{querySelectorAll:()=>[]},'#packages':{},'#pf':form}[s]||null)};
+  const xPkg=setup({stage:'packages',slot:0,at:now},{mod:'packages',sub:null,document:docPkg,Date:clock,BUILD_CONFIG:{modules:{smelting:true},smeltingPriority:'crystal',bot24h:true},goldBalance:()=>50000,goldSpace:()=>false});
+  assert.equal(xPkg.c.smeltingTick(),true);
+  assert.equal(submitted,0);
+  assert.equal(xPkg.state.smeltTx,null);
+  assert.equal(xPkg.state.smeltNextAt,now+240000);
+
+  const busySlots=Array.from({length:6},(_,i)=>({classList:{contains:s=>s==='forge_crafting'||(i===0&&s==='tabActive')}}));
+  const docBusy={querySelectorAll:s=>s==='#forge_nav > div'?busySlots:[],querySelector:s=>(s.includes('data-bag-number')||s==='#inventory_nav a.current')?bag:s==='#inv'?{querySelectorAll:()=>[]}:null};
+  const x24=setup({stage:'forge',at:now},{document:docBusy,Date:clock,BUILD_CONFIG:{modules:{smelting:true},smeltingPriority:'crystal',bot24h:true},goldBalance:()=>50000});
+  assert.equal(x24.c.smeltingTick(),true);
+  assert.equal(x24.state.smeltNextAt,now+180000);
+  const xNorm=setup({stage:'forge',at:now},{document:docBusy,Date:clock,BUILD_CONFIG:{modules:{smelting:true},smeltingPriority:'crystal',bot24h:false},goldBalance:()=>50000});
+  assert.equal(xNorm.c.smeltingTick(),true);
+  assert.equal(xNorm.state.smeltNextAt,now+300000);
+});
+
+test('smeltingTick evita viajar a fundición si oro actual está bajo reserva mínima',()=>{
+  const now=1000000, clock=class extends Date{static now(){return now;}};
+  let navs=0;
+  const x=setup(null,{mod:'overview',sub:null,Date:clock,BUILD_CONFIG:{modules:{smelting:true},smeltingPriority:'green-blue',bot24h:false},goldBalance:()=>15000,smeltNav:()=>{navs++;return true;}});
+  assert.equal(x.c.smeltingTick(),false);
+  assert.equal(navs,0);
+  assert.equal(x.state.smeltTx,null);
+  assert.equal(x.state.smeltNextAt,now+180000);
+});

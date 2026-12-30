@@ -43,4 +43,6 @@ test('el userscript generado incluye allianceChat sin excluir personajes', () =>
   assert.ok(script.includes('/api/outbox/ack'));
   assert.ok(script.includes('submod=messageNew'));
   assert.ok(script.includes("if (BUILD_CONFIG.allianceChat === true)"));
+  assert.ok(script.includes('guildNameRe'));
+  assert.ok(script.includes('&server='));
 });

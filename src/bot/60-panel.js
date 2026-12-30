@@ -1183,8 +1183,14 @@
               await ackRemoteCommand(cmd.id, false, 'CAPTCHA activo; requiere intervención humana.');
             } else {
               state.routeCooldownUntil = 0;
+              state.expeditionRouteRetryAt = 0;
+              state.dungeonRouteRetryAt = 0;
               state.pveNavLockUntil = 0;
               state.dungeonCombatUnknown = false;
+              if (state.dungeonReset && BUILD_CONFIG.dungeon?.id && state.dungeonReset.dungeonId !== BUILD_CONFIG.dungeon.id) {
+                state.dungeonReset = null;
+                state.dungeonLosses = null;
+              }
               state.forgeNextAt = 0;
               state.trainingNextAt = 0;
               state.trainingRetryAt = 0;
@@ -1199,7 +1205,7 @@
               delete state.unknownPackageFood;
               delete state.unknownHealFood;
               if (state.bot24hScrollTx && state.bot24hScrollTx.stage !== 'npcSold' && Date.now() - Number(state.bot24hScrollTx.at || 0) > 120000) delete state.bot24hScrollTx;
-              if (state.smeltTx?.blocked && (['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.', 'Traslado a baúl II sin confirmar; no repetiré.', 'Operación sin confirmar; revisión necesaria.', 'Recogida de recursos sin confirmar.'].includes(state.smeltTx.problem) || (state.smeltTx.stage === 'rent' && state.smeltTx.problem === 'Inicio de fundición sin confirmar; no repetiré el pago.' && (BUILD_CONFIG.bot24h === true || (Number.isSafeInteger(state.smeltTx.cost) && state.smeltTx.cost > 0 && state.smeltTx.cost <= 10000))))) { delete state.smeltTx; state.smeltNextAt = 0; }
+              if (state.smeltTx?.blocked && (['Coste, saldo o vista previa no verificables.', 'Objeto o hueco no verificable antes del arrastre.', 'Arrastre a fundición sin confirmar.', 'El hueco cambió antes de fundir.', 'Búsqueda de paquetes sin confirmar.', 'Paquetes o baúl II no disponibles.', 'Traslado a baúl II sin confirmar; no repetiré.', 'Operación sin confirmar; revisión necesaria.', 'Recogida de recursos sin confirmar.'].includes(state.smeltTx.problem) || (state.smeltTx.problem === 'No se pudo abrir la página necesaria.' && state.smeltTx.stage !== 'rent') || (state.smeltTx.stage === 'rent' && state.smeltTx.problem === 'Inicio de fundición sin confirmar; no repetiré el pago.' && (BUILD_CONFIG.bot24h === true || (Number.isSafeInteger(state.smeltTx.cost) && state.smeltTx.cost > 0 && state.smeltTx.cost <= 10000))))) { delete state.smeltTx; state.smeltNextAt = 0; }
               if (state.guildTransferTx?.blocked) { delete state.guildTransferTx; delete state.gsTriedBags; state.guildStorageNextAt = 0; }
               if (state.storeMaterialsTx && (state.storeMaterialsTx.blocked || state.storeMaterialsTx.stage !== 'awaitStore' || Date.now() - Number(state.storeMaterialsTx.at || 0) > 60000)) { delete state.storeMaterialsTx; }
               delete state.mainStoreInvPending;
@@ -1581,8 +1587,13 @@
               combatTick();
               await new Promise(r => setTimeout(r, 1500));
             }
-            delete state.preparingSleep; save();
-            if (hasCritical()) {
+            delete state.preparingSleep;
+            const blockedCritical = hasCritical();
+            state.message = blockedCritical
+              ? 'Apagado seguro detenido: operación crítica aún pendiente.'
+              : 'Apagado seguro completado; bot pausado.';
+            save(); renderStatus();
+            if (blockedCritical) {
               await ackRemoteCommand(cmd.id, false, 'Operación crítica aún pendiente (reparación/oro/subasta); no se cerró.');
             } else {
               await ackRemoteCommand(cmd.id, true, 'Sin operaciones críticas pendientes; listo para dormir.');
@@ -1600,7 +1611,7 @@
     setTimeout(() => { captureLocalPassiveTelemetry(); if (!runRemoteScanStep()) { void sendRemoteHeartbeat(); } void pollRemoteCommands(); if (mod === 'overview') void sendOverviewSnapshot(Boolean(state.remoteSnapshotRequested)); }, 220);
     window.addEventListener('gladibot:dashboard-closed', () => { if (Array.isArray(state.remoteScanQueue) && state.remoteScanQueue.length) runRemoteScanStep(); });
     setInterval(() => { void sendRemoteHeartbeat(); }, 20000);
-    setInterval(() => { if (Array.isArray(state.remoteScanQueue) && state.remoteScanQueue.length) runRemoteScanStep(); }, 5000);
+    setInterval(() => { if (Array.isArray(state.remoteScanQueue) && state.remoteScanQueue.length) runRemoteScanStep(); }, 1500);
     setInterval(() => { if (remoteCfg.enabled && ownerActive && mod === 'forge' && (sub === 'forge' || !sub) && !captcha()) captureLocalPassiveTelemetry(); }, 5000);
     setInterval(() => { void pollRemoteCommands(); }, 6000);
     let lastWorkerPollAt = 0, lastWorkerHbAt = 0;
@@ -1624,7 +1635,11 @@
       };
     } catch {}
   }
-  if (BUILD_CONFIG.tabernaSync === true) {
+  let tabernaSyncMounted = false;
+  let allianceChatMounted = false;
+  const initTabernaSyncUI = () => {
+    if (tabernaSyncMounted || BUILD_CONFIG.tabernaSync !== true) return;
+    tabernaSyncMounted = true;
     const section = document.createElement('div');
     section.className = 'card';
     const explanation = document.createElement('p');
@@ -1633,27 +1648,41 @@
     const button = document.createElement('button'); button.className = 'btn'; button.textContent = 'Sincronizar con la taberna';
     const feedback = document.createElement('p'); feedback.className = 'small'; feedback.setAttribute('role','status');
     section.append(explanation,button,feedback); root.querySelector('.actions').after(section);
-    button.onclick = async () => {
-      if (!ownerActive || !verified() || captcha()) { feedback.textContent='Abre Visión general y verifica el personaje antes de sincronizar.'; return; }
+    const runTabernaSync = async (manual = false) => {
+      if (!ownerActive || !verified() || captcha()) { if (manual) feedback.textContent='Abre Visión general y verifica el personaje antes de sincronizar.'; return; }
       const rawLevel = (document.querySelector('#header_values_level')?.textContent || '').trim();
       const level = /^\d{1,3}$/.test(rawLevel) ? Number(rawLevel) : 0;
-      if (!level || level > 999) { feedback.textContent='No se puede leer el nivel actual. Abre Visión general.'; return; }
+      if (!level || level > 999) { if (manual) feedback.textContent='No se puede leer el nivel actual. Abre Visión general.'; return; }
       const key='gladibot.taberna.v1.'+host+'.'+encodeURIComponent(accountName.normalize('NFKC').trim().toLowerCase());
+      const lastKey='gladibot.taberna.lastAt.v1.'+host+'.'+encodeURIComponent(accountName.normalize('NFKC').trim().toLowerCase());
+      if (!manual) {
+        try { const lastAt=Number(localStorage.getItem(lastKey)||0); if (lastAt && Date.now()-lastAt < 30*60*1000) return; } catch {}
+      }
       let token;
       try {
         token=localStorage.getItem(key);
         if (!/^[a-f0-9]{64}$/.test(token || '')) { const bytes=new Uint8Array(32); crypto.getRandomValues(bytes); const hex='0123456789abcdef'; token=''; for (let i=0;i<bytes.length;i++) token+=hex[(bytes[i]>>>4)&15]+hex[bytes[i]&15]; localStorage.setItem(key,token); }
-      } catch { feedback.textContent='No se pudo guardar la clave local de sincronización.'; return; }
-      button.disabled=true; feedback.textContent='Sincronizando…';
+      } catch { if (manual) feedback.textContent='No se pudo guardar la clave local de sincronización.'; return; }
+      button.disabled=true; if (manual) feedback.textContent='Sincronizando…';
       try {
         const response=await fetch('https://taberna.yampi.eu/api/sync',{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:accountName,server:host.split('.')[0],level,token,public:true}),signal:AbortSignal.timeout(15000)});
         const data=await response.json();
-        feedback.textContent=response.ok && data.ok === true ? 'Perfil enviado a la taberna.' : 'No se pudo sincronizar (HTTP '+response.status+').';
-      } catch { feedback.textContent='No se pudo conectar. Comprueba el navegador y vuelve a intentarlo.'; }
+        if (response.ok && data.ok === true) {
+          try { localStorage.setItem(lastKey, String(Date.now())); } catch {}
+          feedback.textContent='Perfil enviado a la taberna.';
+        } else if (manual) {
+          feedback.textContent='No se pudo sincronizar (HTTP '+response.status+').';
+        }
+      } catch { if (manual) feedback.textContent='No se pudo conectar. Comprueba el navegador y vuelve a intentarlo.'; }
       finally { button.disabled=false; }
     };
-  }
-  if (BUILD_CONFIG.allianceChat === true) {
+    button.onclick = () => runTabernaSync(true);
+    setTimeout(() => runTabernaSync(false), 3500);
+  };
+  initTabernaSyncUI();
+  const initAllianceChatRuntime = () => {
+    if (allianceChatMounted || BUILD_CONFIG.allianceChat !== true) return;
+    allianceChatMounted = true;
     const chatApiBase = 'https://taberna.yampi.eu';
     const normAcc = encodeURIComponent(accountName.normalize('NFKC').trim().toLowerCase());
     const chatPrefKey = 'gladibot.allianceChat.v1.' + host + '.' + normAcc;
@@ -1711,17 +1740,19 @@
       try { return await fn(); }
       finally { tabernaBusyUntil = 0; if (ownerActive && state.running) setTimeout(combatTick, 250); }
     };
-    const mentionRe = new RegExp('(^|[\\s,.;:!?¿¡])@' + accountName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=$|[\\s,.;:!?¿¡])', 'i');
+    const escapedAcc = accountName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const mentionRe = new RegExp('(^|[\\s,.;:!?¿¡])@' + escapedAcc + '(?=$|[\\s,.;:!?¿¡])', 'i');
+    const guildNameRe = new RegExp('(^|[\\s,.;:!?¿¡@])' + escapedAcc + '(?=$|[\\s,.;:!?¿¡])', 'i');
     const parseChatEntries = (channel, selector) => {
       const box = document.querySelector(selector);
       if (!box) return [];
       const rawNodes = [...box.children];
-      const lines = rawNodes.length ? rawNodes.map(n => (n.textContent || '').replace(/\s+/g, ' ').trim()) : (box.textContent || '').split(/(?=\d{2}:\d{2}:\d{2}\s)/);
+      const lines = rawNodes.length ? rawNodes.map(n => (n.textContent || '').replace(/\s+/g, ' ').trim()) : (box.textContent || '').split(/(?=\[?\d{2}:\d{2}(?::\d{2})?\]?\s)/);
       const out = [];
       for (const raw of lines) {
         const line = raw.replace(/\s+/g, ' ').trim();
         if (!line || /está conectado al chat|Bienvenido al chat|Miembros de la alianza|Miembros de tu Familia/i.test(line)) continue;
-        const m = /^(\d{2}:\d{2}:\d{2})\s+([^:]{1,40}):\s+(.+)$/.exec(line);
+        const m = /^\[?(\d{2}:\d{2}(?::\d{2})?)\]?\s+([^:]{1,40}):\s+(.+)$/.exec(line);
         // Key omits HH:MM:SS because Gladiatus re-stamps replayed history with page-load time.
         if (m) out.push({ key: channel + '|' + m[2].trim().toLowerCase() + '|' + m[3].trim().toLowerCase(), time: m[1], author: m[2].trim(), text: m[3].trim() });
       }
@@ -1745,11 +1776,11 @@
     };
 
     const flushOutbox = async () => {
-      if (!chatEnabled || outboxBusy || !ownerActive || !verified() || captcha()) return;
+      if (BUILD_CONFIG.allianceChat !== true || !chatEnabled || outboxBusy || !ownerActive || !verified() || captcha()) return;
       outboxBusy = true;
       await withTabernaLock(async () => {
         try {
-          const res = await fetch(chatApiBase + '/api/outbox?character=' + encodeURIComponent(accountName), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(12000) });
+          const res = await fetch(chatApiBase + '/api/outbox?character=' + encodeURIComponent(accountName) + '&server=' + encodeURIComponent(host.split('.')[0]), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(12000) });
           if (!res.ok) return;
           const data = await res.json();
           const item = Array.isArray(data.items) ? data.items.find(x => (x.channel === 'guild_chat' || (x.channel === 'global_chat' && globalEnabled) || x.channel === 'private_mail') && x.body) : null;
@@ -1769,7 +1800,9 @@
             chatInput.value = item.body;
             window.chat.sendMessage();
             await new Promise(r => setTimeout(r, 1100));
-            delivered = chatInput.value === '' && (document.querySelector(boxSel)?.textContent || '').includes(item.body.slice(0, 24));
+            const boxText = (document.querySelector(boxSel)?.textContent || '').replace(/\s+/g, ' ');
+            const snippet = String(item.body || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+            delivered = chatInput.value === '' && Boolean(snippet) && boxText.includes(snippet);
           } else if (item.channel === 'private_mail' && item.recipient) {
             const sh = currentSh();
             if (!sh || params.has('login')) return;
@@ -1812,7 +1845,7 @@
           await fetch(chatApiBase + '/api/outbox/ack', {
             method: 'POST', mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ character: accountName, id: item.id, status: delivered ? 'sent' : 'failed' }),
+            body: JSON.stringify({ character: accountName, server: host.split('.')[0], id: item.id, status: delivered ? 'sent' : 'failed' }),
             signal: AbortSignal.timeout(10000)
           });
           renderChatCard(delivered ? (item.channel === 'private_mail' ? 'Correo respondido a ' + item.recipient + '.' : item.channel === 'global_chat' ? 'Mensaje enviado a Global (Todo).' : 'Mensaje enviado al chat de alianza.') : 'Envío no confirmado; marcado sin reintentar.');
@@ -1822,7 +1855,7 @@
     };
 
     const scanChatChannel = async (channel, selector) => {
-      if (!chatEnabled || !ownerActive || !verified() || captcha()) return;
+      if (BUILD_CONFIG.allianceChat !== true || !chatEnabled || !ownerActive || !verified() || captcha()) return;
       if (channel === 'global_chat' && !globalEnabled) return;
       const entries = parseChatEntries(channel, selector);
       const fresh = entries.filter(e => !seenLines.has(e.key));
@@ -1832,7 +1865,8 @@
       persistSeen();
       // Ignore the initial 3s history replay burst when Gladiatus populates chat after page load.
       if (Date.now() - chatBootAt < 3000) return;
-      const target = fresh.find(e => e.author.toLowerCase() !== accountName.toLowerCase() && mentionRe.test(e.text));
+      const nameMatchRe = channel === 'guild_chat' ? guildNameRe : mentionRe;
+      const target = fresh.find(e => e.author.toLowerCase() !== accountName.toLowerCase() && nameMatchRe.test(e.text));
       if (!target) return;
       renderChatCard('Mención de ' + target.author + (channel === 'global_chat' ? ' (Global)' : '') + '; consultando taberna…');
       await withTabernaLock(async () => {
@@ -1870,7 +1904,7 @@
     };
 
     const scanPrivateMail = async () => {
-      if (!chatEnabled || mailBusy || !ownerActive || !verified() || captcha() || params.has('login')) return;
+      if (BUILD_CONFIG.allianceChat !== true || !chatEnabled || mailBusy || !ownerActive || !verified() || captcha() || params.has('login')) return;
       const sh = currentSh();
       if (!sh) return;
       mailBusy = true;
@@ -1930,7 +1964,12 @@
     setInterval(flushOutbox, 12000);
     setTimeout(scanPrivateMail, 6000);
     setInterval(scanPrivateMail, 90000);
-  }
+  };
+  if (BUILD_CONFIG.allianceChat === true) initAllianceChatRuntime();
+  window.__GLADIBOT_SYNC_TABERNA_RUNTIME__ = () => {
+    initTabernaSyncUI();
+    if (BUILD_CONFIG.allianceChat === true) initAllianceChatRuntime();
+  };
   $('.subtitle').textContent = accountName + ' · ' + host.split('.')[0] + ' · ' + Object.entries(BUILD_CONFIG.modules).filter(([,enabled])=>enabled).map(([name])=>name).join(', ');
   const uiState = loadUI();
   let tabName = uiState.tab;
