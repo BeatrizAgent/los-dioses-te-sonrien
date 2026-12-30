@@ -1637,6 +1637,44 @@
   }
   let tabernaSyncMounted = false;
   let allianceChatMounted = false;
+  let lastTabernaErrLogAt = 0;
+  const logTabernaWarn = (msg) => {
+    const now = Date.now();
+    if (now - lastTabernaErrLogAt < 60000) return;
+    lastTabernaErrLogAt = now;
+    log('Taberna: ' + String(msg || 'error de conexión'), 'warn');
+  };
+  const tabernaFetch = async (url, options = {}) => {
+    const hasExt = (typeof browser !== 'undefined' && typeof browser?.runtime?.sendMessage === 'function')
+      || (typeof chrome !== 'undefined' && typeof chrome?.runtime?.sendMessage === 'function');
+    if (!hasExt) return fetch(url, options);
+    let resp = null;
+    if (typeof browser !== 'undefined' && typeof browser?.runtime?.sendMessage === 'function') {
+      resp = await browser.runtime.sendMessage({
+        type: 'tabernaFetch',
+        url,
+        method: options?.method || 'GET',
+        body: options?.body ?? null,
+      });
+    } else {
+      resp = await new Promise((resolve, reject) => {
+        chrome.runtime.sendMessage(
+          { type: 'tabernaFetch', url, method: options?.method || 'GET', body: options?.body ?? null },
+          r => {
+            if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+            resolve(r);
+          }
+        );
+      });
+    }
+    if (!resp || resp.networkError === true) throw new Error('Sin conexión con taberna.yampi.eu.');
+    return {
+      ok: Boolean(resp.ok),
+      status: Number(resp.status || 0),
+      async json() { return JSON.parse(resp.text || '{}'); },
+      async text() { return String(resp.text || ''); },
+    };
+  };
   const initTabernaSyncUI = () => {
     if (tabernaSyncMounted || BUILD_CONFIG.tabernaSync !== true) return;
     tabernaSyncMounted = true;
@@ -1665,7 +1703,7 @@
       } catch { if (manual) feedback.textContent='No se pudo guardar la clave local de sincronización.'; return; }
       button.disabled=true; if (manual) feedback.textContent='Sincronizando…';
       try {
-        const response=await fetch('https://taberna.yampi.eu/api/sync',{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:accountName,server:host.split('.')[0],level,token,public:true}),signal:AbortSignal.timeout(15000)});
+        const response=await tabernaFetch('https://taberna.yampi.eu/api/sync',{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:accountName,server:host.split('.')[0],level,token,public:true}),signal:AbortSignal.timeout(15000)});
         const data=await response.json();
         if (response.ok && data.ok === true) {
           try { localStorage.setItem(lastKey, String(Date.now())); } catch {}
@@ -1673,11 +1711,11 @@
         } else if (manual) {
           feedback.textContent='No se pudo sincronizar (HTTP '+response.status+').';
         }
-      } catch { if (manual) feedback.textContent='No se pudo conectar. Comprueba el navegador y vuelve a intentarlo.'; }
+      } catch (e) { logTabernaWarn(e?.message || 'sin conexión al sincronizar'); if (manual) feedback.textContent='No se pudo conectar. Comprueba el navegador y vuelve a intentarlo.'; }
       finally { button.disabled=false; }
     };
     button.onclick = () => runTabernaSync(true);
-    setTimeout(() => runTabernaSync(false), 3500);
+    setTimeout(() => runTabernaSync(false), 1000);
   };
   initTabernaSyncUI();
   const initAllianceChatRuntime = () => {
@@ -1689,6 +1727,8 @@
     const globalPrefKey = 'gladibot.globalChat.v1.' + host + '.' + normAcc;
     const chatSeenKey = 'gladibot.allianceChat.seen.v1.' + host + '.' + normAcc;
     const mailBaselineKey = 'gladibot.privateMail.baseline.v1.' + host + '.' + normAcc;
+    const mailLastAtKey = 'gladibot.privateMail.lastAt.v1.' + host + '.' + normAcc;
+    const outboxLastAtKey = 'gladibot.outbox.lastAt.v1.' + host + '.' + normAcc;
     let chatEnabled = true;
     let globalEnabled = true;
     try { const saved = localStorage.getItem(chatPrefKey); if (saved === '0') chatEnabled = false; } catch {}
@@ -1775,12 +1815,16 @@
       return new URL(location.href).searchParams.get('sh') || '';
     };
 
-    const flushOutbox = async () => {
+    const flushOutbox = async (force = false) => {
       if (BUILD_CONFIG.allianceChat !== true || !chatEnabled || outboxBusy || !ownerActive || !verified() || captcha()) return;
+      if (!force) {
+        try { const lastAt = Number(localStorage.getItem(outboxLastAtKey) || 0); if (lastAt && Date.now() - lastAt < 6000) return; } catch {}
+      }
       outboxBusy = true;
+      try { localStorage.setItem(outboxLastAtKey, String(Date.now())); } catch {}
       await withTabernaLock(async () => {
         try {
-          const res = await fetch(chatApiBase + '/api/outbox?character=' + encodeURIComponent(accountName) + '&server=' + encodeURIComponent(host.split('.')[0]), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(12000) });
+          const res = await tabernaFetch(chatApiBase + '/api/outbox?character=' + encodeURIComponent(accountName) + '&server=' + encodeURIComponent(host.split('.')[0]), { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(12000) });
           if (!res.ok) return;
           const data = await res.json();
           const item = Array.isArray(data.items) ? data.items.find(x => (x.channel === 'guild_chat' || (x.channel === 'global_chat' && globalEnabled) || x.channel === 'private_mail') && x.body) : null;
@@ -1842,14 +1886,14 @@
             }
           }
 
-          await fetch(chatApiBase + '/api/outbox/ack', {
+          await tabernaFetch(chatApiBase + '/api/outbox/ack', {
             method: 'POST', mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ character: accountName, server: host.split('.')[0], id: item.id, status: delivered ? 'sent' : 'failed' }),
             signal: AbortSignal.timeout(10000)
           });
           renderChatCard(delivered ? (item.channel === 'private_mail' ? 'Correo respondido a ' + item.recipient + '.' : item.channel === 'global_chat' ? 'Mensaje enviado a Global (Todo).' : 'Mensaje enviado al chat de alianza.') : 'Envío no confirmado; marcado sin reintentar.');
-        } catch {}
+        } catch (e) { logTabernaWarn(e?.message || 'error en outbox'); }
         finally { outboxBusy = false; }
       }, 15000);
     };
@@ -1863,15 +1907,15 @@
       for (const e of fresh) seenLines.add(e.key);
       if (seenLines.size > 300) { const keep = [...seenLines].slice(-250); seenLines.clear(); for (const k of keep) seenLines.add(k); }
       persistSeen();
-      // Ignore the initial 3s history replay burst when Gladiatus populates chat after page load.
-      if (Date.now() - chatBootAt < 3000) return;
+      // Ignore the initial 1.4s history replay burst when Gladiatus populates chat after page load.
+      if (Date.now() - chatBootAt < 1400) return;
       const nameMatchRe = channel === 'guild_chat' ? guildNameRe : mentionRe;
       const target = fresh.find(e => e.author.toLowerCase() !== accountName.toLowerCase() && nameMatchRe.test(e.text));
       if (!target) return;
       renderChatCard('Mención de ' + target.author + (channel === 'global_chat' ? ' (Global)' : '') + '; consultando taberna…');
       await withTabernaLock(async () => {
         try {
-          const res = await fetch(chatApiBase + '/api/chat/trigger', {
+          const res = await tabernaFetch(chatApiBase + '/api/chat/trigger', {
             method: 'POST', mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1889,13 +1933,13 @@
           const data = await res.json();
           if (data.queuedId) {
             renderChatCard('Respuesta encolada (' + (channel === 'global_chat' ? 'Global' : 'turno ' + (data.chainDepth || 1)) + ').');
-            setTimeout(flushOutbox, 400);
+            setTimeout(() => flushOutbox(true), 400);
           } else if (data.deduplicated) {
             renderChatCard('Mención ya procesada (sin duplicar).');
           } else if (data.skipped === 'chain_limit' || data.skipped === 'global_no_bot_chain') {
             renderChatCard('Tope anti-bucle alcanzado; esperando a un jugador.');
           }
-        } catch { renderChatCard('No se pudo contactar con taberna.yampi.eu.'); }
+        } catch (e) { logTabernaWarn(e?.message || 'error en trigger de chat'); renderChatCard('No se pudo contactar con taberna.yampi.eu.'); }
       }, 15000);
     };
     const scanAllChats = async () => {
@@ -1903,11 +1947,15 @@
       await scanChatChannel('global_chat', '#chat_general');
     };
 
-    const scanPrivateMail = async () => {
+    const scanPrivateMail = async (force = false) => {
       if (BUILD_CONFIG.allianceChat !== true || !chatEnabled || mailBusy || !ownerActive || !verified() || captcha() || params.has('login')) return;
+      if (!force) {
+        try { const lastAt = Number(localStorage.getItem(mailLastAtKey) || 0); if (lastAt && Date.now() - lastAt < 25000) return; } catch {}
+      }
       const sh = currentSh();
       if (!sh) return;
       mailBusy = true;
+      try { localStorage.setItem(mailLastAtKey, String(Date.now())); } catch {}
       await withTabernaLock(async () => {
         try {
           const res = await fetch(location.origin + '/game/index.php?mod=messages&submod=messageShow&folder=0&sh=' + encodeURIComponent(sh), { credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(15000) });
@@ -1929,22 +1977,22 @@
           }
           let baseline = false;
           try { baseline = localStorage.getItem(mailBaselineKey) !== '1'; } catch {}
-          const syncRes = await fetch(chatApiBase + '/api/inbox/sync', {
+          const syncRes = await tabernaFetch(chatApiBase + '/api/inbox/sync', {
             method: 'POST', mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ character: accountName, server: host.split('.')[0], baseline, state: readLiveState(), messages }),
             signal: AbortSignal.timeout(20000)
           });
-          if (!syncRes.ok) return;
+          if (!syncRes.ok) { logTabernaWarn('inbox HTTP ' + syncRes.status); return; }
           const syncData = await syncRes.json();
           if (baseline && syncData.ok) {
             try { localStorage.setItem(mailBaselineKey, '1'); } catch {}
             renderChatCard('Bandeja inicializada (solo responderá correos nuevos).');
           } else if (Array.isArray(syncData.queuedMailIds) && syncData.queuedMailIds.length) {
             renderChatCard('Correo nuevo encolado; enviando respuesta…');
-            setTimeout(flushOutbox, 400);
+            setTimeout(() => flushOutbox(true), 400);
           }
-        } catch {}
+        } catch (e) { logTabernaWarn(e?.message || 'error leyendo bandeja'); }
         finally { mailBusy = false; }
       }, 15000);
     };
@@ -1959,11 +2007,12 @@
       const globalObs = new MutationObserver(() => { scanChatChannel('global_chat', '#chat_general'); });
       globalObs.observe(globalBoxNode, { childList: true, subtree: true });
     }
-    setInterval(scanAllChats, 5000);
-    setTimeout(flushOutbox, 2000);
-    setInterval(flushOutbox, 12000);
-    setTimeout(scanPrivateMail, 6000);
-    setInterval(scanPrivateMail, 90000);
+    setTimeout(scanAllChats, 1600);
+    setInterval(scanAllChats, 4000);
+    setTimeout(() => flushOutbox(false), 900);
+    setInterval(() => flushOutbox(false), 10000);
+    setTimeout(() => scanPrivateMail(false), 1400);
+    setInterval(() => scanPrivateMail(false), 45000);
   };
   if (BUILD_CONFIG.allianceChat === true) initAllianceChatRuntime();
   window.__GLADIBOT_SYNC_TABERNA_RUNTIME__ = () => {

@@ -259,6 +259,8 @@ test('manifiestos Chrome/Firefox, updates.json y ZIP se generan correctamente', 
   assert.ok(chromeManifest.web_accessible_resources?.[0]?.resources?.includes('assets/*.png'));
   assert.equal(firefoxManifest.manifest_version, 2);
   assert.ok(firefoxManifest.permissions.includes('https://*.gladiatus.gameforge.com/*'));
+  assert.ok(firefoxManifest.permissions.includes('https://taberna.yampi.eu/*'));
+  assert.ok(chromeManifest.host_permissions.includes('https://taberna.yampi.eu/*'));
   assert.ok(firefoxManifest.permissions.includes('http://127.0.0.1:47631/*'));
   assert.ok(chromeManifest.host_permissions.includes('http://127.0.0.1:47631/*'));
   assert.ok(firefoxManifest.web_accessible_resources.includes('assets/*.png'));

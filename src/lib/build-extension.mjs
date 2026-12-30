@@ -1,7 +1,7 @@
 import { DEFAULT_CONFIG, normalizeBuildConfig } from './build-config.mjs';
 
 export const EXTENSION_ID = 'los-dioses-bot@gladibot.yampi.eu';
-export const EXTENSION_VERSION = '0.12.328';
+export const EXTENSION_VERSION = '0.12.329';
 export const EXTENSION_UPDATE_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/updates.json';
 export const EXTENSION_XPI_URL = 'https://gladibot.yampi.eu/los-dioses-te-sonrien/extension/los-dioses-te-sonrien.xpi';
 
@@ -457,6 +457,7 @@ export function buildExtensionManifests(version) {
     '*://ads-delivery.gameforge.com/*',
     'https://forum.gladiatus.gameforge.com/*',
     'https://raw.githubusercontent.com/*',
+    'https://taberna.yampi.eu/*',
     'http://127.0.0.1:47631/*',
   ];
   const contentScripts = [

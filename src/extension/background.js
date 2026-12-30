@@ -212,6 +212,56 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'tabernaFetch' && typeof msg.url === 'string') {
+    let target;
+    try {
+      target = new URL(msg.url);
+    } catch {
+      sendResponse({ ok: false, status: 0, text: '', networkError: true });
+      return false;
+    }
+    const allowed =
+      target.protocol === 'https:' &&
+      target.hostname === 'taberna.yampi.eu' &&
+      target.pathname.startsWith('/api/');
+    if (!allowed) {
+      sendResponse({ ok: false, status: 403, text: '', error: 'Origin not allowed', networkError: false });
+      return false;
+    }
+    const method = msg.method === 'POST' ? 'POST' : 'GET';
+    const init = {
+      method,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+    };
+    if (method === 'POST') {
+      init.headers = { 'Content-Type': 'application/json' };
+      init.body = typeof msg.body === 'string' ? msg.body : JSON.stringify(msg.body ?? {});
+    }
+    try {
+      const source = new URL(sender?.tab?.url || '');
+      if (source.protocol === 'https:' && /^s[1-9]\d*-[a-z]{2}\.gladiatus\.gameforge\.com$/i.test(source.hostname) && source.pathname === '/game/index.php') {
+        init.headers ||= {};
+        init.headers['X-Gladiatus-Server'] = source.hostname.split('.')[0].toLowerCase();
+      }
+    } catch {}
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => { try { ac.abort(); } catch {} }, 18000) : null;
+    if (ac) init.signal = ac.signal;
+    fetch(target.href, init)
+      .then(async res => ({
+        ok: res.ok,
+        status: res.status,
+        text: await res.text().catch(() => ''),
+        networkError: false,
+      }))
+      .then(payload => sendResponse(payload))
+      .catch(() => sendResponse({ ok: false, status: 0, text: '', networkError: true }))
+      .finally(() => { if (timer) clearTimeout(timer); });
+    return true;
+  }
+
   if (msg.type === 'guildGoldConfirmBuy') {
     const offerId = String(msg.offerId || '');
     const storageKey = typeof msg.storageKey === 'string' ? msg.storageKey : '';
